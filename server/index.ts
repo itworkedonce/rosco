@@ -180,6 +180,10 @@ app.get('/api/me', (_req, res) => {
   })
 })
 
+app.get('/api/locale-config', (_req, res) => {
+  res.json({ locale: 'en', defaultLocale: 'en', messages: {} })
+})
+
 /* ---- Canvases ---- */
 
 app.get('/api/canvases', (_req, res) => {

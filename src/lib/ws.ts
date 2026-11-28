@@ -10,6 +10,8 @@ import { noteTheirSave } from './theirSaves'
 let socket: WebSocket | null = null
 let currentCanvasId: string | null = null
 let retryTimer: number | null = null
+let connectGen = 0
+const READY_STATE_CONNECTING = 0
 /* the server build this page first connected under; survives reconnects */
 let loadedBuild: string | null = null
 /* the socket has had its `init`: pages may be asked for on it */
@@ -28,19 +30,53 @@ const PAGE_RETRY_MS = 2000
 /* how long `loadPages` waits for the room before it gives up */
 const PAGE_WAIT_MS = 30_000
 
+function clearRetryTimer() {
+  if (retryTimer !== null) {
+    window.clearTimeout(retryTimer)
+    retryTimer = null
+  }
+}
+
+function closeSocket(s: WebSocket | null) {
+  if (!s) return
+  if (s.readyState === READY_STATE_CONNECTING) {
+    s.onmessage = null
+    s.onclose = null
+    s.onerror = null
+    s.onopen = () => {
+      s.close()
+    }
+  } else if (s.readyState === WebSocket.OPEN) {
+    s.close()
+  }
+}
+
 export function connect(canvasId: string, _guest = false) {
+  const gen = ++connectGen
   currentCanvasId = canvasId
+  clearRetryTimer()
+  const prev = socket
+  socket = null
+  joined = false
+  closeSocket(prev)
   /* a fresh attempt for a (possibly different) id — any not-found from a
      previous canvas must not leak into this one */
   useStore.getState().setCanvasNotFound(false)
-  open()
+  queueMicrotask(() => {
+    if (gen !== connectGen || currentCanvasId !== canvasId) return
+    open()
+  })
 }
 
 export function disconnect() {
+  connectGen++
   currentCanvasId = null
-  if (retryTimer) window.clearTimeout(retryTimer)
-  socket?.close()
+  clearRetryTimer()
+  const prev = socket
   socket = null
+  joined = false
+  closeSocket(prev)
+  useStore.getState().setConnected(false)
 }
 
 export function sendWs(msg: ClientMessage) {
@@ -48,7 +84,11 @@ export function sendWs(msg: ClientMessage) {
 }
 
 function open() {
+  clearRetryTimer()
   if (!currentCanvasId) return
+  const prev = socket
+  socket = null
+  closeSocket(prev)
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   const s = new WebSocket(`${proto}://${location.host}/ws`)
   socket = s
@@ -89,6 +129,8 @@ function open() {
   s.onclose = (ev) => {
     /* a superseded socket must not trigger reconnects */
     if (socket !== s) return
+    socket = null
+    joined = false
     useStore.getState().setConnected(false)
     if (ev.code === 4403) {
       currentCanvasId = null

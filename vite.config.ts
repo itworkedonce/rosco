@@ -10,7 +10,7 @@ import { frameRuntime } from './src/frame-runtime/vitePlugin.ts'
    the proxy always points at whichever backend this `npm run dev` started. */
 const apiPort = Number(process.env.PORT || 4400)
 const webPort = Number(process.env.VITE_PORT || 4300)
-const api = `http://localhost:${apiPort}`
+const api = `http://127.0.0.1:${apiPort}`
 
 const clipboardTests = [
   'tests/canvasClipboardBrowser.test.ts',
@@ -73,7 +73,7 @@ export default defineConfig({
       '/i/': { target: api },
       '/_preview': { target: api },
       '/tokens.css': { target: api },
-      '/ws': { target: `ws://localhost:${apiPort}`, ws: true },
+      '/ws': { target: api, ws: true },
     },
   },
 })
