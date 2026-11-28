@@ -101,6 +101,21 @@ export interface StoredAsset {
   size: number
 }
 
+export interface LiveSelectionNode {
+  frameId: string
+  selector?: string
+  nodeId?: string
+  tag?: string
+  field?: string
+}
+
+export interface LiveSelectionState {
+  frameId: string | null
+  frameIds: string[]
+  nodes: LiveSelectionNode[]
+  updatedAt: number
+}
+
 export interface CreateFrameInput {
   name?: string
   pageId?: string
@@ -163,6 +178,7 @@ class LocalStore {
   private engine: DesignEngine | null = null
   private engineUnsub: (() => void) | null = null
   private broadcastListeners = new Set<(canvasId: string, msg: ServerMessage) => void>()
+  private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
 
   onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
     this.broadcastListeners.add(listener)
@@ -343,10 +359,132 @@ class LocalStore {
       this.engine.close()
       this.engine = null
     }
+    this.selection = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
   }
 
   listArtifacts(): DesignArtifact[] {
     return this.engine ? this.engine.listArtifacts() : []
+  }
+
+  getArtifactDetails(id: string): {
+    artifact: DesignArtifact
+    html: string
+    data?: Record<string, unknown>
+    tokens: DesignToken[]
+    tokenThemes: string[]
+  } | null {
+    if (!this.engine) return null
+    const entry = this.engine.getArtifactEntry(id)
+    if (!entry) return null
+    return {
+      artifact: entry.artifact,
+      html: entry.html,
+      ...(entry.data ? { data: entry.data } : {}),
+      tokens: this.engine.getTokens(),
+      tokenThemes: this.engine.getTokenThemes(),
+    }
+  }
+
+  upsertArtifactHtml(id: string, html: string): DesignArtifact | null {
+    if (!this.engine) return null
+    const entry = this.engine.upsertArtifactHtml(id, html)
+    if (!entry) return null
+
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (canvas) {
+      const now = Date.now()
+      const existing = canvas.frames.find((f) => f.id === entry.artifact.id)
+      if (existing) {
+        existing.html = entry.html
+        existing.updatedAt = now
+        existing.updatedBy = DEFAULT_ACTOR_NAME
+        canvas.updatedAt = now
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'frame:updated',
+          frame: existing,
+          actor: ENGINE_ACTOR,
+        })
+      } else {
+        const z = frontOf(canvas.frames)
+        const created: Frame = {
+          id: entry.artifact.id,
+          canvasId: DEFAULT_CANVAS_ID,
+          pageId: DEFAULT_PAGE_ID,
+          name: entry.artifact.id,
+          x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
+          y: 120,
+          width: DEFAULT_FRAME_WIDTH,
+          height: DEFAULT_FRAME_HEIGHT,
+          html: entry.html,
+          createdAt: now,
+          updatedAt: now,
+          updatedBy: DEFAULT_ACTOR_NAME,
+          ...(z !== undefined ? { z } : {}),
+        }
+        canvas.frames.push(created)
+        canvas.frames.sort(byStack)
+        canvas.updatedAt = now
+        this.frameIndex.set(created.id, DEFAULT_CANVAS_ID)
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'frame:created',
+          frame: created,
+          actor: ENGINE_ACTOR,
+        })
+      }
+    }
+
+    return entry.artifact
+  }
+
+  getDesignRules(): { path: string; content: string } {
+    const rulesPath = path.join(this.workspaceRoot, 'design-system', 'DESIGN.md')
+    const content = this.engine
+      ? this.engine.getDesignRules()
+      : existsSync(rulesPath)
+        ? readFileSync(rulesPath, 'utf8')
+        : ''
+    return { path: rulesPath, content }
+  }
+
+  getSelection(): LiveSelectionState {
+    return {
+      frameId: this.selection.frameId,
+      frameIds: [...this.selection.frameIds],
+      nodes: this.selection.nodes.map((node) => ({ ...node })),
+      updatedAt: this.selection.updatedAt,
+    }
+  }
+
+  setSelection(input: { frameId?: unknown; frameIds?: unknown; nodes?: unknown }): LiveSelectionState {
+    const frameIds = Array.isArray(input.frameIds)
+      ? input.frameIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : []
+    const frameId =
+      typeof input.frameId === 'string' && input.frameId.trim().length > 0
+        ? input.frameId
+        : (frameIds[frameIds.length - 1] ?? null)
+    const nodes: LiveSelectionNode[] = []
+    if (Array.isArray(input.nodes)) {
+      for (const raw of input.nodes) {
+        if (typeof raw !== 'object' || raw === null) continue
+        const rec = raw as Record<string, unknown>
+        if (typeof rec.frameId !== 'string' || !rec.frameId.trim()) continue
+        nodes.push({
+          frameId: rec.frameId,
+          ...(typeof rec.selector === 'string' && rec.selector ? { selector: rec.selector } : {}),
+          ...(typeof rec.nodeId === 'string' && rec.nodeId ? { nodeId: rec.nodeId } : {}),
+          ...(typeof rec.tag === 'string' && rec.tag ? { tag: rec.tag } : {}),
+          ...(typeof rec.field === 'string' && rec.field ? { field: rec.field } : {}),
+        })
+      }
+    }
+    this.selection = {
+      frameId,
+      frameIds,
+      nodes,
+      updatedAt: Date.now(),
+    }
+    return this.getSelection()
   }
 
   getTokensCss(): string {

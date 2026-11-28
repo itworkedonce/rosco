@@ -1,0 +1,1191 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import path from 'node:path'
+import * as parse5 from 'parse5'
+import type { DefaultTreeAdapterTypes } from 'parse5'
+import puppeteer, { type Browser, type Page } from 'puppeteer-core'
+import { stringify as yamlStringify } from 'yaml'
+import {
+  DesignEngine,
+  artifactBaseName,
+  checkTokens,
+  inferTokenType,
+  isLeafTextElement,
+  renderPreviewDocument,
+  validateDataFieldPath,
+  type TokenLintResult,
+} from '../../design-engine/src/index.ts'
+import type {
+  DesignArtifact,
+  DomPatchOp,
+  DomPatchResult,
+  DoopRuntimeInfo,
+  LayoutInspectionReport,
+  LayoutIssue,
+  ProjectionKind,
+} from '../../local-contracts/src/index.ts'
+import {
+  isThemeName,
+  isTokenName,
+  normalizeTokenName,
+  normalizeTokenValue,
+  themesOf,
+  tokensNamed,
+  tokensUsedBy,
+  type DesignToken,
+  type TokenType,
+} from '../../../shared/designTokens.ts'
+
+const RUNTIME_FILENAME = '.doop-runtime.json'
+const HEALTH_TIMEOUT_MS = 400
+const DISCOVERY_TTL_MS = 500
+const SAFE_ARTIFACT_ID_RE = /^[a-z0-9][a-z0-9._-]*$/
+const SAFE_FAMILY_NAME_RE = /^[a-z0-9][a-z0-9_-]*$/
+const ASTRO_FRONTMATTER_RE = /^\s*---\s*\r?\n[\s\S]*?\r?\n---(?:\s|$)/
+const FORBIDDEN_ATTRS = new Set(['data-bind', 'data-loop', 'shadowrootmode'])
+const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-doop-tokens\b[^>]*>[\s\S]*?<\/style>/gi
+const TOKEN_VAR_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*[,)]/g
+
+export interface RuntimeDiscovery {
+  mode: 'live' | 'headless'
+  workspaceRoot: string
+  runtime: DoopRuntimeInfo | null
+}
+
+export interface LiveSelectionNode {
+  frameId: string
+  selector?: string
+  nodeId?: string
+  tag?: string
+  field?: string
+}
+
+export interface LiveSelectionState {
+  frameId: string | null
+  frameIds: string[]
+  nodes: LiveSelectionNode[]
+  updatedAt: number
+}
+
+export interface ReadArtifactResult {
+  artifact: DesignArtifact
+  html: string
+  data?: Record<string, unknown>
+  tokenSummary: {
+    total: number
+    themes: string[]
+    referencedTokens: string[]
+  }
+}
+
+export interface WriteHtmlResult {
+  ok: true
+  mode: 'live' | 'headless'
+  artifact: DesignArtifact
+  lint: TokenLintResult
+}
+
+export interface PromoteToArtifactParams {
+  sourceId?: string
+  name?: string
+  projections?: Array<'web' | 'slides' | 'spec'>
+  data?: Record<string, unknown>
+  htmlByProjection?: Partial<Record<'web' | 'slides' | 'spec', string>>
+}
+
+export interface PromoteToArtifactResult {
+  name: string
+  mode: 'live' | 'headless'
+  dataPath?: string
+  artifacts: DesignArtifact[]
+  updatedFiles: string[]
+  lintReports: Array<{ artifactId: string } & TokenLintResult>
+}
+
+export interface QueryTokensParams {
+  type?: TokenType
+  theme?: string
+  query?: string
+}
+
+export interface QueryTokensResult {
+  mode: 'live' | 'headless'
+  total: number
+  count: number
+  themes: string[]
+  tokens: DesignToken[]
+}
+
+export interface UpdateTokenParams {
+  name: string
+  value: string
+  theme?: string
+  type?: TokenType
+  description?: string
+}
+
+export interface UpdateTokenResult {
+  ok: true
+  mode: 'live' | 'headless'
+  name: string
+  value: string
+  theme?: string
+  tokens: DesignToken[]
+  tokenThemes: string[]
+}
+
+export interface DesignRulesResult {
+  path: string
+  content: string
+  durationMs: number
+}
+
+export interface SelectionResult extends LiveSelectionState {
+  mode: 'live' | 'headless'
+  connected: boolean
+}
+
+export interface ScreenshotOptions {
+  width?: number
+  height?: number
+  fullPage?: boolean
+  selector?: string
+}
+
+export interface ScreenshotResult {
+  artifactId: string
+  mimeType: 'image/png'
+  width: number
+  height: number
+  byteLength: number
+  base64: string
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isElementNode(node: DefaultTreeAdapterTypes.Node): node is DefaultTreeAdapterTypes.Element {
+  return 'tagName' in node
+}
+
+function isTextNode(node: DefaultTreeAdapterTypes.Node): node is DefaultTreeAdapterTypes.TextNode {
+  return node.nodeName === '#text' && 'value' in node
+}
+
+export function findWorkspaceRoot(startDir?: string): string {
+  let current = path.resolve(startDir ?? process.cwd())
+  for (;;) {
+    if (existsSync(path.join(current, 'design-system'))) {
+      return current
+    }
+    const parent = path.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return path.resolve(startDir ?? process.cwd())
+}
+
+function findRuntimeFile(startDir?: string): string | null {
+  let current = path.resolve(startDir ?? process.cwd())
+  for (;;) {
+    const candidate = path.join(current, RUNTIME_FILENAME)
+    if (existsSync(candidate)) {
+      return candidate
+    }
+    const parent = path.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return null
+}
+
+function parseRuntimeInfo(raw: unknown): DoopRuntimeInfo | null {
+  if (!isPlainObject(raw)) return null
+  if (
+    typeof raw.workspaceRoot !== 'string' ||
+    !raw.workspaceRoot ||
+    typeof raw.port !== 'number' ||
+    !Number.isFinite(raw.port) ||
+    raw.port <= 0 ||
+    typeof raw.wsUrl !== 'string' ||
+    typeof raw.previewBaseUrl !== 'string' ||
+    typeof raw.pid !== 'number' ||
+    typeof raw.startedAt !== 'string'
+  ) {
+    return null
+  }
+  return {
+    workspaceRoot: raw.workspaceRoot,
+    port: raw.port,
+    wsUrl: raw.wsUrl,
+    previewBaseUrl: raw.previewBaseUrl,
+    pid: raw.pid,
+    startedAt: raw.startedAt,
+  }
+}
+
+export async function discoverRuntime(startDir?: string): Promise<RuntimeDiscovery> {
+  const fallbackRoot = findWorkspaceRoot(startDir)
+  const runtimePath = findRuntimeFile(startDir)
+  if (!runtimePath) {
+    return { mode: 'headless', workspaceRoot: fallbackRoot, runtime: null }
+  }
+
+  let parsed: DoopRuntimeInfo | null = null
+  try {
+    const raw = JSON.parse(readFileSync(runtimePath, 'utf8')) as unknown
+    parsed = parseRuntimeInfo(raw)
+  } catch {
+    parsed = null
+  }
+  if (!parsed) {
+    return { mode: 'headless', workspaceRoot: fallbackRoot, runtime: null }
+  }
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${parsed.port}/healthz`, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    })
+    if (res.ok) {
+      const data = (await res.json()) as unknown
+      if (isPlainObject(data) && data.ok === true) {
+        return {
+          mode: 'live',
+          workspaceRoot: existsSync(path.join(parsed.workspaceRoot, 'design-system'))
+            ? parsed.workspaceRoot
+            : fallbackRoot,
+          runtime: parsed,
+        }
+      }
+    }
+  } catch {
+    /* server unreachable: fall back cleanly to headless disk mode */
+  }
+
+  return {
+    mode: 'headless',
+    workspaceRoot: existsSync(path.join(parsed.workspaceRoot, 'design-system')) ? parsed.workspaceRoot : fallbackRoot,
+    runtime: null,
+  }
+}
+
+export function validateArtifactId(artifactId: string): string {
+  const trimmed = artifactId.trim()
+  if (
+    !trimmed ||
+    !SAFE_ARTIFACT_ID_RE.test(trimmed) ||
+    trimmed.includes('..') ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\')
+  ) {
+    throw new Error(
+      `Invalid artifactId "${artifactId}". Use lowercase letters, numbers, dots, underscores, or hyphens (e.g. "pricing.web").`,
+    )
+  }
+  const info = artifactBaseName(`${trimmed}.html`)
+  if (!info || info.id !== trimmed) {
+    throw new Error(`Invalid artifactId "${artifactId}": unrecognized artifact filename format.`)
+  }
+  return trimmed
+}
+
+function validateFamilyName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed || !SAFE_FAMILY_NAME_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid artifact family name "${name}". Use lowercase letters, numbers, underscores, or hyphens (e.g. "pricing-card").`,
+    )
+  }
+  return trimmed
+}
+
+export function validateDataMap(data: unknown, currentPath = ''): asserts data is Record<string, unknown> {
+  if (!isPlainObject(data)) {
+    throw new Error(
+      currentPath
+        ? `Invalid data at "${currentPath}": expected a YAML mapping object.`
+        : 'Invalid data: root of .data.yaml must be a keyed mapping object.',
+    )
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (/^\d+$/.test(key)) {
+      const fullPath = currentPath ? `${currentPath}.${key}` : key
+      throw new Error(
+        `Invalid data key "${fullPath}": numeric array indices/keys are forbidden. Use stable map keys instead.`,
+      )
+    }
+    const nextPath = currentPath ? `${currentPath}.${key}` : key
+    if (Array.isArray(value)) {
+      throw new Error(
+        `Invalid data at "${nextPath}": arrays are forbidden in .data.yaml. Use a keyed mapping object instead.`,
+      )
+    }
+    if (isPlainObject(value)) {
+      validateDataMap(value, nextPath)
+    } else if (
+      value !== null &&
+      value !== undefined &&
+      typeof value !== 'string' &&
+      typeof value !== 'number' &&
+      typeof value !== 'boolean'
+    ) {
+      throw new Error(`Invalid data value at "${nextPath}": expected string, number, boolean, null, or mapping.`)
+    }
+  }
+}
+
+export function validateHtmlGuardrails(html: string): void {
+  if (ASTRO_FRONTMATTER_RE.test(html)) {
+    throw new Error('Rejected HTML: .astro frontmatter ("--- ... ---") is forbidden. Author pure HTML5.')
+  }
+
+  const doc = parse5.parse(html)
+  const walk = (parent: DefaultTreeAdapterTypes.ParentNode): void => {
+    for (const child of parent.childNodes) {
+      if (isTextNode(child)) {
+        if (child.value.includes('{{')) {
+          throw new Error('Rejected HTML: Mustache "{{...}}" template interpolation is forbidden.')
+        }
+        continue
+      }
+      if (!isElementNode(child)) continue
+
+      const tag = child.tagName.toLowerCase()
+      for (const attr of child.attrs) {
+        const lower = attr.name.toLowerCase()
+        if (FORBIDDEN_ATTRS.has(lower)) {
+          throw new Error(`Rejected HTML: forbidden attribute "${attr.name}" on <${tag}>.`)
+        }
+        if (attr.value.includes('{{')) {
+          throw new Error(`Rejected HTML: Mustache "{{...}}" interpolation is forbidden in "${attr.name}".`)
+        }
+        if (lower === 'data-field') {
+          const check = validateDataFieldPath(attr.value)
+          if (!check.ok) {
+            throw new Error(`Rejected HTML: ${check.warning}`)
+          }
+          if (tag !== 'img' && tag !== 'a' && !isLeafTextElement(child)) {
+            throw new Error(
+              `Rejected HTML: text-bound data-field="${attr.value}" on <${tag}> must be a leaf element with no child HTML tags.`,
+            )
+          }
+        }
+      }
+
+      walk(child)
+    }
+  }
+  walk(doc)
+}
+
+function collectReferencedTokens(html: string, tokens: readonly DesignToken[]): string[] {
+  const cleaned = html.replace(TOKEN_STYLE_BLOCK_RE, '')
+  const direct = new Set<string>()
+  TOKEN_VAR_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = TOKEN_VAR_RE.exec(cleaned)) !== null) {
+    direct.add(match[1]!)
+  }
+  for (const t of tokensUsedBy(html, tokens)) {
+    direct.add(t.name)
+  }
+  return [...direct].sort()
+}
+
+function buildStarterProjectionHtml(name: string, projection: ProjectionKind, data?: Record<string, unknown>): string {
+  const titleText = `${name} (${projection})`
+  const leafEntries: Array<[string, string]> = []
+  if (data) {
+    const collectLeaves = (obj: Record<string, unknown>, prefix: string): void => {
+      for (const [key, val] of Object.entries(obj)) {
+        const fieldPath = prefix ? `${prefix}.${key}` : key
+        if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+          leafEntries.push([fieldPath, String(val)])
+        } else if (isPlainObject(val)) {
+          collectLeaves(val, fieldPath)
+        }
+      }
+    }
+    collectLeaves(data, '')
+  }
+
+  const bodyLines =
+    leafEntries.length > 0
+      ? leafEntries.map(([fieldPath, val], index) => {
+          const tag = index === 0 ? 'h1' : 'p'
+          return `      <${tag} data-field="${fieldPath}">${escapeHtml(val)}</${tag}>`
+        })
+      : [`      <h1>${escapeHtml(titleText)}</h1>`]
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(titleText)}</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: var(--space-6);
+        background-color: var(--color-bg);
+        color: var(--color-text);
+        font-family: var(--font-sans);
+      }
+      .surface {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        padding: var(--space-6);
+        background-color: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="surface">
+${bodyLines.join('\n')}
+    </main>
+  </body>
+</html>
+`
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function listVersionedSubdirs(baseDir: string, prefix: string): string[] {
+  if (!existsSync(baseDir)) return []
+  return readdirSync(baseDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+}
+
+export function findChromiumExecutable(): string | null {
+  const envCandidates = [process.env.CHROME_PATH, process.env.PUPPETEER_EXECUTABLE_PATH]
+  for (const candidate of envCandidates) {
+    if (candidate && existsSync(candidate)) return candidate
+  }
+
+  const systemCandidates = [
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ]
+  for (const candidate of systemCandidates) {
+    if (existsSync(candidate)) return candidate
+  }
+
+  const home = homedir()
+  const playwrightRoot = path.join(home, '.cache', 'ms-playwright')
+  for (const dir of listVersionedSubdirs(playwrightRoot, 'chromium-')) {
+    const candidate = path.join(playwrightRoot, dir, 'chrome-linux64', 'chrome')
+    if (existsSync(candidate)) return candidate
+  }
+  for (const dir of listVersionedSubdirs(playwrightRoot, 'chromium_headless_shell-')) {
+    const candidate = path.join(playwrightRoot, dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell')
+    if (existsSync(candidate)) return candidate
+  }
+
+  const puppeteerChromeRoot = path.join(home, '.cache', 'puppeteer', 'chrome')
+  for (const dir of listVersionedSubdirs(puppeteerChromeRoot, '')) {
+    const candidate = path.join(puppeteerChromeRoot, dir, 'chrome-linux64', 'chrome')
+    if (existsSync(candidate)) return candidate
+  }
+
+  return null
+}
+
+export class LocalMcpBridge {
+  readonly startDir: string
+  readonly workspaceRoot: string
+  private engine: DesignEngine | null = null
+  private cachedDiscovery: { value: RuntimeDiscovery; at: number } | null = null
+  private browserPromise: Promise<Browser> | null = null
+  private browserUserDataDir: string | null = null
+
+  constructor(startDir?: string) {
+    this.startDir = path.resolve(startDir ?? process.cwd())
+    this.workspaceRoot = findWorkspaceRoot(this.startDir)
+  }
+
+  private getEngine(workspaceRoot?: string): DesignEngine {
+    const targetRoot = workspaceRoot ?? this.workspaceRoot
+    if (!this.engine || this.engine.workspaceRoot !== path.resolve(targetRoot)) {
+      this.engine?.close()
+      this.engine = new DesignEngine(targetRoot)
+    }
+    return this.engine
+  }
+
+  async resolveRuntime(forceRefresh = false): Promise<RuntimeDiscovery> {
+    const now = Date.now()
+    if (!forceRefresh && this.cachedDiscovery && now - this.cachedDiscovery.at < DISCOVERY_TTL_MS) {
+      return this.cachedDiscovery.value
+    }
+    const discovery = await discoverRuntime(this.startDir)
+    this.cachedDiscovery = { value: discovery, at: now }
+    return discovery
+  }
+
+  private async fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(url, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+      signal: AbortSignal.timeout(5000),
+    })
+    const text = await res.text()
+    let parsed: unknown = null
+    try {
+      parsed = text ? (JSON.parse(text) as unknown) : null
+    } catch {
+      parsed = null
+    }
+    if (!res.ok) {
+      const msg =
+        isPlainObject(parsed) && typeof parsed.error === 'string'
+          ? parsed.error
+          : `HTTP ${res.status} from ${url}${text ? `: ${text.slice(0, 200)}` : ''}`
+      throw new Error(msg)
+    }
+    return parsed as T
+  }
+
+  async listArtifacts(): Promise<{
+    mode: 'live' | 'headless'
+    workspaceRoot: string
+    artifacts: DesignArtifact[]
+  }> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const artifacts = await this.fetchJson<DesignArtifact[]>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/artifacts`,
+      )
+      return { mode: 'live', workspaceRoot: discovery.workspaceRoot, artifacts }
+    }
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    return {
+      mode: 'headless',
+      workspaceRoot: engine.workspaceRoot,
+      artifacts: engine.listArtifacts(),
+    }
+  }
+
+  async readArtifact(id: string): Promise<ReadArtifactResult> {
+    const safeId = validateArtifactId(id)
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const details = await this.fetchJson<{
+        artifact: DesignArtifact
+        html: string
+        data?: Record<string, unknown>
+        tokens: DesignToken[]
+        tokenThemes: string[]
+      }>(`http://127.0.0.1:${discovery.runtime.port}/api/artifacts/${encodeURIComponent(safeId)}`)
+      return {
+        artifact: details.artifact,
+        html: details.html,
+        ...(details.data ? { data: details.data } : {}),
+        tokenSummary: {
+          total: details.tokens.length,
+          themes: details.tokenThemes,
+          referencedTokens: collectReferencedTokens(details.html, details.tokens),
+        },
+      }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const entry = engine.getArtifactEntry(safeId)
+    if (!entry) {
+      throw new Error(`Artifact "${safeId}" not found.`)
+    }
+    const tokens = engine.getTokens()
+    return {
+      artifact: entry.artifact,
+      html: entry.html,
+      ...(entry.data ? { data: entry.data } : {}),
+      tokenSummary: {
+        total: tokens.length,
+        themes: engine.getTokenThemes(),
+        referencedTokens: collectReferencedTokens(entry.html, tokens),
+      },
+    }
+  }
+
+  async writeHtml(artifactId: string, html: string): Promise<WriteHtmlResult> {
+    const safeId = validateArtifactId(artifactId)
+    validateHtmlGuardrails(html)
+
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ ok: boolean; artifact: DesignArtifact }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/artifacts/${encodeURIComponent(safeId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ html }),
+        },
+      )
+      const lint = this.checkTokens(safeId)
+      return {
+        ok: true,
+        mode: 'live',
+        artifact: res.artifact,
+        lint,
+      }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const entry = engine.upsertArtifactHtml(safeId, html)
+    if (!entry) {
+      throw new Error(`Failed to write artifact "${safeId}".`)
+    }
+    const lint = checkTokens(entry.artifact, entry.html, engine.getTokensCss())
+    return {
+      ok: true,
+      mode: 'headless',
+      artifact: entry.artifact,
+      lint,
+    }
+  }
+
+  async promoteToArtifact(params: PromoteToArtifactParams): Promise<PromoteToArtifactResult> {
+    const sourceId = params.sourceId !== undefined ? validateArtifactId(params.sourceId) : undefined
+    let baseName: string
+    if (params.name !== undefined) {
+      baseName = validateFamilyName(params.name)
+    } else if (sourceId) {
+      const parsedSource = artifactBaseName(`${sourceId}.html`)
+      if (!parsedSource) {
+        throw new Error(`Cannot derive artifact family name from sourceId "${sourceId}".`)
+      }
+      baseName = validateFamilyName(parsedSource.baseName)
+    } else {
+      throw new Error('promote_to_artifact requires either "name" or "sourceId".')
+    }
+
+    const rawProjections = params.projections && params.projections.length > 0 ? params.projections : ['web', 'slides']
+    const projections: Array<'web' | 'slides' | 'spec'> = []
+    for (const proj of rawProjections) {
+      if (proj !== 'web' && proj !== 'slides' && proj !== 'spec') {
+        throw new Error(`Unsupported projection "${String(proj)}". Expected "web", "slides", or "spec".`)
+      }
+      if (!projections.includes(proj)) projections.push(proj)
+    }
+
+    if (params.data !== undefined) {
+      validateDataMap(params.data)
+    }
+
+    const discovery = await this.resolveRuntime()
+    const workspaceRoot = discovery.workspaceRoot
+    const artifactsDir = path.join(workspaceRoot, 'design-system', 'artifacts')
+    mkdirSync(artifactsDir, { recursive: true })
+
+    let sourceHtml: string | undefined
+    if (sourceId) {
+      const read = await this.readArtifact(sourceId)
+      validateHtmlGuardrails(read.html)
+      sourceHtml = read.html
+    }
+
+    const htmlPlan = new Map<'web' | 'slides' | 'spec', string>()
+    for (const proj of projections) {
+      const provided = params.htmlByProjection?.[proj]
+      const html = provided ?? sourceHtml ?? buildStarterProjectionHtml(baseName, proj, params.data)
+      validateHtmlGuardrails(html)
+      htmlPlan.set(proj, html)
+    }
+
+    const updatedFiles: string[] = []
+    const dataPath = path.join(artifactsDir, `${baseName}.data.yaml`)
+    let resolvedDataPath: string | undefined = existsSync(dataPath) ? dataPath : undefined
+
+    if (params.data !== undefined) {
+      const yamlText = yamlStringify(params.data)
+      writeFileSync(dataPath, yamlText, 'utf8')
+      updatedFiles.push(dataPath)
+      resolvedDataPath = dataPath
+    }
+
+    const artifacts: DesignArtifact[] = []
+    const lintReports: Array<{ artifactId: string } & TokenLintResult> = []
+
+    for (const proj of projections) {
+      const artifactId = `${baseName}.${proj}`
+      const html = htmlPlan.get(proj)!
+      const writeRes = await this.writeHtml(artifactId, html)
+      artifacts.push(writeRes.artifact)
+      updatedFiles.push(writeRes.artifact.htmlPath)
+      lintReports.push({ artifactId, ...writeRes.lint })
+    }
+
+    return {
+      name: baseName,
+      mode: discovery.mode,
+      ...(resolvedDataPath ? { dataPath: resolvedDataPath } : {}),
+      artifacts,
+      updatedFiles,
+      lintReports,
+    }
+  }
+
+  async queryTokens(params: QueryTokensParams = {}): Promise<QueryTokensResult> {
+    const discovery = await this.resolveRuntime()
+    let tokens: DesignToken[]
+    let themes: string[]
+
+    if (discovery.mode === 'live' && discovery.runtime) {
+      tokens = await this.fetchJson<DesignToken[]>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/canvases/default/tokens`,
+      )
+      themes = themesOf(tokens)
+    } else {
+      const engine = this.getEngine(discovery.workspaceRoot)
+      engine.ensureLoaded()
+      tokens = engine.getTokens()
+      themes = engine.getTokenThemes()
+    }
+
+    let filtered = [...tokens]
+    if (params.type) {
+      filtered = filtered.filter((t) => t.type === params.type)
+    }
+    if (params.theme) {
+      const targetTheme = params.theme.trim().toLowerCase()
+      if (targetTheme && targetTheme !== 'default') {
+        filtered = filtered.filter((t) => t.themes && Object.prototype.hasOwnProperty.call(t.themes, targetTheme))
+      }
+    }
+    if (params.query && params.query.trim()) {
+      const q = params.query.trim()
+      if (q.includes('*')) {
+        filtered = tokensNamed(filtered, q)
+      } else {
+        const lower = q.toLowerCase()
+        filtered = filtered.filter(
+          (t) =>
+            t.name.toLowerCase().includes(lower) ||
+            t.value.toLowerCase().includes(lower) ||
+            (t.description?.toLowerCase().includes(lower) ?? false),
+        )
+      }
+    }
+
+    return {
+      mode: discovery.mode,
+      total: tokens.length,
+      count: filtered.length,
+      themes,
+      tokens: filtered,
+    }
+  }
+
+  async updateToken(params: UpdateTokenParams): Promise<UpdateTokenResult> {
+    const name = normalizeTokenName(params.name)
+    if (!isTokenName(name)) {
+      throw new Error(`Invalid token name "${params.name}". Expected CSS custom property such as "--color-brand".`)
+    }
+    const value = normalizeTokenValue(params.value)
+    if (value === null) {
+      throw new Error(`Invalid token value "${params.value}".`)
+    }
+    const rawTheme = params.theme?.trim().toLowerCase()
+    const theme = rawTheme && rawTheme !== 'default' ? rawTheme : undefined
+    if (theme !== undefined && !isThemeName(theme)) {
+      throw new Error(`Invalid theme name "${params.theme}".`)
+    }
+
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const baseUrl = `http://127.0.0.1:${discovery.runtime.port}`
+      const editBody: Record<string, unknown> = theme
+        ? {
+            themes: { [theme]: value },
+            ...(params.type ? { type: params.type } : {}),
+            ...(params.description ? { description: params.description } : {}),
+          }
+        : {
+            value,
+            ...(params.type ? { type: params.type } : {}),
+            ...(params.description ? { description: params.description } : {}),
+          }
+
+      const putRes = await fetch(`${baseUrl}/api/canvases/default/tokens/${encodeURIComponent(name)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editBody),
+        signal: AbortSignal.timeout(5000),
+      })
+
+      let outTokens: DesignToken[]
+      if (putRes.ok) {
+        const parsed = (await putRes.json()) as { tokens: DesignToken[] }
+        outTokens = parsed.tokens
+      } else {
+        const errBody = (await putRes.json().catch(() => null)) as { error?: string } | null
+        const errMsg = errBody?.error ?? `HTTP ${putRes.status}`
+        if (putRes.status === 400 && errMsg.includes('no token named')) {
+          const createBody = {
+            name,
+            type: params.type ?? inferTokenType(name, value),
+            value,
+            ...(theme ? { themes: { [theme]: value } } : {}),
+            ...(params.description ? { description: params.description } : {}),
+          }
+          const created = await this.fetchJson<{ tokens: DesignToken[] }>(`${baseUrl}/api/canvases/default/tokens`, {
+            method: 'POST',
+            body: JSON.stringify(createBody),
+          })
+          outTokens = created.tokens
+        } else {
+          throw new Error(errMsg)
+        }
+      }
+
+      return {
+        ok: true,
+        mode: 'live',
+        name,
+        value,
+        ...(theme ? { theme } : {}),
+        tokens: outTokens,
+        tokenThemes: themesOf(outTokens),
+      }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const updated = engine.updateToken(name, value, theme)
+    return {
+      ok: true,
+      mode: 'headless',
+      name,
+      value,
+      ...(theme ? { theme } : {}),
+      tokens: updated.tokens,
+      tokenThemes: updated.tokenThemes,
+    }
+  }
+
+  getDesignRules(): DesignRulesResult {
+    const start = performance.now()
+    const rulesPath = path.join(this.workspaceRoot, 'design-system', 'DESIGN.md')
+    const content = existsSync(rulesPath) ? readFileSync(rulesPath, 'utf8') : ''
+    return {
+      path: rulesPath,
+      content,
+      durationMs: performance.now() - start,
+    }
+  }
+
+  checkTokens(artifactId: string): TokenLintResult {
+    const safeId = validateArtifactId(artifactId)
+    const info = artifactBaseName(`${safeId}.html`)
+    if (!info) {
+      throw new Error(`Artifact "${safeId}" has an invalid id.`)
+    }
+    const htmlPath = path.join(this.workspaceRoot, 'design-system', 'artifacts', `${safeId}.html`)
+    if (!existsSync(htmlPath)) {
+      throw new Error(`Artifact "${safeId}" not found at ${htmlPath}.`)
+    }
+    const tokensPath = path.join(this.workspaceRoot, 'design-system', 'tokens.css')
+    const html = readFileSync(htmlPath, 'utf8')
+    const tokensCss = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : ''
+    return checkTokens({ id: safeId, projection: info.projection }, html, tokensCss)
+  }
+
+  async patchNode(artifactId: string, op: DomPatchOp): Promise<DomPatchResult> {
+    const safeId = validateArtifactId(artifactId)
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      return this.fetchJson<DomPatchResult>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/frames/${encodeURIComponent(safeId)}/patch`,
+        {
+          method: 'POST',
+          body: JSON.stringify(op),
+        },
+      )
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    return engine.patchArtifact(safeId, op)
+  }
+
+  async getSelection(): Promise<SelectionResult> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const state = await this.fetchJson<LiveSelectionState>(`http://127.0.0.1:${discovery.runtime.port}/api/selection`)
+      return {
+        mode: 'live',
+        connected: true,
+        ...state,
+      }
+    }
+    return {
+      mode: 'headless',
+      connected: false,
+      frameId: null,
+      frameIds: [],
+      nodes: [],
+      updatedAt: 0,
+    }
+  }
+
+  private cleanupBrowserUserDataDir(): void {
+    if (!this.browserUserDataDir) return
+    const dir = this.browserUserDataDir
+    this.browserUserDataDir = null
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      /* ignore temp profile cleanup errors */
+    }
+  }
+
+  private async getBrowser(): Promise<Browser> {
+    if (!this.browserPromise) {
+      const executablePath = findChromiumExecutable()
+      if (!executablePath) {
+        throw new Error(
+          'No Chromium binary found. Set CHROME_PATH or PUPPETEER_EXECUTABLE_PATH, or install Chrome/Chromium.',
+        )
+      }
+      // Keep userDataDir path short so Chromium's SingletonSocket never exceeds the 108-byte Unix socket path limit.
+      const sysTmp = tmpdir()
+      const baseTmp = sysTmp.length <= 50 ? sysTmp : existsSync('/tmp') ? '/tmp' : sysTmp
+      const userDataDir = mkdtempSync(path.join(baseTmp, 'doop-mcp-'))
+      this.browserUserDataDir = userDataDir
+      this.browserPromise = puppeteer
+        .launch({
+          executablePath,
+          headless: true,
+          userDataDir,
+          env: {
+            ...process.env,
+            TMPDIR: baseTmp,
+          },
+          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        })
+        .then((browser) => {
+          browser.once('disconnected', () => {
+            this.browserPromise = null
+            this.cleanupBrowserUserDataDir()
+          })
+          return browser
+        })
+        .catch((err: unknown) => {
+          this.browserPromise = null
+          this.cleanupBrowserUserDataDir()
+          throw err
+        })
+    }
+    return this.browserPromise
+  }
+
+  private async withRenderedPage<T>(
+    artifactId: string,
+    width: number,
+    height: number,
+    fn: (page: Page) => Promise<T>,
+  ): Promise<T> {
+    const safeId = validateArtifactId(artifactId)
+    const discovery = await this.resolveRuntime()
+    const browser = await this.getBrowser()
+    const page = await browser.newPage()
+    try {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 })
+      if (discovery.mode === 'live' && discovery.runtime) {
+        const previewUrl = `${discovery.runtime.previewBaseUrl.replace(/\/+$/, '')}/${encodeURIComponent(safeId)}`
+        const response = await page.goto(previewUrl, { waitUntil: 'domcontentloaded', timeout: 10000 })
+        if (response && response.status() === 404) {
+          throw new Error(`Artifact "${safeId}" not found on live preview server.`)
+        }
+      } else {
+        const engine = this.getEngine(discovery.workspaceRoot)
+        engine.ensureLoaded()
+        const entry = engine.getArtifactEntry(safeId)
+        if (!entry) {
+          throw new Error(`Artifact "${safeId}" not found.`)
+        }
+        const docHtml = renderPreviewDocument({
+          frameId: safeId,
+          html: entry.html,
+          tokensCss: engine.getTokensCss(),
+          components: engine.getComponents(),
+          includeRuntime: false,
+          includeLiveWs: false,
+        })
+        await page.setContent(docHtml, { waitUntil: 'domcontentloaded', timeout: 10000 })
+      }
+
+      await page.evaluate(async () => {
+        if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+          await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 600))])
+        }
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        })
+      })
+
+      return await fn(page)
+    } finally {
+      await page.close().catch(() => {})
+    }
+  }
+
+  async inspectLayout(
+    artifactId: string,
+    viewport?: { width?: number; height?: number },
+  ): Promise<LayoutInspectionReport> {
+    const safeId = validateArtifactId(artifactId)
+    const width = Math.max(100, Math.round(viewport?.width ?? 1280))
+    const height = Math.max(100, Math.round(viewport?.height ?? 800))
+
+    return this.withRenderedPage(safeId, width, height, async (page) => {
+      const evaluated = await page.evaluate(
+        (vpWidth: number, vpHeight: number) => {
+          const issues: LayoutIssue[] = []
+          const nodes: LayoutInspectionReport['nodes'] = []
+
+          const rootScrollWidth = document.documentElement.scrollWidth
+          if (rootScrollWidth > vpWidth + 1) {
+            issues.push({
+              nodeId: 'document',
+              kind: 'horizontal_scroll',
+              detail: `Document scrollWidth (${rootScrollWidth}px) exceeds viewport width (${vpWidth}px).`,
+            })
+          }
+
+          const elements = document.querySelectorAll('[data-doop-id]')
+          for (const el of elements) {
+            const nodeId = el.getAttribute('data-doop-id') ?? ''
+            if (!nodeId) continue
+            const tag = el.tagName.toLowerCase()
+            const field = el.getAttribute('data-field') ?? undefined
+            const r = el.getBoundingClientRect()
+            const rect = {
+              x: Math.round(r.x * 100) / 100,
+              y: Math.round(r.y * 100) / 100,
+              width: Math.round(r.width * 100) / 100,
+              height: Math.round(r.height * 100) / 100,
+            }
+            nodes.push({
+              nodeId,
+              tag,
+              ...(field ? { field } : {}),
+              rect,
+            })
+
+            const cs = window.getComputedStyle(el)
+            if ((r.width <= 0 || r.height <= 0) && cs.display !== 'none' && tag !== 'br' && tag !== 'wbr') {
+              issues.push({
+                nodeId,
+                kind: 'zero_size',
+                detail: `<${tag}> rendered with ${rect.width}x${rect.height} bounding box.`,
+              })
+              continue
+            }
+
+            if (r.right <= 0 || r.bottom <= 0 || r.left >= vpWidth) {
+              issues.push({
+                nodeId,
+                kind: 'offscreen',
+                detail: `<${tag}> is outside viewport bounds (${rect.x}, ${rect.y}, ${rect.width}x${rect.height} vs ${vpWidth}x${vpHeight}).`,
+              })
+            }
+
+            const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis'
+            const clipsY = cs.overflowY === 'hidden' || cs.overflowY === 'clip'
+            if (el.clientWidth > 0 && clipsX && el.scrollWidth > el.clientWidth + 1) {
+              issues.push({
+                nodeId,
+                kind: 'text_overflow',
+                detail: `<${tag}> horizontal content (${el.scrollWidth}px) overflows clientWidth (${el.clientWidth}px).`,
+              })
+            } else if (el.clientHeight > 0 && clipsY && el.scrollHeight > el.clientHeight + 1) {
+              issues.push({
+                nodeId,
+                kind: 'text_overflow',
+                detail: `<${tag}> vertical content (${el.scrollHeight}px) overflows clientHeight (${el.clientHeight}px).`,
+              })
+            }
+          }
+
+          return { issues, nodes }
+        },
+        width,
+        height,
+      )
+
+      return {
+        artifactId: safeId,
+        viewport: { width, height },
+        issues: evaluated.issues,
+        nodes: evaluated.nodes,
+      }
+    })
+  }
+
+  async captureScreenshot(artifactId: string, options: ScreenshotOptions = {}): Promise<ScreenshotResult> {
+    const safeId = validateArtifactId(artifactId)
+    const width = Math.max(100, Math.round(options.width ?? 1280))
+    const height = Math.max(100, Math.round(options.height ?? 800))
+    const fullPage = options.fullPage === true
+
+    return this.withRenderedPage(safeId, width, height, async (page) => {
+      let base64: string
+      if (options.selector) {
+        const handle = await page.$(options.selector)
+        if (!handle) {
+          throw new Error(`Selector "${options.selector}" not found in artifact "${safeId}".`)
+        }
+        base64 = await handle.screenshot({ type: 'png', encoding: 'base64' })
+      } else {
+        base64 = await page.screenshot({ type: 'png', fullPage, encoding: 'base64' })
+      }
+
+      const byteLength = Buffer.from(base64, 'base64').byteLength
+      return {
+        artifactId: safeId,
+        mimeType: 'image/png',
+        width,
+        height,
+        byteLength,
+        base64,
+      }
+    })
+  }
+
+  async close(): Promise<void> {
+    if (this.engine) {
+      this.engine.close()
+      this.engine = null
+    }
+    if (this.browserPromise) {
+      const pending = this.browserPromise
+      this.browserPromise = null
+      try {
+        const browser = await pending
+        await browser.close()
+      } catch {
+        /* ignore close errors */
+      }
+    }
+    this.cleanupBrowserUserDataDir()
+  }
+}

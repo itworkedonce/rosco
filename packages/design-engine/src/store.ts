@@ -45,7 +45,7 @@ function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex')
 }
 
-function inferTokenType(name: string, value: string): TokenType {
+export function inferTokenType(name: string, value: string): TokenType {
   const lower = name.toLowerCase()
   if (lower.startsWith('--color-')) return 'color'
   if (lower.startsWith('--space-') || lower.startsWith('--spacing-')) return 'spacing'
@@ -244,6 +244,13 @@ export class DesignEngine {
     this.loadArtifactsFromDisk()
   }
 
+  ensureLoaded(): void {
+    this.loadTokens()
+    this.loadDesignRules()
+    this.loadComponents()
+    this.loadArtifactsFromDisk()
+  }
+
   private loadTokens(): void {
     if (!existsSync(this.tokensCssPath)) {
       this.tokensCss = ''
@@ -380,6 +387,17 @@ export class DesignEngine {
     entry.html = nextHtml
     entry.artifact = { ...entry.artifact, sha256: sha256(nextHtml) }
     return entry.artifact
+  }
+
+  upsertArtifactHtml(artifactId: string, html: string): StoredArtifactEntry | null {
+    if (!artifactId || artifactId.includes('/') || artifactId.includes('\\') || artifactId.includes('..')) {
+      return null
+    }
+    const info = artifactBaseName(`${artifactId}.html`)
+    if (!info || info.id !== artifactId) return null
+    const htmlPath = path.join(this.artifactsDir, `${artifactId}.html`)
+    this.writeFileSafe(htmlPath, html)
+    return this.loadSingleArtifact(htmlPath, true)
   }
 
   patchArtifact(artifactId: string, op: DomPatchOp): DomPatchResult {
