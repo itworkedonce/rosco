@@ -1,6 +1,6 @@
 import { useStore } from './store'
 import { frameHtmlReady } from './pages'
-import type { InstanceSettings, InstanceSettingsPatch } from '../../shared/instanceSettings'
+import type { InstanceSettings } from '../../shared/instanceSettings'
 import { beginFrameSave } from './frameSaves'
 import { COMPOSES_HEADER } from '../../shared/frameCompose'
 import { frameSource } from './frameCompose'
@@ -1090,34 +1090,4 @@ export interface AdminInstanceSettings {
   workspaces: { id: string; name: string; memberCount: number }[]
   /** has an admin signed in through SSO yet? (the auto-redirect guard) */
   ssoAdminSignedIn: boolean
-}
-
-/** Instance-admin surface. Every route 404s for non-admins, so a failure here
- *  is indistinguishable from the feature not existing — which is the point. */
-export const adminApi = {
-  canvases: () => req<{ total: number; canvases: AdminCanvas[] }>('/api/admin/canvases'),
-  instanceSettings: () => req<AdminInstanceSettings>('/api/admin/instance-settings'),
-  updateInstanceSettings: (patch: InstanceSettingsPatch) =>
-    req<AdminInstanceSettings>('/api/admin/instance-settings', { method: 'PATCH', body: JSON.stringify(patch) }),
-  stats: () => req<AdminStats>('/api/admin/stats'),
-  users: () => req<AdminUser[]>('/api/admin/users'),
-  agentFeedback: (query: { kind?: AgentFeedbackKind; q?: string; before?: AdminAgentFeedback }) => {
-    const params = new URLSearchParams()
-    if (query.kind) params.set('kind', query.kind)
-    if (query.q) params.set('q', query.q)
-    if (query.before) params.set('before', `${query.before.at}:${query.before.id}`)
-    return req<AdminAgentFeedbackPage>(`/api/admin/agent-feedback?${params}`)
-  },
-
-  /* better-auth's own endpoints, not ours: they swap the session cookie, so
-     every caller reloads afterwards rather than trying to reconcile state. */
-  impersonate: (userId: string) =>
-    req('/api/auth/admin/impersonate-user', { method: 'POST', body: JSON.stringify({ userId }) }),
-  stopImpersonating: () => req('/api/auth/admin/stop-impersonating', { method: 'POST' }),
-
-  /* also better-auth's: banning revokes the user's sessions and blocks
-     sign-in; the server refuses their MCP tokens separately */
-  ban: (userId: string, banReason?: string) =>
-    req('/api/auth/admin/ban-user', { method: 'POST', body: JSON.stringify({ userId, banReason }) }),
-  unban: (userId: string) => req('/api/auth/admin/unban-user', { method: 'POST', body: JSON.stringify({ userId }) }),
 }

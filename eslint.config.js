@@ -37,24 +37,10 @@ const LEGACY_CHROME = [
   'src/components/WorkingNow.tsx',
   'src/components/ZoomControls.tsx',
   /* the modals and flows that open over the editor */
-  'src/components/ConnectModal.tsx',
-  'src/components/CursorInstall.tsx',
   'src/components/ExportModal.tsx',
   'src/components/FrameExportModal.tsx',
   'src/components/FrameHistoryModal.tsx',
   'src/components/ImportSources.tsx',
-  'src/components/LocalClaude.tsx',
-  'src/components/Onboarding.tsx',
-  /* the automation editor */
-  'src/pages/AutomationEditor.tsx',
-  /* settings panes and the signed-out screens: small, next in line */
-  'src/components/ModelAccount.tsx',
-  'src/components/TeamAllowance.tsx',
-  'src/pages/Admin.tsx',
-  'src/pages/AuthPage.tsx',
-  'src/pages/DesktopHandoff.tsx',
-  'src/pages/DesktopSignIn.tsx',
-  'src/pages/Workspace.tsx',
 ]
 
 const COMPONENT_LAYER_MESSAGE =
@@ -185,10 +171,9 @@ export default tseslint.config(
   },
   {
     /* every environment variable is declared once in server/env.ts, typed and
-       validated at boot; the rest of the server reads `env.X` from there. The
-       Gemini cloud worker is its own process with its own three variables. */
+       validated at boot; the rest of the server reads `env.X` from there. */
     files: ['server/**/*.ts'],
-    ignores: ['server/env.ts', 'server/geminiCloudWorker.ts', 'server/geminiCloudWorkerMain.ts'],
+    ignores: ['server/env.ts'],
     languageOptions: { parser: tseslint.parser },
     rules: {
       'no-restricted-syntax': [

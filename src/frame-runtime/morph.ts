@@ -1,5 +1,4 @@
 import { syncPathVisibility } from './paths'
-import { replayScript } from './replay'
 import { holdStill, releaseStill } from './sheets'
 import { rebaseStyleEdits } from './styles'
 
@@ -63,7 +62,6 @@ function morphChildren(from: Node, to: Node): void {
 /* cloned/imported script nodes never execute — swap in fresh ones */
 function activateScripts(): void {
   for (const old of document.querySelectorAll('script:not([data-v-ran]):not([data-v-boot])')) {
-    if (old === replayScript) continue
     const s = document.createElement('script')
     for (const attr of old.attributes) s.setAttribute(attr.name, attr.value)
     s.textContent = old.textContent

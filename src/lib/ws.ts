@@ -9,8 +9,6 @@ import { noteTheirSave } from './theirSaves'
 
 let socket: WebSocket | null = null
 let currentCanvasId: string | null = null
-/* joined without a session, as a guest on a link-shared canvas */
-let joinedAsGuest = false
 let retryTimer: number | null = null
 /* the server build this page first connected under; survives reconnects */
 let loadedBuild: string | null = null
@@ -30,9 +28,8 @@ const PAGE_RETRY_MS = 2000
 /* how long `loadPages` waits for the room before it gives up */
 const PAGE_WAIT_MS = 30_000
 
-export function connect(canvasId: string, guest = false) {
+export function connect(canvasId: string, _guest = false) {
   currentCanvasId = canvasId
-  joinedAsGuest = guest
   /* a fresh attempt for a (possibly different) id — any not-found from a
      previous canvas must not leak into this one */
   useStore.getState().setCanvasNotFound(false)
@@ -93,21 +90,7 @@ function open() {
     /* a superseded socket must not trigger reconnects */
     if (socket !== s) return
     useStore.getState().setConnected(false)
-    if (joinedAsGuest && (ev.code === 4401 || ev.code === 4403)) {
-      /* a guest may not look (any more): App swaps in the sign-in form at
-         this same URL, rather than reloading into the same refusal */
-      currentCanvasId = null
-      useStore.getState().setSignInRequired(true)
-      return
-    }
-    if (ev.code === 4401) {
-      /* session expired or missing — reload lands on the sign-in page */
-      currentCanvasId = null
-      location.reload()
-      return
-    }
     if (ev.code === 4403) {
-      /* the owner locked this canvas — retrying would loop forever */
       currentCanvasId = null
       location.href = '/'
       return

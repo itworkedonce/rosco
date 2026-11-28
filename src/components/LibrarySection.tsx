@@ -1,21 +1,16 @@
-import { useEffect, useState } from 'react'
-import { activeComponents, type WireComponentDef } from '../../shared/components'
-import type { WorkspaceSummary } from '../../shared/types'
+import { useState } from 'react'
+import type { WireComponentDef } from '../../shared/components'
 import { api, errorMessage, type CanvasLibrary, type ComponentLibrary, type LibraryChangeEntry } from '../lib/api'
 import { LIBRARY_COMPONENT_DRAG_TYPE, libraryDragData, placeComponent } from '../lib/components'
 import { useT } from '../lib/i18n'
-import { dismissUpsell, libraryAttention, upsellVisible } from '../lib/library'
-import { rememberLibraryResume } from '../lib/libraryResume'
-import { posthog } from '../lib/posthog'
+import { libraryAttention } from '../lib/library'
 import { useStore } from '../lib/store'
 import { ComponentThumb } from './ComponentThumb'
 import { UpdateEverywhereButton } from './LibraryUpdateEverywhere'
-import { CreateWorkspaceModal, MoveCanvasModal, UpgradeModal } from './WorkspaceModals'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
-import { IconButton } from './ui/icon-button'
-import { BookOpenIcon, XIcon } from './ui/icons'
+import { BookOpenIcon } from './ui/icons'
 import { Modal, ModalActions, ModalLede, ModalTitle } from './ui/modal'
 import { Pressable } from './ui/pressable'
 
@@ -289,141 +284,6 @@ export function PublishLibraryDialog({
   )
 }
 
-/* ---- getting one ---- */
-
-type Wall = { workspaceId?: string }
-
-/** From "this canvas cannot have a library" to one that can: the workspace's
- *  plan when that is what is missing, else a workspace to put the canvas in
- *  (made here if the person has none), which leads to its plan when it needs one. */
-export function LibraryUpgradeFlow({
-  canvas,
-  wall,
-  reason,
-  only,
-  onClose,
-  onDone,
-}: {
-  canvas: { id: string; name: string }
-  wall: Wall
-  reason: string
-  /** the one component they were publishing, to pick up again after checkout */
-  only?: string
-  onClose: () => void
-  /** the canvas is in a workspace that may have a library now */
-  onDone: () => void
-}) {
-  const t = useT()
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[] | null>(null)
-  const [upgrade, setUpgrade] = useState<string | null>(wall.workspaceId ?? null)
-
-  useEffect(() => {
-    if (wall.workspaceId) return
-    let live = true
-    api.listWorkspaces().then(
-      (response) => live && setWorkspaces(response.workspaces),
-      () => live && setWorkspaces([]),
-    )
-    return () => {
-      live = false
-    }
-  }, [wall.workspaceId])
-
-  const moveInto = async (workspace: WorkspaceSummary) => {
-    try {
-      await api.moveCanvas(canvas.id, workspace.id)
-      notice(t('components.libraryMoved', { name: workspace.name }))
-      onDone()
-    } catch (error) {
-      notice(errorMessage(error, t('home.moveFailed')))
-      onClose()
-    }
-  }
-
-  if (upgrade)
-    return (
-      <UpgradeModal
-        workspaceId={upgrade}
-        reason={reason}
-        onClose={onClose}
-        /* checkout leaves the page: note the canvas, so the flow resumes on the way back */
-        onCheckout={() =>
-          rememberLibraryResume({ canvasId: canvas.id, workspaceId: upgrade, ...(only ? { componentId: only } : {}) })
-        }
-      />
-    )
-  if (!workspaces) return null
-  if (workspaces.length === 0)
-    return (
-      <CreateWorkspaceModal
-        onClose={onClose}
-        onCreated={(workspace) => {
-          setWorkspaces([workspace])
-          /* a workspace that cannot grow yet goes to the plan picker first; the
-             canvas moves in once it can, from this same card */
-          if (workspace.active) void moveInto(workspace)
-          else setUpgrade(workspace.id)
-        }}
-      />
-    )
-  return (
-    <MoveCanvasModal
-      canvas={canvas}
-      workspaces={workspaces}
-      /* this flow exists to get the canvas into a workspace: start on one, a live plan first */
-      suggested={(workspaces.find((workspace) => workspace.active) ?? workspaces[0])?.id}
-      onClose={onClose}
-      onMoved={() => onDone()}
-      onPaywall={(workspaceId) => setUpgrade(workspaceId)}
-    />
-  )
-}
-
-function UpsellCard({
-  planRequired,
-  billing,
-  onStart,
-  onDismiss,
-}: {
-  planRequired: boolean
-  billing: boolean
-  onStart: () => void
-  onDismiss: () => void
-}) {
-  const t = useT()
-  useEffect(() => {
-    posthog.capture('library_upsell_shown', { plan_required: planRequired })
-  }, [planRequired])
-  return (
-    <aside className="relative flex flex-col gap-1 rounded-card bg-sub px-3 py-3" data-library-upsell>
-      <IconButton
-        size="sm"
-        className="absolute top-1.5 right-1.5"
-        aria-label={t('components.libraryUpsellDismiss')}
-        onClick={onDismiss}
-      >
-        <XIcon size="rail" aria-hidden />
-      </IconButton>
-      <BookOpenIcon size="rail" className="text-ink-soft" aria-hidden />
-      <span className="mt-1 pr-6 text-body font-medium text-ink">{t('components.libraryUpsellTitle')}</span>
-      <span className="text-caption text-ink-soft">
-        {planRequired
-          ? t('components.libraryUpsellPlan')
-          : billing
-            ? t('components.libraryUpsellWorkspace')
-            : t('components.libraryUpsellSelfHosted')}
-      </span>
-      <Button size="inline" variant="link" className="self-start" onClick={onStart}>
-        {planRequired
-          ? t('components.libraryUpsellUpgrade')
-          : billing
-            ? t('components.libraryUpsellStart')
-            : t('components.libraryUpsellMove')}
-      </Button>
-    </aside>
-  )
-}
-
 /* ---- the section ---- */
 
 export function LibrarySection({
@@ -433,7 +293,6 @@ export function LibrarySection({
   status,
   libraries,
   onPublish,
-  onWall,
 }: {
   canvasId: string
   canEdit: boolean
@@ -442,38 +301,10 @@ export function LibrarySection({
   libraries: ComponentLibrary[]
   /** open the publish dialog */
   onPublish: () => void
-  /** start the way to a library: a workspace, or its plan */
-  onWall: (wall: Wall) => void
 }) {
   const t = useT()
   const components = useStore((s) => s.canvas?.components)
-  const count = activeComponents(components).length
-  /* read each render, not once: the card returns when the canvas reaches its
-     fifth component, which can happen with the panel open. Dismissing writes the
-     browser's memory, so this state only asks for the render that reads it back */
-  const [, setDismissals] = useState(0)
-  const upsell = upsellVisible(count)
-  if (!status || !canEdit) return null
-
-  if (!status.entitled) {
-    if (!upsell) return null
-    const planRequired = status.blocked === 'plan_required'
-    return (
-      <UpsellCard
-        planRequired={planRequired}
-        billing={status.billing}
-        onStart={() => {
-          posthog.capture('library_upsell_clicked', { plan_required: planRequired })
-          onWall(planRequired ? { workspaceId: status.workspaceId } : {})
-        }}
-        onDismiss={() => {
-          posthog.capture('library_upsell_dismissed', { plan_required: planRequired })
-          dismissUpsell(count)
-          setDismissals((times) => times + 1)
-        }}
-      />
-    )
-  }
+  if (!status || !canEdit || !status.entitled) return null
 
   const wanted = query.trim().toLowerCase()
   const linked = new Set(

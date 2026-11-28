@@ -14,13 +14,11 @@ import type { ElementComment, Frame } from '../../shared/types'
 import { FRAME_COMMENT_SELECTOR, elementCommentPosition, isElementComment, isFrameComment } from '../../shared/comments'
 import { elementIdSelector } from '../../shared/elementId'
 import { api } from '../lib/api'
-import { posthog } from '../lib/posthog'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { commentCursorStyle } from '../lib/commentCursor'
 import { CommentComposer, CommentPin, CommentThread } from './CommentPopovers'
 import { CommentThreadLayer } from './FrameLabelLayer'
-import { isResidentLimit } from './TeamAllowance'
 
 /** What the frame runtime answers a `doop:probe` with, as far as a comment needs. */
 interface ProbeHit {
@@ -189,11 +187,7 @@ export function PrototypeComments({
         y: point.y,
         elementOrigin: { x: hit.rect.x, y: hit.rect.y },
       })
-      .then(() => posthog.capture('element_comment_created', { via: 'prototype' }))
-      .catch((err) => {
-        if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-        else console.error(err)
-      })
+      .catch(console.error)
     setCompose(null)
   }
 
@@ -247,28 +241,12 @@ export function PrototypeComments({
                 <div data-proto-comment="" onKeyDown={(e) => e.stopPropagation()}>
                   <CommentThread
                     thread={thread}
-                    onReply={(text, mentions) =>
-                      api
-                        .replyComment(c.id, text, mentions)
-                        .then(() => posthog.capture('element_comment_replied', { via: 'prototype' }))
-                        .catch((err) => {
-                          if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                          throw err
-                        })
-                    }
+                    onReply={(text, mentions) => api.replyComment(c.id, text, mentions)}
                     onResolve={() => {
-                      api
-                        .resolveComment(c.id)
-                        .then(() => posthog.capture('element_comment_resolved', { via: 'prototype' }))
-                        .catch(console.error)
+                      api.resolveComment(c.id).catch(console.error)
                       setOpenThread(null)
                     }}
-                    onRetry={(id) =>
-                      api.retryComment(id).catch((err) => {
-                        if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                        else console.error(err)
-                      })
-                    }
+                    onRetry={(id) => api.retryComment(id).catch(console.error)}
                   />
                 </div>
               </CommentPin>

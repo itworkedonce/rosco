@@ -7,8 +7,6 @@ import { useStore } from '../lib/store'
 import { api } from '../lib/api'
 import { getIdentity } from '../lib/identity'
 import type { ComposerPlacement } from '../lib/composerPlacement'
-import { posthog } from '../lib/posthog'
-import { isResidentLimit } from './TeamAllowance'
 import { CommentComposer, CommentPin, CommentThread, PIN_SCALE } from './CommentPopovers'
 import { cn } from '@/lib/utils'
 import { CommentIcon } from './ui/icons'
@@ -29,10 +27,8 @@ export interface CanvasComposeAt {
    keeps its screen size at every zoom like the pins */
 const ANCHOR_SCALE = 'origin-top-left [transform:scale(calc(1/var(--zoom,1)))]'
 
-/* the wall explains a hit limit; anything else is logged */
 function reportLimit(err: unknown) {
-  if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-  else console.error(err)
+  console.error(err)
 }
 
 /** Comments pinned to the canvas itself — a point on the page rather than
@@ -115,10 +111,7 @@ export function CanvasComments({
 
   function post(text: string, mentions: string[]) {
     if (!canvasId || !pageId || !composeAt) return
-    api
-      .addCanvasComment(canvasId, { pageId, x: composeAt.x, y: composeAt.y, text, mentions })
-      .then(() => posthog.capture('canvas_comment_created'))
-      .catch(reportLimit)
+    api.addCanvasComment(canvasId, { pageId, x: composeAt.x, y: composeAt.y, text, mentions }).catch(reportLimit)
     onComposeDone()
   }
 
@@ -146,22 +139,9 @@ export function CanvasComments({
           >
             <CommentThread
               thread={thread}
-              onReply={(text, mentions) =>
-                api
-                  .replyComment(c.id, text, mentions)
-                  .then(() => posthog.capture('element_comment_replied'))
-                  .catch((err) => {
-                    /* the wall explains a hit limit; anything else surfaces
-                       in the thread so the draft survives */
-                    if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                    throw err
-                  })
-              }
+              onReply={(text, mentions) => api.replyComment(c.id, text, mentions)}
               onResolve={() => {
-                api
-                  .resolveComment(c.id)
-                  .then(() => posthog.capture('element_comment_resolved'))
-                  .catch(console.error)
+                api.resolveComment(c.id).catch(console.error)
                 setOpenThread(null)
               }}
               onRetry={(id) => api.retryComment(id).catch(reportLimit)}
