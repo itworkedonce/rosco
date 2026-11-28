@@ -284,7 +284,7 @@ export function Inspector({
           <InspectorGroup title={t('inspector.sectionPosition')}>
             <div className="grid grid-cols-2 gap-1.5">
               <NumberField
-                key={frame.id}
+                key={`${frame.id}:x`}
                 label={t('inspector.xPosition')}
                 prefix="X"
                 unit="px"
@@ -294,7 +294,7 @@ export function Inspector({
                 onCommit={(x) => editBox({ x })}
               />
               <NumberField
-                key={frame.id}
+                key={`${frame.id}:y`}
                 label={t('inspector.yPosition')}
                 prefix="Y"
                 unit="px"
@@ -308,7 +308,7 @@ export function Inspector({
           <InspectorGroup title={t('inspector.sectionLayout')}>
             <div className="grid grid-cols-2 gap-1.5">
               <NumberField
-                key={frame.id}
+                key={`${frame.id}:width`}
                 label={t('inspector.width')}
                 prefix="W"
                 unit="px"
@@ -318,7 +318,7 @@ export function Inspector({
                 onCommit={(width) => editBox({ width })}
               />
               <NumberField
-                key={frame.id}
+                key={`${frame.id}:height`}
                 label={t('inspector.height')}
                 prefix="H"
                 unit="px"
@@ -328,7 +328,7 @@ export function Inspector({
                 onCommit={(height) => editBox({ height })}
               />
               <NumberField
-                key={frame.id}
+                key={`${frame.id}:rotation`}
                 label={t('inspector.rotation')}
                 prefix={<RotationIcon size="rail" />}
                 unit="°"
