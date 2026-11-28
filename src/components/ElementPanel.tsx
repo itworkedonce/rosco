@@ -785,7 +785,7 @@ function useTokenFields<T extends PaintInfo>(
       onPick={(name) => apply(() => ({ [property]: `var(${name})`, ...extra }))}
     />
   )
-  return { tokens, bound, chip, menu }
+  return { tokens, theme, bound, chip, menu }
 }
 
 /* a colour and its number (fill opacity, stroke width): the number's column
@@ -841,7 +841,9 @@ export function FillSection({
     const { fill, fillAlpha, fillColor } = fillOf(el)
     return fill && fillAlpha < 1 ? fillColor : fill
   }
-  const { chip, menu } = useTokenFields(frame, selection, editPaint)
+  const { tokens, theme, bound, chip, menu } = useTokenFields(frame, selection, editPaint)
+  const colorTokens = useMemo(() => sortTokens(tokens.filter((token) => token.type === 'color')), [tokens])
+  const boundFillName = samePaint ? bound(paint.fill)?.name : undefined
   return (
     <PropertySection title={t('inspector.sectionFill')}>
       {!picked && info.image && (
@@ -891,6 +893,35 @@ export function FillSection({
           }
         />
       </div>
+      {samePaint && colorTokens.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Color tokens">
+          {colorTokens.map((token) => {
+            const resolved = resolveToken(tokens, token.name, theme) ?? effectiveValue(token, theme)
+            const active = boundFillName === token.name
+            return (
+              <button
+                key={token.name}
+                type="button"
+                title={`${tokenLabel(token.name)} (${resolved})`}
+                aria-label={tokenLabel(token.name)}
+                aria-pressed={active}
+                className={cn(
+                  'grid size-5 place-items-center rounded-[5px] border border-line bg-sub hover:bg-paper-deep',
+                  active && 'ring-1 ring-ink',
+                )}
+                onClick={() =>
+                  editPaint((item) => ({
+                    [item.vector ? 'fill' : 'background-color']: `var(${token.name})`,
+                    ...(item.vector ? { 'fill-opacity': '1' } : {}),
+                  }))
+                }
+              >
+                <TokenSwatch token={token} tokens={tokens} size={12} theme={theme} />
+              </button>
+            )
+          })}
+        </div>
+      )}
     </PropertySection>
   )
 }
@@ -1091,6 +1122,32 @@ function DesignTab({
   const sizeLiteral = (el: ElementInfo) => (el.fontSize === null ? null : `${el.fontSize}px`)
   const minWidth = common((el) => el.inline['min-width'] ?? (el.minWidth === '0px' ? '' : el.minWidth))
   const isFlex = selection.every((el) => el.display === 'flex' || el.display === 'inline-flex')
+  const spacingTokens = useMemo(() => sortTokens(tokens.filter((token) => token.type === 'spacing')), [tokens])
+  const currentPosition = common((el) => el.position)
+  const positionMode = currentPosition === 'absolute' ? 'pinned' : currentPosition ? 'flow' : ''
+  const handlePositionMode = (mode: string) => {
+    if (mode !== 'flow' && mode !== 'pinned') return
+    const fallbackApply = () =>
+      apply(
+        mode === 'pinned'
+          ? { position: 'absolute' }
+          : { position: null, top: null, left: null, right: null, bottom: null },
+      )
+    if (!multiple && info.doopId) {
+      void api
+        .patchNode(frame.id, {
+          nodeId: info.doopId,
+          action: 'set_position_mode',
+          payload: { mode },
+        })
+        .then((res) => {
+          if (!res.ok) fallbackApply()
+        })
+        .catch(() => fallbackApply())
+      return
+    }
+    fallbackApply()
+  }
   const border = borderSummary(info.borderWidths)
   const textAlign =
     common((el) =>
@@ -1184,6 +1241,27 @@ function DesignTab({
             })}
           </div>
         </div>
+        <PropertyRow label="Mode">
+          <Segmented
+            aria-label="Position mode"
+            className="w-full gap-1 rounded-[7px] bg-sub p-0.5"
+            value={positionMode}
+            onValueChange={handlePositionMode}
+          >
+            <SegmentedItem
+              value="flow"
+              className="h-[22px] min-h-0 flex-1 rounded-[5px] px-2 py-0 text-[11px] sm:flex-1"
+            >
+              Flow
+            </SegmentedItem>
+            <SegmentedItem
+              value="pinned"
+              className="h-[22px] min-h-0 flex-1 rounded-[5px] px-2 py-0 text-[11px] sm:flex-1"
+            >
+              Pinned
+            </SegmentedItem>
+          </Segmented>
+        </PropertyRow>
         <PropertyRow label={t('inspector.rowType')}>
           <SelectField
             label={t('inspector.positionType')}
@@ -1298,6 +1376,33 @@ function DesignTab({
             )}
             <PaddingControls selection={selection} apply={apply} />
           </>
+        )}
+        {spacingTokens.length > 0 && (
+          <div className="mt-2">
+            <div className="mb-1 text-[10.5px] text-ink-faint">Spacing tokens</div>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Spacing tokens">
+              {spacingTokens.map((token) => {
+                const prop = isFlex ? 'gap' : 'padding'
+                const ref = `var(${token.name})`
+                const active = info.inline[prop] === ref
+                return (
+                  <button
+                    key={token.name}
+                    type="button"
+                    title={`${tokenLabel(token.name)}: ${token.value}`}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-[5px] bg-sub px-1.5 py-0.5 font-mono text-[10.5px] text-ink-soft hover:bg-paper-deep hover:text-ink',
+                      active && 'bg-paper-deep font-medium text-ink ring-1 ring-line',
+                    )}
+                    onClick={() => apply({ [prop]: ref })}
+                  >
+                    {tokenLabel(token.name)}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         )}
       </PropertySection>
       {isFlex && <FlexLayoutControls selection={selection} apply={apply} />}

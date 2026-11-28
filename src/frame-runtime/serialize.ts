@@ -9,10 +9,11 @@ import { serializeText } from './text'
 /* strip the runtime's own marks from a clone of the document */
 function cleanClone(root: HTMLElement): HTMLElement {
   serializeText(root)
-  const boot = root.querySelector('script[data-v-boot]')
-  if (boot && boot.parentNode) boot.parentNode.removeChild(boot)
-  const es = root.querySelector('style[data-v-edit]')
-  if (es && es.parentNode) es.parentNode.removeChild(es)
+  for (const node of root.querySelectorAll(
+    'script[data-v-boot],script[data-doop-morphdom],script[data-doop-preview-runtime],style[data-v-edit],style[data-doop-tokens],style[data-doop-component]',
+  )) {
+    node.parentNode?.removeChild(node)
+  }
   for (const ran of root.querySelectorAll('[data-v-ran]')) ran.removeAttribute('data-v-ran')
   for (const marked of root.querySelectorAll('[data-v-active],[data-v-hover]')) {
     marked.removeAttribute('contenteditable')

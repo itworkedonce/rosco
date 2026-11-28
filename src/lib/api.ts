@@ -152,6 +152,7 @@ import type {
 import type { CanvasSkills, Skill, SkillInput, SkillPatch } from '../../shared/skills'
 import type { AgentRole } from '../../shared/agents'
 import type { DesignToken, DesignTokenInput, ThemeRename, TokenEdit, TokenResult } from '../../shared/designTokens'
+import type { DomPatchOp, DomPatchResult } from '../../packages/local-contracts/src/index'
 
 export type HomeActivity = ActivityItem & { canvasId: string; canvasName: string }
 
@@ -733,6 +734,11 @@ export const api = {
       finish()
     }
   },
+  patchNode: (frameId: string, op: DomPatchOp) =>
+    req<DomPatchResult>(`/api/frames/${encodeURIComponent(frameId)}/patch`, {
+      method: 'POST',
+      body: JSON.stringify(op),
+    }),
   components: (canvasId: string) => req<ComponentInfo[]>(`/api/canvases/${canvasId}/components`),
   componentPreview: (canvasId: string, componentId: string) =>
     req<{ html: string; width: number; height: number; variants: number }>(

@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { build as esbuild } from 'esbuild'
 import express from 'express'
 import { WebSocket, WebSocketServer } from 'ws'
-import type { DoopRuntimeInfo } from '../packages/local-contracts/src/index.ts'
+import type { DomPatchOp, DoopRuntimeInfo } from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
 import { tokensCss, tokensMarkdown, tokensTailwind } from '../shared/designTokens.ts'
 import { parseGuide } from '../shared/guides.ts'
@@ -63,12 +64,109 @@ app.get('/healthz', (_req, res) => {
 })
 
 app.get('/tokens.css', (_req, res) => {
+  const css = localStore.getTokensCss()
+  if (css) {
+    res.type('text/css').send(css)
+    return
+  }
   const tokensPath = path.join(env.WORKSPACE_ROOT, 'design-system', 'tokens.css')
   if (!existsSync(tokensPath)) {
     res.type('text/css').send('')
     return
   }
   res.type('text/css').send(readFileSync(tokensPath, 'utf8'))
+})
+
+/* ---- Same-Origin Preview & Design Engine Routes ---- */
+
+let cachedMorphdomJs: string | null = null
+let cachedFrameRuntimeJs: Promise<string> | null = null
+
+async function getFrameRuntimeJs(): Promise<string> {
+  if (!cachedFrameRuntimeJs) {
+    const entry = path.join(env.WORKSPACE_ROOT, 'src', 'frame-runtime', 'main.ts')
+    cachedFrameRuntimeJs = esbuild({
+      entryPoints: [entry],
+      bundle: true,
+      format: 'iife',
+      platform: 'browser',
+      target: 'es2022',
+      write: false,
+      legalComments: 'none',
+      logLevel: 'silent',
+      tsconfigRaw: { compilerOptions: { alwaysStrict: true } },
+    })
+      .then((res) => res.outputFiles[0]?.text ?? '')
+      .catch((err: unknown) => {
+        cachedFrameRuntimeJs = null
+        throw err
+      })
+  }
+  return cachedFrameRuntimeJs
+}
+
+app.get('/_preview/morphdom.js', (_req, res) => {
+  if (cachedMorphdomJs === null) {
+    const morphdomPath = path.join(env.WORKSPACE_ROOT, 'node_modules', 'morphdom', 'dist', 'morphdom-umd.min.js')
+    if (!existsSync(morphdomPath)) {
+      res.status(404).send('// morphdom not found')
+      return
+    }
+    cachedMorphdomJs = readFileSync(morphdomPath, 'utf8')
+  }
+  res.type('application/javascript').set('Cache-Control', 'public, max-age=3600').send(cachedMorphdomJs)
+})
+
+app.get('/_preview/frame-runtime.js', async (_req, res) => {
+  try {
+    const code = await getFrameRuntimeJs()
+    res.type('application/javascript').set('Cache-Control', 'no-store').send(code)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'failed to build frame-runtime'
+    res.status(500).type('text/plain').send(msg)
+  }
+})
+
+app.get('/_preview/:frameId', (req, res) => {
+  const html = localStore.renderPreview(req.params.frameId)
+  if (html === null) {
+    res.status(404).type('text/plain').send('Frame not found')
+    return
+  }
+  res.type('text/html').set('Cache-Control', 'no-store').send(html)
+})
+
+app.get('/api/artifacts', (_req, res) => {
+  res.json(localStore.listArtifacts())
+})
+
+app.post('/api/artifacts/:id/check-tokens', (req, res) => {
+  const report = localStore.checkTokens(req.params.id)
+  if (!report) {
+    res.status(404).json({ error: 'artifact not found' })
+    return
+  }
+  res.json(report)
+})
+
+app.post('/api/frames/:id/patch', (req, res) => {
+  const body = req.body as Partial<DomPatchOp> | undefined
+  if (!body || typeof body.nodeId !== 'string' || typeof body.action !== 'string') {
+    res.status(400).json({
+      ok: false,
+      disposition: 'REFUSED',
+      reason: 'Invalid DomPatchOp payload',
+      updatedFiles: [],
+    })
+    return
+  }
+  const op: DomPatchOp = {
+    nodeId: body.nodeId,
+    action: body.action,
+    payload: typeof body.payload === 'object' && body.payload !== null ? body.payload : {},
+  }
+  const result = localStore.patchNode(req.params.id, op)
+  res.json(result)
 })
 
 app.get('/api/me', (_req, res) => {
@@ -637,10 +735,16 @@ function cleanupRuntimeFile(): void {
   }
 }
 
+const unsubStoreBroadcast = localStore.onBroadcast((canvasId, msg) => {
+  broadcast(canvasId, msg)
+})
+
 let shuttingDown = false
 function shutdown(): void {
   if (shuttingDown) return
   shuttingDown = true
+  unsubStoreBroadcast()
+  localStore.close()
   cleanupRuntimeFile()
   const timer = setTimeout(() => process.exit(0), 1500)
   timer.unref()
