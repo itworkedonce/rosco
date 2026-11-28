@@ -33,7 +33,6 @@ import { resolveFrameLink } from '../lib/elementLink'
 import { sendWs } from '../lib/ws'
 import { throttle } from '../lib/throttle'
 import { getIdentity } from '../lib/identity'
-import { FRAME_BOOTSTRAP } from '../lib/frameRuntime'
 import { MOD_KEY } from '../lib/keys'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY, counterZoom } from '../lib/layoutZoom'
 import { dropEntry, recordCreate, recordUpdate, recordUpdates, trackSave, type HistoryEntry } from '../lib/history'
@@ -937,6 +936,7 @@ export const FrameView = memo(function FrameView({
      place, so updates never white-flash the frame with a full reload. */
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const localHtml = useRef<string | null>(null)
+  const loadedBootHtml = useRef<string | null>(frame.html)
   /* what the canvas supplied to the document the runtime shows (`shared` of its last post) */
   const shownShared = useRef<string | null>(null)
   // A posted document is not ready for hit testing until the iframe has
@@ -1090,6 +1090,13 @@ export const FrameView = memo(function FrameView({
     if (!runtimeReady || editing || suspendPost || html !== frame.html) return
     /* the runtime made this document itself (an edit), and the canvas's styles in it are current */
     if (html === localHtml.current && shared === shownShared.current) return
+    /* on initial boot, the iframe already loaded /_preview/:frameId for this HTML */
+    if (shownShared.current === null && html === loadedBootHtml.current) {
+      shownShared.current = shared
+      noteFrameDocument(frame.id, html)
+      setRuntimeDocument({ html, request: ++htmlRequest.current })
+      return
+    }
     const basis = savedEdit.current?.html === html ? savedEdit.current.edit : undefined
     savedEdit.current = null
     localHtml.current = null
@@ -1097,13 +1104,23 @@ export const FrameView = memo(function FrameView({
     const request = ++htmlRequest.current
     noteFrameDocument(frame.id, null)
     let cancelled = false
-    void requestFrame(frame.id, 'doop:html', { html: composed, basis }).then((reply) => {
+    const morphFromPreviewOrComposed = async () => {
+      let targetHtml = composed
+      try {
+        const res = await fetch(`/_preview/${encodeURIComponent(frame.id)}`, { cache: 'no-store' })
+        if (res.ok) targetHtml = await res.text()
+      } catch {
+        /* fallback to composed HTML when preview server is unreachable (e.g. unit tests) */
+      }
+      if (cancelled || request !== htmlRequest.current) return
+      const reply = await requestFrame(frame.id, 'doop:html', { html: targetHtml, basis })
       /* outdated: the runtime has edited since; that edit's save comes back instead */
       if (!reply || reply.outdated || request !== htmlRequest.current) return
       /* the runtime shows it whether or not this effect is still current */
       noteFrameDocument(frame.id, html)
       if (!cancelled) setRuntimeDocument({ html, request })
-    })
+    }
+    void morphFromPreviewOrComposed()
     return () => {
       cancelled = true
     }
@@ -2273,8 +2290,8 @@ export const FrameView = memo(function FrameView({
                 data-bleed={bleed || undefined}
                 title={frame.name}
                 data-doop-frame=""
-                sandbox="allow-scripts"
-                srcDoc={FRAME_BOOTSTRAP}
+                sandbox="allow-scripts allow-same-origin"
+                src={`/_preview/${encodeURIComponent(frame.id)}`}
                 /* The world is laid out at CSS zoom k (Stage), which an iframe
                  passes into its document. Chromium takes it as pixel density:
                  the document keeps its design-px viewport and rasterizes at

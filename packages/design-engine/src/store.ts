@@ -1,0 +1,610 @@
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import path from 'node:path'
+import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../../local-contracts/src/index.ts'
+import {
+  TOKEN_TYPES,
+  isTokenName,
+  normalizeTokenName,
+  normalizeTokenValue,
+  sortTokens,
+  type DesignToken,
+  type TokenType,
+} from '../../../shared/designTokens.ts'
+import { checkTokens, type TokenLintResult } from './linter.ts'
+import { applyDomPatch } from './patcher.ts'
+import { renderPreviewDocument } from './renderer.ts'
+import {
+  artifactBaseName,
+  dataYamlBaseName,
+  parseDataYaml,
+  reconcileArtifactsDir,
+  syncDataToHtml,
+  type WriteFileFn,
+} from './sync.ts'
+
+export interface StoredArtifactEntry {
+  artifact: DesignArtifact
+  html: string
+  data?: Record<string, unknown>
+}
+
+export type DesignEngineEvent =
+  | { type: 'artifact:upserted'; artifact: DesignArtifact; html: string }
+  | { type: 'artifact:deleted'; artifactId: string }
+  | { type: 'tokens:updated'; tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string }
+  | { type: 'components:updated'; tag: string }
+  | { type: 'warning'; message: string }
+
+export type DesignEngineListener = (event: DesignEngineEvent) => void
+
+const SELF_WRITE_TTL_MS = 3000
+const WATCH_DEBOUNCE_MS = 15
+
+function sha256(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex')
+}
+
+function inferTokenType(name: string, value: string): TokenType {
+  const lower = name.toLowerCase()
+  if (lower.startsWith('--color-')) return 'color'
+  if (lower.startsWith('--space-') || lower.startsWith('--spacing-')) return 'spacing'
+  if (lower.startsWith('--radius-')) return 'radius'
+  if (lower.startsWith('--opacity-')) return 'opacity'
+  if (lower.startsWith('--container-')) return 'container'
+  if (lower.startsWith('--breakpoint-')) return 'breakpoint'
+  if (lower.startsWith('--font-weight-')) return 'fontWeight'
+  if (lower.startsWith('--font-size-') || lower.startsWith('--text-')) return 'fontSize'
+  if (lower.startsWith('--line-height-') || lower.startsWith('--leading-')) return 'lineHeight'
+  if (lower.startsWith('--letter-spacing-') || lower.startsWith('--tracking-')) return 'letterSpacing'
+  if (lower.startsWith('--font-')) return 'fontFamily'
+  if (/^(?:#|rgb|hsl|oklch|oklab)/i.test(value.trim())) return 'color'
+  return 'container'
+}
+
+export function parseTokensCss(css: string): { tokens: DesignToken[]; tokenThemes: string[] } {
+  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const tokenMap = new Map<string, DesignToken>()
+  const themeOrder: string[] = []
+  const now = Date.now()
+
+  const blockRe = /([^{}]+)\{([^{}]*)\}/g
+  let match: RegExpExecArray | null
+  while ((match = blockRe.exec(cleaned)) !== null) {
+    const selector = match[1]!.trim()
+    const body = match[2]!
+
+    const themeMatch = /\[(?:data-(?:doop-)?)?theme\s*=\s*['"]?([a-z0-9-]+)['"]?\s*\]/i.exec(selector)
+    const themeName = themeMatch?.[1]?.toLowerCase()
+    const isRoot = !themeName && /^:root\b/i.test(selector)
+    if (!isRoot && !themeName) continue
+
+    if (themeName && !themeOrder.includes(themeName)) {
+      themeOrder.push(themeName)
+    }
+
+    for (const decl of body.split(';')) {
+      const colon = decl.indexOf(':')
+      if (colon === -1) continue
+      const name = decl.slice(0, colon).trim()
+      const val = decl.slice(colon + 1).trim()
+      if (!isTokenName(name) || !val) continue
+
+      const normalizedVal = normalizeTokenValue(val)
+      if (normalizedVal === null) continue
+
+      let token = tokenMap.get(name)
+      if (!token) {
+        const inferred = inferTokenType(name, normalizedVal)
+        token = {
+          name,
+          type: (TOKEN_TYPES as readonly string[]).includes(inferred) ? inferred : 'container',
+          value: normalizedVal,
+          order: tokenMap.size + 1,
+          updatedAt: now,
+          updatedBy: 'tokens.css',
+        }
+        tokenMap.set(name, token)
+      }
+
+      if (isRoot) {
+        token.value = normalizedVal
+      } else if (themeName) {
+        token.themes = { ...(token.themes ?? {}), [themeName]: normalizedVal }
+      }
+    }
+  }
+
+  return {
+    tokens: sortTokens([...tokenMap.values()]),
+    tokenThemes: themeOrder,
+  }
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function patchTokenInCss(css: string, rawName: string, value: string, theme?: string): string {
+  const name = normalizeTokenName(rawName)
+  const targetBlockRe =
+    !theme || theme === 'default'
+      ? /(:root\s*\{)([^}]*)(\})/
+      : new RegExp(
+          `((?::root)?\\[(?:data-(?:doop-)?)?theme\\s*=\\s*['"]?${escapeRegExp(theme)}['"]?\\]\\s*\\{)([^}]*)(\\})`,
+        )
+
+  const match = targetBlockRe.exec(css)
+  const declRe = new RegExp(`(^|\\n)([ \\t]*${escapeRegExp(name)}\\s*:\\s*)([^;\\n]+)(;?)`)
+
+  if (!match) {
+    const selector = !theme || theme === 'default' ? ':root' : `[data-theme='${theme}']`
+    const suffix = css.endsWith('\n') || !css ? '' : '\n'
+    return `${css}${suffix}\n${selector} {\n  ${name}: ${value};\n}\n`
+  }
+
+  const blockStart = match[1]!
+  const blockBody = match[2]!
+  const blockEnd = match[3]!
+
+  let nextBody: string
+  if (declRe.test(blockBody)) {
+    nextBody = blockBody.replace(
+      declRe,
+      (_match, p1: string, p2: string, _p3: string, p4: string) => `${p1}${p2}${value}${p4}`,
+    )
+  } else {
+    const trailing = blockBody.endsWith('\n') ? '' : '\n'
+    nextBody = `${blockBody}${trailing}  ${name}: ${value};\n`
+  }
+
+  return `${css.slice(0, match.index)}${blockStart}${nextBody}${blockEnd}${css.slice(match.index + match[0].length)}`
+}
+
+export class DesignEngine {
+  readonly workspaceRoot: string
+  readonly designDir: string
+  readonly artifactsDir: string
+  readonly componentsDir: string
+  readonly tokensCssPath: string
+  readonly designMdPath: string
+
+  private tokensCss = ''
+  private tokens: DesignToken[] = []
+  private tokenThemes: string[] = []
+  private designRules = ''
+  private components = new Map<string, string>()
+  private artifacts = new Map<string, StoredArtifactEntry>()
+  private recentSelfWrites = new Map<string, { sha256: string; at: number }>()
+  private watchers: FSWatcher[] = []
+  private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private listeners = new Set<DesignEngineListener>()
+
+  constructor(workspaceRoot: string) {
+    this.workspaceRoot = path.resolve(workspaceRoot)
+    this.designDir = path.join(this.workspaceRoot, 'design-system')
+    this.artifactsDir = path.join(this.designDir, 'artifacts')
+    this.componentsDir = path.join(this.designDir, 'components')
+    this.tokensCssPath = path.join(this.designDir, 'tokens.css')
+    this.designMdPath = path.join(this.designDir, 'DESIGN.md')
+    this.loadAll()
+  }
+
+  subscribe(listener: DesignEngineListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private emit(event: DesignEngineEvent): void {
+    for (const listener of this.listeners) {
+      listener(event)
+    }
+  }
+
+  private purgeExpiredSelfWrites(): void {
+    const now = Date.now()
+    for (const [key, entry] of this.recentSelfWrites) {
+      if (now - entry.at > SELF_WRITE_TTL_MS) {
+        this.recentSelfWrites.delete(key)
+      }
+    }
+  }
+
+  writeFileSafe: WriteFileFn = (absPath: string, content: string): void => {
+    const resolved = path.resolve(absPath)
+    mkdirSync(path.dirname(resolved), { recursive: true })
+    this.purgeExpiredSelfWrites()
+    // Record SHA-256 BEFORE writing so fs.watch callbacks always see the self-write hash.
+    this.recentSelfWrites.set(resolved, { sha256: sha256(content), at: Date.now() })
+    writeFileSync(resolved, content, 'utf8')
+  }
+
+  private isSelfWrite(absPath: string, diskContent: string): boolean {
+    const resolved = path.resolve(absPath)
+    const entry = this.recentSelfWrites.get(resolved)
+    if (!entry) return false
+    if (Date.now() - entry.at > SELF_WRITE_TTL_MS) {
+      this.recentSelfWrites.delete(resolved)
+      return false
+    }
+    return entry.sha256 === sha256(diskContent)
+  }
+
+  loadAll(): void {
+    this.loadTokens()
+    this.loadDesignRules()
+    this.loadComponents()
+
+    const reconciled = reconcileArtifactsDir(this.artifactsDir, this.writeFileSafe)
+    for (const warning of reconciled.warnings) {
+      this.emit({ type: 'warning', message: warning })
+    }
+    this.loadArtifactsFromDisk()
+  }
+
+  private loadTokens(): void {
+    if (!existsSync(this.tokensCssPath)) {
+      this.tokensCss = ''
+      this.tokens = []
+      this.tokenThemes = []
+      return
+    }
+    this.tokensCss = readFileSync(this.tokensCssPath, 'utf8')
+    const parsed = parseTokensCss(this.tokensCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+  }
+
+  private loadDesignRules(): void {
+    this.designRules = existsSync(this.designMdPath) ? readFileSync(this.designMdPath, 'utf8') : ''
+  }
+
+  private loadComponents(): void {
+    this.components.clear()
+    if (!existsSync(this.componentsDir)) return
+    for (const entry of readdirSync(this.componentsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.html')) continue
+      const tag = entry.name.slice(0, -'.html'.length).toLowerCase()
+      this.components.set(tag, readFileSync(path.join(this.componentsDir, entry.name), 'utf8'))
+    }
+  }
+
+  private loadArtifactsFromDisk(): void {
+    this.artifacts.clear()
+    if (!existsSync(this.artifactsDir)) return
+    const entries = readdirSync(this.artifactsDir, { withFileTypes: true })
+    const htmlFiles = entries
+      .filter((e) => e.isFile() && artifactBaseName(e.name) !== null)
+      .map((e) => e.name)
+      .sort()
+
+    for (const filename of htmlFiles) {
+      const htmlPath = path.join(this.artifactsDir, filename)
+      this.loadSingleArtifact(htmlPath, false)
+    }
+  }
+
+  private loadSingleArtifact(htmlPath: string, reconcileIfDataExists: boolean): StoredArtifactEntry | null {
+    const info = artifactBaseName(htmlPath)
+    if (!info || !existsSync(htmlPath)) return null
+
+    let html = readFileSync(htmlPath, 'utf8')
+    const dataPath = path.join(this.artifactsDir, `${info.baseName}.data.yaml`)
+    const hasData = existsSync(dataPath)
+    let dataObj: Record<string, unknown> | undefined
+
+    if (hasData) {
+      const parsedYaml = parseDataYaml(readFileSync(dataPath, 'utf8'))
+      for (const w of parsedYaml.warnings) this.emit({ type: 'warning', message: w })
+      dataObj = parsedYaml.data
+      if (reconcileIfDataExists) {
+        const synced = syncDataToHtml(html, dataObj, { dataPath, htmlPath })
+        for (const w of synced.warnings) this.emit({ type: 'warning', message: w })
+        if (synced.changed) {
+          html = synced.html
+          this.writeFileSafe(htmlPath, html)
+        }
+      }
+    } else if (reconcileIfDataExists) {
+      const synced = syncDataToHtml(html, null, { dataPath, htmlPath })
+      for (const w of synced.warnings) this.emit({ type: 'warning', message: w })
+    }
+
+    const artifact: DesignArtifact = {
+      id: info.id,
+      name: info.baseName,
+      projection: info.projection,
+      htmlPath,
+      ...(hasData ? { dataPath } : {}),
+      sha256: sha256(html),
+    }
+
+    const entry: StoredArtifactEntry = { artifact, html, ...(dataObj ? { data: dataObj } : {}) }
+    this.artifacts.set(artifact.id, entry)
+    return entry
+  }
+
+  getTokensCss(): string {
+    return this.tokensCss
+  }
+
+  getTokens(): DesignToken[] {
+    return this.tokens
+  }
+
+  getTokenThemes(): string[] {
+    return this.tokenThemes
+  }
+
+  getDesignRules(): string {
+    return this.designRules
+  }
+
+  getComponents(): ReadonlyMap<string, string> {
+    return this.components
+  }
+
+  listArtifacts(): DesignArtifact[] {
+    return [...this.artifacts.values()].map((entry) => entry.artifact)
+  }
+
+  getArtifactEntry(id: string): StoredArtifactEntry | undefined {
+    return this.artifacts.get(id)
+  }
+
+  getArtifact(id: string): DesignArtifact | undefined {
+    return this.artifacts.get(id)?.artifact
+  }
+
+  renderPreview(frameId: string, overrideHtml?: string): string | null {
+    const entry = this.artifacts.get(frameId)
+    const html = overrideHtml ?? entry?.html
+    if (html === undefined) return null
+    return renderPreviewDocument({
+      frameId,
+      html,
+      tokensCss: this.tokensCss,
+      components: this.components,
+      includeRuntime: true,
+      includeLiveWs: true,
+    })
+  }
+
+  writeArtifactHtml(artifactId: string, nextHtml: string): DesignArtifact | undefined {
+    const entry = this.artifacts.get(artifactId)
+    if (!entry) return undefined
+    if (entry.html === nextHtml) return entry.artifact
+    this.writeFileSafe(entry.artifact.htmlPath, nextHtml)
+    entry.html = nextHtml
+    entry.artifact = { ...entry.artifact, sha256: sha256(nextHtml) }
+    return entry.artifact
+  }
+
+  patchArtifact(artifactId: string, op: DomPatchOp): DomPatchResult {
+    const entry = this.artifacts.get(artifactId)
+    if (!entry) {
+      return {
+        ok: false,
+        disposition: 'REFUSED',
+        reason: `Artifact "${artifactId}" not found.`,
+        updatedFiles: [],
+      }
+    }
+
+    const result = applyDomPatch({
+      artifact: entry.artifact,
+      html: entry.html,
+      op,
+      artifactsDir: this.artifactsDir,
+      writeFile: this.writeFileSafe,
+    })
+
+    if (result.ok) {
+      for (const updatedFile of result.updatedFiles) {
+        const info = artifactBaseName(updatedFile)
+        if (info && existsSync(updatedFile)) {
+          this.loadSingleArtifact(updatedFile, false)
+        } else if (dataYamlBaseName(updatedFile) === entry.artifact.name && existsSync(updatedFile)) {
+          const parsedYaml = parseDataYaml(readFileSync(updatedFile, 'utf8'))
+          for (const sibling of this.artifacts.values()) {
+            if (sibling.artifact.name === entry.artifact.name) {
+              sibling.artifact = { ...sibling.artifact, dataPath: updatedFile }
+              sibling.data = parsedYaml.data
+            }
+          }
+        }
+      }
+    }
+
+    return result
+  }
+
+  lintArtifact(artifactId: string, overrideHtml?: string): TokenLintResult | null {
+    const entry = this.artifacts.get(artifactId)
+    const html = overrideHtml ?? entry?.html
+    if (html === undefined) return null
+    const artifact = entry?.artifact ?? {
+      id: artifactId,
+      name: artifactId,
+      projection: artifactId.endsWith('.scratchpad') ? ('scratchpad' as const) : ('web' as const),
+    }
+    return checkTokens(artifact, html, this.tokensCss)
+  }
+
+  updateToken(name: string, value: string, theme?: string): { tokens: DesignToken[]; tokenThemes: string[] } {
+    const nextCss = patchTokenInCss(this.tokensCss, name, value, theme)
+    this.tokensCss = nextCss
+    this.writeFileSafe(this.tokensCssPath, nextCss)
+    const parsed = parseTokensCss(nextCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+    return { tokens: this.tokens, tokenThemes: this.tokenThemes }
+  }
+
+  startWatch(): void {
+    if (this.watchers.length > 0) return
+
+    const watchDir = (dir: string, handler: (filename: string) => void): void => {
+      if (!existsSync(dir)) return
+      try {
+        const watcher = watch(dir, (_eventType, filename) => {
+          if (!filename) return
+          const key = path.resolve(dir, filename)
+          const existingTimer = this.debounceTimers.get(key)
+          if (existingTimer) clearTimeout(existingTimer)
+          const timer = setTimeout(() => {
+            this.debounceTimers.delete(key)
+            handler(filename)
+          }, WATCH_DEBOUNCE_MS)
+          if (typeof timer.unref === 'function') timer.unref()
+          this.debounceTimers.set(key, timer)
+        })
+        this.watchers.push(watcher)
+      } catch {
+        /* directory might not be watchable in constrained test envs */
+      }
+    }
+
+    watchDir(this.designDir, (filename) => {
+      const absPath = path.join(this.designDir, filename)
+      if (filename === 'tokens.css') {
+        if (!existsSync(absPath)) return
+        const content = readFileSync(absPath, 'utf8')
+        if (this.isSelfWrite(absPath, content)) return
+        this.tokensCss = content
+        const parsed = parseTokensCss(content)
+        this.tokens = parsed.tokens
+        this.tokenThemes = parsed.tokenThemes
+        this.emit({
+          type: 'tokens:updated',
+          tokens: this.tokens,
+          tokenThemes: this.tokenThemes,
+          tokensCss: this.tokensCss,
+        })
+      } else if (filename === 'DESIGN.md') {
+        if (!existsSync(absPath)) return
+        const content = readFileSync(absPath, 'utf8')
+        if (this.isSelfWrite(absPath, content)) return
+        this.designRules = content
+      }
+    })
+
+    watchDir(this.componentsDir, (filename) => {
+      if (!filename.toLowerCase().endsWith('.html')) return
+      const absPath = path.join(this.componentsDir, filename)
+      const tag = filename.slice(0, -'.html'.length).toLowerCase()
+      if (!existsSync(absPath)) {
+        this.components.delete(tag)
+        this.emit({ type: 'components:updated', tag })
+        return
+      }
+      const content = readFileSync(absPath, 'utf8')
+      if (this.isSelfWrite(absPath, content)) return
+      this.components.set(tag, content)
+      this.emit({ type: 'components:updated', tag })
+      for (const entry of this.artifacts.values()) {
+        if (entry.html.toLowerCase().includes(`<${tag}`)) {
+          this.emit({ type: 'artifact:upserted', artifact: entry.artifact, html: entry.html })
+        }
+      }
+    })
+
+    watchDir(this.artifactsDir, (filename) => {
+      const absPath = path.join(this.artifactsDir, filename)
+      const yamlBase = dataYamlBaseName(filename)
+      if (yamlBase) {
+        this.handleDataYamlChange(yamlBase, absPath)
+        return
+      }
+
+      const htmlInfo = artifactBaseName(filename)
+      if (htmlInfo) {
+        this.handleHtmlChange(htmlInfo.id, absPath)
+      }
+    })
+  }
+
+  private handleDataYamlChange(baseName: string, dataPath: string): void {
+    if (!existsSync(dataPath)) {
+      const msg = `Data file ${path.basename(dataPath)} was deleted; preserving inline HTML fallback.`
+      this.emit({ type: 'warning', message: msg })
+      for (const entry of this.artifacts.values()) {
+        if (entry.artifact.name !== baseName) continue
+        const { dataPath: _removed, ...rest } = entry.artifact
+        entry.artifact = rest
+        delete entry.data
+        this.emit({ type: 'artifact:upserted', artifact: entry.artifact, html: entry.html })
+      }
+      return
+    }
+
+    const yamlText = readFileSync(dataPath, 'utf8')
+    if (this.isSelfWrite(dataPath, yamlText)) return
+
+    const parsedYaml = parseDataYaml(yamlText)
+    for (const w of parsedYaml.warnings) this.emit({ type: 'warning', message: w })
+
+    if (!existsSync(this.artifactsDir)) return
+    const entries = readdirSync(this.artifactsDir, { withFileTypes: true })
+    for (const fileEntry of entries) {
+      if (!fileEntry.isFile()) continue
+      const info = artifactBaseName(fileEntry.name)
+      if (!info || info.baseName !== baseName) continue
+      const htmlPath = path.join(this.artifactsDir, fileEntry.name)
+      const currentHtml = readFileSync(htmlPath, 'utf8')
+      const synced = syncDataToHtml(currentHtml, parsedYaml.data, { dataPath, htmlPath })
+      for (const w of synced.warnings) this.emit({ type: 'warning', message: w })
+
+      const finalHtml = synced.changed ? synced.html : currentHtml
+      if (synced.changed) {
+        this.writeFileSafe(htmlPath, finalHtml)
+      }
+
+      const artifact: DesignArtifact = {
+        id: info.id,
+        name: info.baseName,
+        projection: info.projection,
+        htmlPath,
+        dataPath,
+        sha256: sha256(finalHtml),
+      }
+      this.artifacts.set(artifact.id, { artifact, html: finalHtml, data: parsedYaml.data })
+      this.emit({ type: 'artifact:upserted', artifact, html: finalHtml })
+    }
+  }
+
+  private handleHtmlChange(artifactId: string, htmlPath: string): void {
+    if (!existsSync(htmlPath)) {
+      if (this.artifacts.delete(artifactId)) {
+        this.emit({ type: 'artifact:deleted', artifactId })
+      }
+      return
+    }
+
+    const diskHtml = readFileSync(htmlPath, 'utf8')
+    if (this.isSelfWrite(htmlPath, diskHtml)) return
+
+    const entry = this.loadSingleArtifact(htmlPath, true)
+    if (entry) {
+      this.emit({ type: 'artifact:upserted', artifact: entry.artifact, html: entry.html })
+    }
+  }
+
+  close(): void {
+    for (const timer of this.debounceTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.debounceTimers.clear()
+    for (const watcher of this.watchers) {
+      try {
+        watcher.close()
+      } catch {
+        /* ignore close errors */
+      }
+    }
+    this.watchers = []
+    this.listeners.clear()
+  }
+}

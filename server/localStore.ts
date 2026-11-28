@@ -2,6 +2,14 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
 import {
+  DesignEngine,
+  applyDomPatch,
+  checkTokens,
+  renderPreviewDocument,
+  type TokenLintResult,
+} from '../packages/design-engine/src/index.ts'
+import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../packages/local-contracts/src/index.ts'
+import {
   DEFAULT_THEME,
   MAX_TOKENS,
   MAX_TOKEN_DESCRIPTION,
@@ -25,12 +33,29 @@ import { normalizeRotation } from '../shared/frameRotation.ts'
 import { byStack, frontOf, type StackWrite } from '../shared/frameStack.ts'
 import { normalizePageBackground } from '../shared/pageBackground.ts'
 import { canvasPages, copyPageName, framePageId, pageFrames } from '../shared/pages.ts'
-import type { Canvas, CanvasGuide, CanvasMeta, CanvasPageInfo, Frame } from '../shared/types.ts'
+import {
+  colorFor,
+  type Actor,
+  type Canvas,
+  type CanvasGuide,
+  type CanvasMeta,
+  type CanvasPageInfo,
+  type Frame,
+  type ServerMessage,
+} from '../shared/types.ts'
 
 export const DEFAULT_WORKSPACE_ID = 'default'
 export const DEFAULT_CANVAS_ID = 'default'
 export const DEFAULT_PAGE_ID = 'page-1'
 const DEFAULT_ACTOR_NAME = 'Local Designer'
+const ENGINE_ACTOR: Actor = {
+  name: DEFAULT_ACTOR_NAME,
+  kind: 'user',
+  color: colorFor('local'),
+}
+const DEFAULT_FRAME_WIDTH = 960
+const DEFAULT_FRAME_HEIGHT = 640
+const DEFAULT_FRAME_GAP = 80
 
 const FALLBACK_WELCOME_HTML = `<!doctype html>
 <html lang="en">
@@ -135,37 +160,76 @@ class LocalStore {
   private canvases = new Map<string, Canvas>()
   private frameIndex = new Map<string, string>()
   private assets = new Map<string, StoredAsset>()
+  private engine: DesignEngine | null = null
+  private engineUnsub: (() => void) | null = null
+  private broadcastListeners = new Set<(canvasId: string, msg: ServerMessage) => void>()
+
+  onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
+    this.broadcastListeners.add(listener)
+    return () => {
+      this.broadcastListeners.delete(listener)
+    }
+  }
+
+  private emitBroadcast(canvasId: string, msg: ServerMessage): void {
+    for (const listener of this.broadcastListeners) {
+      listener(canvasId, msg)
+    }
+  }
 
   init(workspaceRoot: string): void {
+    this.close()
     this.workspaceRoot = workspaceRoot
     this.canvases.clear()
     this.frameIndex.clear()
     this.assets.clear()
 
-    const welcomePath = path.join(workspaceRoot, 'design-system', 'artifacts', 'welcome.html')
-    const tokensPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
-
-    let rawWelcome = FALLBACK_WELCOME_HTML
-    if (existsSync(welcomePath)) {
-      rawWelcome = readFileSync(welcomePath, 'utf8')
-    }
-    const tokensCssText = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : null
-    const welcomeHtml = inlineTokensCss(rawWelcome, tokensCssText)
+    const engine = new DesignEngine(workspaceRoot)
+    this.engine = engine
 
     const now = Date.now()
-    const welcomeFrame: Frame = {
-      id: 'frame-welcome',
-      canvasId: DEFAULT_CANVAS_ID,
-      pageId: DEFAULT_PAGE_ID,
-      name: 'welcome',
-      x: 120,
-      y: 120,
-      width: 960,
-      height: 640,
-      html: welcomeHtml,
-      createdAt: now,
-      updatedAt: now,
-      updatedBy: DEFAULT_ACTOR_NAME,
+    const artifacts = engine.listArtifacts()
+    const frames: Frame[] = []
+
+    for (let i = 0; i < artifacts.length; i++) {
+      const artifact = artifacts[i]!
+      const entry = engine.getArtifactEntry(artifact.id)
+      const frame: Frame = {
+        id: artifact.id,
+        canvasId: DEFAULT_CANVAS_ID,
+        pageId: DEFAULT_PAGE_ID,
+        name: artifact.id,
+        x: 120 + i * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
+        y: 120,
+        width: DEFAULT_FRAME_WIDTH,
+        height: DEFAULT_FRAME_HEIGHT,
+        html: entry?.html ?? '',
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: DEFAULT_ACTOR_NAME,
+      }
+      frames.push(frame)
+    }
+
+    if (frames.length === 0) {
+      const welcomePath = path.join(workspaceRoot, 'design-system', 'artifacts', 'welcome.html')
+      const tokensPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
+      const rawWelcome = existsSync(welcomePath) ? readFileSync(welcomePath, 'utf8') : FALLBACK_WELCOME_HTML
+      const tokensCssText = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : null
+      frames.push({
+        id: 'welcome',
+        canvasId: DEFAULT_CANVAS_ID,
+        pageId: DEFAULT_PAGE_ID,
+        name: 'welcome',
+        x: 120,
+        y: 120,
+        width: DEFAULT_FRAME_WIDTH,
+        height: DEFAULT_FRAME_HEIGHT,
+        html: inlineTokensCss(rawWelcome, tokensCssText),
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: DEFAULT_ACTOR_NAME,
+      })
     }
 
     const defaultCanvas: Canvas = {
@@ -174,16 +238,212 @@ class LocalStore {
       workspaceId: DEFAULT_WORKSPACE_ID,
       role: 'edit',
       pages: [{ id: DEFAULT_PAGE_ID, name: 'Page 1' }],
-      frames: [welcomeFrame],
+      frames,
       guides: [],
-      tokens: [],
-      tokenThemes: [],
+      tokens: engine.getTokens(),
+      tokenThemes: engine.getTokenThemes(),
       createdAt: now,
       updatedAt: now,
     }
 
     this.canvases.set(defaultCanvas.id, defaultCanvas)
-    this.frameIndex.set(welcomeFrame.id, defaultCanvas.id)
+    for (const frame of frames) {
+      this.frameIndex.set(frame.id, defaultCanvas.id)
+    }
+
+    this.engineUnsub = engine.subscribe((event) => {
+      const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+      if (!canvas) return
+      const eventNow = Date.now()
+
+      switch (event.type) {
+        case 'artifact:upserted': {
+          const existing = canvas.frames.find((f) => f.id === event.artifact.id)
+          if (existing) {
+            existing.html = event.html
+            existing.updatedAt = eventNow
+            existing.updatedBy = DEFAULT_ACTOR_NAME
+            canvas.updatedAt = eventNow
+            this.emitBroadcast(DEFAULT_CANVAS_ID, {
+              type: 'frame:updated',
+              frame: existing,
+              actor: ENGINE_ACTOR,
+            })
+          } else {
+            const z = frontOf(canvas.frames)
+            const created: Frame = {
+              id: event.artifact.id,
+              canvasId: DEFAULT_CANVAS_ID,
+              pageId: DEFAULT_PAGE_ID,
+              name: event.artifact.id,
+              x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
+              y: 120,
+              width: DEFAULT_FRAME_WIDTH,
+              height: DEFAULT_FRAME_HEIGHT,
+              html: event.html,
+              createdAt: eventNow,
+              updatedAt: eventNow,
+              updatedBy: DEFAULT_ACTOR_NAME,
+              ...(z !== undefined ? { z } : {}),
+            }
+            canvas.frames.push(created)
+            canvas.frames.sort(byStack)
+            canvas.updatedAt = eventNow
+            this.frameIndex.set(created.id, DEFAULT_CANVAS_ID)
+            this.emitBroadcast(DEFAULT_CANVAS_ID, {
+              type: 'frame:created',
+              frame: created,
+              actor: ENGINE_ACTOR,
+            })
+          }
+          break
+        }
+        case 'artifact:deleted': {
+          const idx = canvas.frames.findIndex((f) => f.id === event.artifactId)
+          if (idx !== -1) {
+            canvas.frames.splice(idx, 1)
+            this.frameIndex.delete(event.artifactId)
+            canvas.updatedAt = eventNow
+            this.emitBroadcast(DEFAULT_CANVAS_ID, {
+              type: 'frame:deleted',
+              frameId: event.artifactId,
+              actor: ENGINE_ACTOR,
+            })
+          }
+          break
+        }
+        case 'tokens:updated': {
+          canvas.tokens = event.tokens
+          canvas.tokenThemes = event.tokenThemes
+          canvas.updatedAt = eventNow
+          this.emitBroadcast(DEFAULT_CANVAS_ID, {
+            type: 'tokens',
+            tokens: event.tokens,
+            themes: event.tokenThemes,
+            actor: ENGINE_ACTOR,
+          })
+          break
+        }
+        case 'warning': {
+          console.warn(`[design-engine] ${event.message}`)
+          break
+        }
+      }
+    })
+
+    engine.startWatch()
+  }
+
+  close(): void {
+    if (this.engineUnsub) {
+      this.engineUnsub()
+      this.engineUnsub = null
+    }
+    if (this.engine) {
+      this.engine.close()
+      this.engine = null
+    }
+  }
+
+  listArtifacts(): DesignArtifact[] {
+    return this.engine ? this.engine.listArtifacts() : []
+  }
+
+  getTokensCss(): string {
+    return this.engine ? this.engine.getTokensCss() : ''
+  }
+
+  renderPreview(frameId: string): string | null {
+    const frame = this.getFrame(frameId)
+    const entry = this.engine?.getArtifactEntry(frameId)
+    const html = frame?.html ?? entry?.html
+    if (html === undefined) return null
+    if (this.engine) {
+      return this.engine.renderPreview(frameId, html)
+    }
+    return renderPreviewDocument({
+      frameId,
+      html,
+      tokensCss: '',
+      components: new Map(),
+      includeRuntime: true,
+      includeLiveWs: true,
+    })
+  }
+
+  patchNode(frameId: string, op: DomPatchOp): DomPatchResult {
+    const frame = this.getFrame(frameId)
+    const entry = this.engine?.getArtifactEntry(frameId)
+    if (!frame && !entry) {
+      return { ok: false, disposition: 'REFUSED', reason: 'frame not found', updatedFiles: [] }
+    }
+
+    if (this.engine && entry) {
+      const result = this.engine.patchArtifact(frameId, op)
+      if (result.ok) {
+        const now = Date.now()
+        const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+        if (canvas) {
+          for (const updatedPath of result.updatedFiles) {
+            const resolved = path.resolve(updatedPath)
+            for (const candidate of canvas.frames) {
+              const candEntry = this.engine.getArtifactEntry(candidate.id)
+              if (candEntry && path.resolve(candEntry.artifact.htmlPath) === resolved) {
+                candidate.html = candEntry.html
+                candidate.updatedAt = now
+                candidate.updatedBy = DEFAULT_ACTOR_NAME
+                canvas.updatedAt = now
+                this.emitBroadcast(DEFAULT_CANVAS_ID, {
+                  type: 'frame:updated',
+                  frame: candidate,
+                  actor: ENGINE_ACTOR,
+                })
+              }
+            }
+          }
+        }
+      }
+      return result
+    }
+
+    if (!frame) {
+      return { ok: false, disposition: 'REFUSED', reason: 'frame not found', updatedFiles: [] }
+    }
+
+    const memArtifact: DesignArtifact = {
+      id: frame.id,
+      name: frame.name,
+      projection: 'web',
+      htmlPath: `${frame.id}.html`,
+      sha256: '',
+    }
+    const result = applyDomPatch({
+      artifact: memArtifact,
+      html: frame.html,
+      op,
+      writeFile: (_absPath, nextHtml) => {
+        frame.html = nextHtml
+        frame.updatedAt = Date.now()
+        frame.updatedBy = DEFAULT_ACTOR_NAME
+      },
+    })
+    if (result.ok) {
+      this.emitBroadcast(frame.canvasId, {
+        type: 'frame:updated',
+        frame,
+        actor: ENGINE_ACTOR,
+      })
+    }
+    return result
+  }
+
+  checkTokens(frameId: string): TokenLintResult | null {
+    const frame = this.getFrame(frameId)
+    if (this.engine) {
+      return this.engine.lintArtifact(frameId, frame?.html)
+    }
+    if (!frame) return null
+    return checkTokens({ id: frame.id, projection: 'web' }, frame.html)
   }
 
   getWorkspaceRoot(): string {
@@ -353,7 +613,12 @@ class LocalStore {
     if (typeof patch.y === 'number' && Number.isFinite(patch.y)) frame.y = patch.y
     if (typeof patch.width === 'number' && Number.isFinite(patch.width)) frame.width = patch.width
     if (typeof patch.height === 'number' && Number.isFinite(patch.height)) frame.height = patch.height
-    if (patch.html !== undefined) frame.html = patch.html
+    if (patch.html !== undefined) {
+      frame.html = patch.html
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId)) {
+        this.engine.writeArtifactHtml(frameId, patch.html)
+      }
+    }
     if (patch.hidden !== undefined) {
       if (patch.hidden) frame.hidden = true
       else delete frame.hidden
@@ -601,6 +866,19 @@ class LocalStore {
     canvas.tokens = sortTokens(current)
     canvas.tokenThemes = themeOrder
     canvas.updatedAt = now
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      for (const r of results) {
+        if (r.result !== 'created') continue
+        const created = canvas.tokens.find((t) => t.name === r.name)
+        if (!created) continue
+        this.engine.updateToken(created.name, created.value)
+        if (created.themes) {
+          for (const [themeName, themeVal] of Object.entries(created.themes)) {
+            this.engine.updateToken(created.name, themeVal, themeName)
+          }
+        }
+      }
+    }
     return { results, tokens: canvas.tokens }
   }
 
@@ -708,6 +986,14 @@ class LocalStore {
     canvas.tokens = sortTokens(tokens)
     canvas.tokenThemes = themeOrder
     canvas.updatedAt = now
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      this.engine.updateToken(updated.name, updated.value)
+      if (updated.themes) {
+        for (const [themeName, themeVal] of Object.entries(updated.themes)) {
+          this.engine.updateToken(updated.name, themeVal, themeName)
+        }
+      }
+    }
     return { result: { name: nextName, result: 'updated' }, tokens: canvas.tokens }
   }
 

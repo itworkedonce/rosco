@@ -1,3 +1,4 @@
+import morphdom from 'morphdom'
 import { syncPathVisibility } from './paths'
 import { holdStill, releaseStill } from './sheets'
 import { rebaseStyleEdits } from './styles'
@@ -17,51 +18,83 @@ function syncAttrs(from: Element, to: Element): void {
   }
 }
 
-function isOpaque(el: Element): boolean {
-  // subtrees we swap wholesale instead of walking
-  const n = el.nodeName
-  return n === 'STYLE' || n === 'TEXTAREA' || n === 'IFRAME' || el.namespaceURI !== 'http://www.w3.org/1999/xhtml'
+function isPreservedScript(el: Element): boolean {
+  return (
+    el.nodeName === 'SCRIPT' &&
+    (el.hasAttribute('data-v-boot') ||
+      el.hasAttribute('data-doop-morphdom') ||
+      el.hasAttribute('data-doop-preview-runtime'))
+  )
 }
 
-function morphChildren(from: Node, to: Node): void {
-  const tc = to.childNodes
-  for (let i = 0; i < tc.length; i++) {
-    const t = tc[i]!
-    const f = from.childNodes[i]
-    if (!f) {
-      from.appendChild(document.importNode(t, true))
-      continue
-    }
-    if (f.nodeType !== t.nodeType || (f.nodeType === 1 && f.nodeName !== t.nodeName)) {
-      from.replaceChild(document.importNode(t, true), f)
-      continue
-    }
-    if (t.nodeType === 3 || t.nodeType === 8) {
-      if (f.nodeValue !== t.nodeValue) f.nodeValue = t.nodeValue
-      continue
-    }
-    if (t.nodeType === 1) {
-      const fe = f as Element
-      const te = t as Element
-      syncAttrs(fe, te)
-      if (fe.nodeName === 'SCRIPT') {
-        if (fe.textContent !== te.textContent) {
-          fe.textContent = te.textContent
-          fe.removeAttribute('data-v-ran') // changed script: re-execute
+function isPreservedStyle(el: Element): boolean {
+  return (
+    el.nodeName === 'STYLE' &&
+    (el.hasAttribute('data-v-edit') ||
+      el.hasAttribute('data-v-cursor') ||
+      el.hasAttribute('data-v-outline') ||
+      el.hasAttribute('data-v-still') ||
+      el.hasAttribute('data-v-bleed') ||
+      el.hasAttribute('data-doop-tokens') ||
+      el.hasAttribute('data-doop-component'))
+  )
+}
+
+function getNodeKey(node: Node): string | undefined {
+  if (node.nodeType !== 1) return undefined
+  const el = node as Element
+  if (el.id) return `id:${el.id}`
+  const doopId = el.getAttribute('data-doop-id')
+  if (doopId) return `doop:${doopId}`
+  if (el.hasAttribute('data-doop-tokens')) return 'doop-tokens'
+  const cmp = el.getAttribute('data-doop-component')
+  if (cmp) return `doop-cmp:${cmp}`
+  if (el.hasAttribute('data-v-boot')) return 'v-boot'
+  if (el.hasAttribute('data-doop-morphdom')) return 'doop-morphdom'
+  if (el.hasAttribute('data-doop-preview-runtime')) return 'doop-preview-runtime'
+  if (el.hasAttribute('data-v-edit')) return 'v-edit'
+  if (el.hasAttribute('data-v-cursor')) return 'v-cursor'
+  if (el.hasAttribute('data-v-outline')) return 'v-outline'
+  if (el.hasAttribute('data-v-still')) return 'v-still'
+  if (el.hasAttribute('data-v-bleed')) return 'v-bleed'
+  return undefined
+}
+
+function morphOptions() {
+  return {
+    childrenOnly: true,
+    getNodeKey,
+    onBeforeNodeDiscarded(node: Node): boolean {
+      if (node.nodeType !== 1) return true
+      const el = node as Element
+      if (isPreservedScript(el) || isPreservedStyle(el)) return false
+      return true
+    },
+    onBeforeElUpdated(fromEl: HTMLElement, toEl: HTMLElement): boolean {
+      if (isPreservedScript(fromEl)) return false
+      if (fromEl.nodeName === 'STYLE' && fromEl.hasAttribute('data-v-edit')) return false
+      if (fromEl.nodeName === 'SCRIPT') {
+        if (
+          fromEl.textContent === toEl.textContent &&
+          fromEl.getAttribute('src') === toEl.getAttribute('src') &&
+          fromEl.hasAttribute('data-v-ran')
+        ) {
+          return false
         }
-      } else if (isOpaque(fe)) {
-        if (fe.innerHTML !== te.innerHTML) fe.innerHTML = te.innerHTML
-      } else {
-        morphChildren(fe, te)
+        if (fromEl.textContent !== toEl.textContent) {
+          fromEl.removeAttribute('data-v-ran')
+        }
       }
-    }
+      return true
+    },
   }
-  while (from.childNodes.length > tc.length) from.removeChild(from.lastChild!)
 }
 
 /* cloned/imported script nodes never execute — swap in fresh ones */
 function activateScripts(): void {
-  for (const old of document.querySelectorAll('script:not([data-v-ran]):not([data-v-boot])')) {
+  for (const old of document.querySelectorAll(
+    'script:not([data-v-ran]):not([data-v-boot]):not([data-doop-morphdom]):not([data-doop-preview-runtime])',
+  )) {
     const s = document.createElement('script')
     for (const attr of old.attributes) s.setAttribute(attr.name, attr.value)
     s.textContent = old.textContent
@@ -88,8 +121,9 @@ function morph(html: string): void {
        with every rule scoped under .glaze) — morphing only its children left
        those designs unstyled on the canvas */
     syncAttrs(document.body, doc.body)
-    morphChildren(document.head, doc.head)
-    morphChildren(document.body, doc.body)
+    const opts = morphOptions()
+    morphdom(document.head, doc.head, opts)
+    morphdom(document.body, doc.body, opts)
     activateScripts()
     syncPathVisibility()
   } catch {

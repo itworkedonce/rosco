@@ -64,6 +64,7 @@ export async function layerPlacement(frameId: string, selector: string, target: 
 export interface ElementInfo {
   tag: string
   id: string
+  doopId?: string
   classes: string[]
   parent: {
     tag: string
