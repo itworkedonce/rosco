@@ -927,6 +927,12 @@ export const FrameView = memo(function FrameView({
   }
 
   const html = useThrottledValue(frame.html, 150)
+  const canvasTokens = useStore((s) => s.canvas?.tokens)
+  const canvasTokenThemes = useStore((s) => s.canvas?.tokenThemes)
+  const tokensKey = useMemo(
+    () => JSON.stringify({ tokens: canvasTokens ?? [], themes: canvasTokenThemes ?? [] }),
+    [canvasTokens, canvasTokenThemes],
+  )
   /* the store holds the frame's source: the canvas's component stylesheets and token
      values are composed in here, so they follow the store with no frame update */
   const { html: composed, shared } = useComposedFrame(html, { partial: !!stream })
@@ -939,6 +945,9 @@ export const FrameView = memo(function FrameView({
   const loadedBootHtml = useRef<string | null>(frame.html)
   /* what the canvas supplied to the document the runtime shows (`shared` of its last post) */
   const shownShared = useRef<string | null>(null)
+  const shownTokensKey = useRef<string | null>(null)
+  const shownUpdatedAt = useRef<number | null>(frame.updatedAt)
+  const runtimeDocumentRef = useRef<string | null>(frame.html)
   // A posted document is not ready for hit testing until the iframe has
   // acknowledged it. Inline edits already live there and set this on save.
   const htmlRequest = useRef(0)
@@ -1088,19 +1097,39 @@ export const FrameView = memo(function FrameView({
   }, [runtimeReady, frame.id])
   useEffect(() => {
     if (!runtimeReady || editing || suspendPost || html !== frame.html) return
+    const tokensChanged = shownTokensKey.current !== null && tokensKey !== shownTokensKey.current
+    const updatedExternally =
+      shownUpdatedAt.current !== null && frame.updatedAt !== shownUpdatedAt.current && html !== localHtml.current
     /* the runtime made this document itself (an edit), and the canvas's styles in it are current */
-    if (html === localHtml.current && shared === shownShared.current) return
+    if (html === localHtml.current && shared === shownShared.current && !tokensChanged) {
+      shownUpdatedAt.current = frame.updatedAt
+      return
+    }
     /* on initial boot, the iframe already loaded /_preview/:frameId for this HTML */
-    if (shownShared.current === null && html === loadedBootHtml.current) {
+    if (shownShared.current === null && html === loadedBootHtml.current && !updatedExternally) {
       shownShared.current = shared
+      shownTokensKey.current = tokensKey
+      shownUpdatedAt.current = frame.updatedAt
+      runtimeDocumentRef.current = html
       noteFrameDocument(frame.id, html)
       setRuntimeDocument({ html, request: ++htmlRequest.current })
+      return
+    }
+    if (
+      shownShared.current !== null &&
+      html === runtimeDocumentRef.current &&
+      shared === shownShared.current &&
+      !tokensChanged &&
+      !updatedExternally
+    ) {
       return
     }
     const basis = savedEdit.current?.html === html ? savedEdit.current.edit : undefined
     savedEdit.current = null
     localHtml.current = null
     shownShared.current = shared
+    shownTokensKey.current = tokensKey
+    shownUpdatedAt.current = frame.updatedAt
     const request = ++htmlRequest.current
     noteFrameDocument(frame.id, null)
     let cancelled = false
@@ -1117,6 +1146,7 @@ export const FrameView = memo(function FrameView({
       /* outdated: the runtime has edited since; that edit's save comes back instead */
       if (!reply || reply.outdated || request !== htmlRequest.current) return
       /* the runtime shows it whether or not this effect is still current */
+      runtimeDocumentRef.current = html
       noteFrameDocument(frame.id, html)
       if (!cancelled) setRuntimeDocument({ html, request })
     }
@@ -1124,7 +1154,7 @@ export const FrameView = memo(function FrameView({
     return () => {
       cancelled = true
     }
-  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost])
+  }, [runtimeReady, html, composed, shared, tokensKey, frame.html, frame.updatedAt, frame.id, editing, suspendPost])
 
   /* ---- element comments ---- */
   const frameComments = useStore((s) => s.comments).filter((c) => c.frameId === frame.id)
@@ -1391,7 +1421,7 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     if (!runtimeReady || !probeSel || probeSel === FRAME_COMMENT_SELECTOR) return
     iframeRef.current?.contentWindow?.postMessage({ type: 'doop:locate', reqId: '__probe__', selector: probeSel }, '*')
-  }, [runtimeReady, html, probeSel])
+  }, [runtimeReady, html, runtimeDocument, probeSel])
   useEffect(() => {
     if (!runtimeReady || !layerHover) return
     iframeRef.current?.contentWindow?.postMessage(
@@ -1534,7 +1564,7 @@ export const FrameView = memo(function FrameView({
         '*',
       )
     }
-  }, [runtimeReady, html, pickedKey])
+  }, [runtimeReady, html, runtimeDocument, pickedKey])
   const selectReq = useRef(0)
   const selectSel = useRef<string | null>(null)
   useEffect(() => {
@@ -1815,6 +1845,7 @@ export const FrameView = memo(function FrameView({
       // The runtime already has this document. Echoing it through the HTML
       // throttle can overwrite a newer style edit still waiting to save.
       localHtml.current = edited
+      runtimeDocumentRef.current = edited
       setRuntimeDocument({ html: edited, request: ++htmlRequest.current })
       noteFrameDocument(frame.id, edited)
       /* a newly used library font brings its @font-face along, a hosted one

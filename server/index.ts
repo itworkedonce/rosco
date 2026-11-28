@@ -83,26 +83,29 @@ let cachedMorphdomJs: string | null = null
 let cachedFrameRuntimeJs: Promise<string> | null = null
 
 async function getFrameRuntimeJs(): Promise<string> {
-  if (!cachedFrameRuntimeJs) {
-    const entry = path.join(env.WORKSPACE_ROOT, 'src', 'frame-runtime', 'main.ts')
-    cachedFrameRuntimeJs = esbuild({
-      entryPoints: [entry],
-      bundle: true,
-      format: 'iife',
-      platform: 'browser',
-      target: 'es2022',
-      write: false,
-      legalComments: 'none',
-      logLevel: 'silent',
-      tsconfigRaw: { compilerOptions: { alwaysStrict: true } },
-    })
-      .then((res) => res.outputFiles[0]?.text ?? '')
-      .catch((err: unknown) => {
-        cachedFrameRuntimeJs = null
-        throw err
-      })
+  if (env.NODE_ENV === 'production' && cachedFrameRuntimeJs) {
+    return cachedFrameRuntimeJs
   }
-  return cachedFrameRuntimeJs
+  const entry = path.join(env.WORKSPACE_ROOT, 'src', 'frame-runtime', 'main.ts')
+  const buildPromise = esbuild({
+    entryPoints: [entry],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    write: false,
+    legalComments: 'none',
+    logLevel: 'silent',
+    tsconfigRaw: { compilerOptions: { alwaysStrict: true } },
+  }).then((res) => res.outputFiles[0]?.text ?? '')
+  if (env.NODE_ENV === 'production') {
+    cachedFrameRuntimeJs = buildPromise.catch((err: unknown) => {
+      cachedFrameRuntimeJs = null
+      throw err
+    })
+    return cachedFrameRuntimeJs
+  }
+  return buildPromise
 }
 
 app.get('/_preview/morphdom.js', (_req, res) => {

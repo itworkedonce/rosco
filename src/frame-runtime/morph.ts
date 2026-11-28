@@ -46,6 +46,10 @@ function getNodeKey(node: Node): string | undefined {
   if (el.id) return `id:${el.id}`
   const doopId = el.getAttribute('data-doop-id')
   if (doopId) return `doop:${doopId}`
+  if (el.nodeName === 'LINK') {
+    const href = el.getAttribute('href')
+    if (href) return `link:${el.getAttribute('rel') ?? ''}:${href}`
+  }
   if (el.hasAttribute('data-doop-tokens')) return 'doop-tokens'
   const cmp = el.getAttribute('data-doop-component')
   if (cmp) return `doop-cmp:${cmp}`
@@ -73,6 +77,12 @@ function morphOptions() {
     onBeforeElUpdated(fromEl: HTMLElement, toEl: HTMLElement): boolean {
       if (isPreservedScript(fromEl)) return false
       if (fromEl.nodeName === 'STYLE' && fromEl.hasAttribute('data-v-edit')) return false
+      if (fromEl.hasAttribute('data-v-active') && !toEl.hasAttribute('data-v-active')) {
+        toEl.setAttribute('data-v-active', fromEl.getAttribute('data-v-active') ?? '')
+      }
+      if (fromEl.hasAttribute('data-v-hover') && !toEl.hasAttribute('data-v-hover')) {
+        toEl.setAttribute('data-v-hover', fromEl.getAttribute('data-v-hover') ?? '')
+      }
       if (fromEl.nodeName === 'SCRIPT') {
         if (
           fromEl.textContent === toEl.textContent &&
@@ -115,8 +125,14 @@ export function render(html: string): void {
 function morph(html: string): void {
   let doc: Document | undefined
   try {
+    const scroller = document.scrollingElement || document.documentElement
+    const scrollLeft = scroller.scrollLeft
+    const scrollTop = scroller.scrollTop
+    const rootZoom = document.documentElement.style.zoom
+
     doc = new DOMParser().parseFromString(html, 'text/html')
     syncAttrs(document.documentElement, doc.documentElement)
+    if (rootZoom) document.documentElement.style.zoom = rootZoom
     /* the body's own attributes carry whole design systems (<body class="glaze">
        with every rule scoped under .glaze) — morphing only its children left
        those designs unstyled on the canvas */
@@ -126,6 +142,9 @@ function morph(html: string): void {
     morphdom(document.body, doc.body, opts)
     activateScripts()
     syncPathVisibility()
+    if (scroller.scrollLeft !== scrollLeft || scroller.scrollTop !== scrollTop) {
+      scroller.scrollTo(scrollLeft, scrollTop)
+    }
   } catch {
     if (doc) document.documentElement.innerHTML = doc.documentElement.innerHTML
   }

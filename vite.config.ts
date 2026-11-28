@@ -64,7 +64,7 @@ export default defineConfig({
     /* cargo's build output is huge and, on Windows, its binaries stay locked
        while the shell runs (EBUSY); nothing under it is ever served by vite */
     watch: {
-      ignored: ['**/desktop/src-tauri/target/**'],
+      ignored: ['**/desktop/src-tauri/target/**', '**/design-system/**', '**/.doop-runtime.json'],
     },
     cors: true,
     proxy: {
