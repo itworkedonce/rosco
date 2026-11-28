@@ -1,5 +1,4 @@
 import { bleedSheet } from './bleed'
-import { replayScript } from './replay'
 import { stillSheet, vCursorSheet, vOutlineSheet, vSheet } from './sheets'
 import { serializeText } from './text'
 
@@ -10,11 +9,6 @@ import { serializeText } from './text'
 /* strip the runtime's own marks from a clone of the document */
 function cleanClone(root: HTMLElement): HTMLElement {
   serializeText(root)
-  // Remove only our pending loader's clone, preserving design-owned attributes.
-  if (replayScript && replayScript.parentNode === document.documentElement) {
-    const replayIndex = Array.prototype.indexOf.call(document.documentElement.childNodes, replayScript)
-    ;(root.childNodes[replayIndex] as ChildNode).remove()
-  }
   const boot = root.querySelector('script[data-v-boot]')
   if (boot && boot.parentNode) boot.parentNode.removeChild(boot)
   const es = root.querySelector('style[data-v-edit]')

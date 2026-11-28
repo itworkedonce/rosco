@@ -110,7 +110,6 @@ export const workspace: Catalog['workspace'] = {
   opening: 'Abrindo…',
   manageOnStripe: 'Gerenciar cobrança no Stripe',
   refresh: 'Atualizar',
-  stripePortalNote: 'Cartões, faturas, cancelamento — tudo no portal do Stripe.',
   ownerHoldsBilling: 'O dono cuida da cobrança; só ele pode mudar o plano.',
 
   renamed: 'Renomeado',

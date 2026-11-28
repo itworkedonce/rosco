@@ -164,7 +164,6 @@ export const home = {
   totalPerYear: '= {total} per year',
   alreadyOnTeam: ' — already on Pro; manage it from Billing.',
   countingSeats: 'Counting seats…',
-  stripeNote: 'You’ll set up payment on Stripe’s secure checkout. Cancel any time from the billing portal.',
   askOwnerBefore: 'Ask',
   askOwnerAfter: 'to choose a plan — the owner holds the billing.',
   workspaceOwnerFallback: 'the workspace owner',

@@ -2,7 +2,6 @@ import * as React from 'react'
 
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
-import { captureCaughtError } from '@/lib/posthog'
 
 import { Button } from './button'
 import { AlertIcon } from './icons'
@@ -39,7 +38,6 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, { error: Error |
     const signature = `${component} ${error.name}: ${error.message}`
     if (signature === this.reported) return
     this.reported = signature
-    captureCaughtError(error, { error_component: component, component_stack: componentStack ?? undefined })
   }
 
   override componentDidUpdate(prev: ErrorBoundaryProps, prevState: { error: Error | null }) {

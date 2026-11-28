@@ -4,12 +4,11 @@ import { api, type ComponentLibrary } from '../lib/api'
 import { COMPONENT_DRAG_TYPE, goToMain, placeComponent, removeComponent, renameComponent } from '../lib/components'
 import { useT } from '../lib/i18n'
 import { useCanvasLibrary } from '../lib/library'
-import { useLibraryResume } from '../lib/libraryResume'
 import { cn } from '@/lib/utils'
 import { canEditOpenCanvas, useStore } from '../lib/store'
 import { ImportCanvasList, ImportComponentsModal } from './ComponentImport'
 import { ComponentThumb, useTokenStamp } from './ComponentThumb'
-import { LibraryNotices, LibrarySection, LibraryUpgradeFlow, PublishLibraryDialog } from './LibrarySection'
+import { LibraryNotices, LibrarySection, PublishLibraryDialog } from './LibrarySection'
 import { ConfirmDialog } from './ui/alert-dialog'
 import { Button } from './ui/button'
 import {
@@ -60,21 +59,11 @@ export function ComponentsPanel() {
   const t = useT()
   const canvasId = useStore((s) => s.canvas?.id)
   const components = useStore((s) => s.canvas?.components)
-  const canvasName = useStore((s) => s.canvas?.name)
   const canEdit = useStore(canEditOpenCanvas)
   const tokenStamp = useTokenStamp()
   const shared = useCanvasLibrary(canvasId ?? '', canEdit)
-  /* the publish dialog (`only` = opened from that component's menu) and the way to a library */
+  /* the publish dialog (`only` = opened from that component's menu) */
   const [publishing, setPublishing] = useState<{ only?: string } | null>(null)
-  const [wall, setWall] = useState<{ workspaceId?: string; reason: string; only?: string } | null>(null)
-  /* back from checkout: the publish dialog they were on the way to */
-  useLibraryResume({
-    canvasId,
-    canEdit,
-    status: shared.status,
-    reload: shared.reload,
-    onPublish: (only) => setPublishing(only ? { only } : {}),
-  })
   const [query, setQuery] = useState('')
   /* importing: the panel lists the other canvases, and one picked opens its components */
   const [browsing, setBrowsing] = useState(false)
@@ -97,15 +86,10 @@ export function ComponentsPanel() {
   if (!canvasId) return null
   const status = shared.status
   const updates = new Set(status?.updates.map((update) => update.id))
-  /* publish this component: the dialog where the canvas may have a library, else the way to one */
+  /* publish this component: the dialog where the canvas may have a library */
   const share = (def?: WireComponentDef) => {
-    if (!status) return
-    if (status.entitled) return setPublishing(def ? { only: def.id } : {})
-    setWall({
-      ...(status.blocked === 'plan_required' ? { workspaceId: status.workspaceId } : {}),
-      reason: def ? t('components.libraryWallReasonOne', { name: def.name }) : t('components.libraryWallReason'),
-      ...(def ? { only: def.id } : {}),
-    })
+    if (!status?.entitled) return
+    setPublishing(def ? { only: def.id } : {})
   }
   const browse = () => {
     setBrowsing(true)
@@ -283,7 +267,6 @@ export function ComponentsPanel() {
           status={status}
           libraries={shared.libraries}
           onPublish={() => share()}
-          onWall={(next) => setWall({ ...next, reason: t('components.libraryWallReason') })}
         />
         {publishing && status && (
           <PublishLibraryDialog
@@ -293,19 +276,6 @@ export function ComponentsPanel() {
             onClose={() => setPublishing(null)}
             onDone={() => {
               setPublishing(null)
-              shared.reload()
-            }}
-          />
-        )}
-        {wall && (
-          <LibraryUpgradeFlow
-            canvas={{ id: canvasId, name: canvasName ?? '' }}
-            wall={wall}
-            reason={wall.reason}
-            only={wall.only}
-            onClose={() => setWall(null)}
-            onDone={() => {
-              setWall(null)
               shared.reload()
             }}
           />

@@ -3,7 +3,6 @@ import { api } from './api'
 import { useStore } from './store'
 import { frameHtmlReady } from './pages'
 import { t } from './i18n'
-import { posthog } from './posthog'
 import { historyEpoch, recordCreates, replaceFramesTracked } from './history'
 import { ELEMENT_CLIP_KEY, FRAME_CLIP_KEY as CLIP_KEY } from './clipboardKeys'
 import { stageViewportSize } from './framePlacement'
@@ -112,9 +111,7 @@ function createFromClip(canvasId: string, x: number, y: number) {
         ...(f.rotation ? { rotation: f.rotation } : {}),
       },
     })),
-  ).then((created) => {
-    if (created.length) posthog.capture('frame_pasted', { count: created.length })
-  })
+  )
 }
 
 /** Paste with the group's top-left at a screen point (e.g. a right-click). */
@@ -398,23 +395,12 @@ async function importIncoming(
 }
 
 export async function pasteFilesCentered(canvasId: string, incoming: IncomingFiles) {
-  const landed = await importIncoming(canvasId, incoming, { fallbackName: 'Pasted image' })
-  posthog.capture('files_pasted', landed)
-  trackFileImports(landed, 'paste')
+  await importIncoming(canvasId, incoming, { fallbackName: 'Pasted image' })
 }
 
 /** Files dragged in from the desktop land centered on the drop point. */
 export async function dropFiles(canvasId: string, incoming: IncomingFiles, at: { x: number; y: number }) {
-  const landed = await importIncoming(canvasId, incoming, { fallbackName: 'Dropped image', at })
-  posthog.capture('files_dropped', landed)
-  trackFileImports(landed, 'drop')
-}
-
-/** SVG and PDF imports as features of their own, beside the paste or drop
- *  that brought them. */
-function trackFileImports(landed: Landed, via: 'paste' | 'drop') {
-  if (landed.vectors) posthog.capture('svg_imported', { count: landed.vectors, via })
-  if (landed.pages) posthog.capture('pdf_imported', { page_count: landed.pages, via })
+  await importIncoming(canvasId, incoming, { fallbackName: 'Dropped image', at })
 }
 
 /** Duplicate frames 40px down-right of the originals, keeping their layout;
@@ -434,9 +420,7 @@ export function duplicateFrames(frames: Frame[]) {
         ...(frame.rotation ? { rotation: frame.rotation } : {}),
       },
     })),
-  ).then((created) => {
-    if (created.length) posthog.capture('frame_duplicated', { count: created.length })
-  })
+  )
 }
 
 /** ⇧⌘V on frames: the copied frames centred over the selected ones. */
@@ -525,7 +509,6 @@ export function replaceFramesWithClip(canvasId: string, targets: Frame[]): boole
     if (!created.length) return
     replaceFramesTracked(done, leftovers)
     useStore.getState().selectMany(created.map((f) => f.id))
-    posthog.capture('frame_pasted', { count: created.length })
   })
   return true
 }

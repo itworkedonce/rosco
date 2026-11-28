@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useStore } from '../lib/store'
-import { authClient } from '../lib/auth'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { AgentIcon } from './AgentIcon'
@@ -17,8 +16,7 @@ const STICK_PX = 48
 export function AgentChat({ className }: { className?: string }) {
   const tasks = useStore((s) => s.tasks)
   const feedback = useStore((s) => s.feedback)
-  const { data: session } = authClient.useSession()
-  const userId = session?.user.id
+  const userId = 'local'
   const turns = useMemo(() => chatTurns(tasks, feedback, userId), [tasks, feedback, userId])
   const key = chatTurnsKey(turns)
   const scroller = useRef<HTMLDivElement>(null)

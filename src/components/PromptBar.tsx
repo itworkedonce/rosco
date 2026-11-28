@@ -1,20 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
-import { api, type Allowance } from '../lib/api'
-import { posthog } from '../lib/posthog'
+import { api } from '../lib/api'
 import { uploadImageFrames } from '../lib/frameClipboard'
 import { arrivedDeliverable } from '../lib/composerFlight'
-import { isResidentLimit, meterText, useAllowance } from './TeamAllowance'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
 import { Tooltip } from './ui/tooltip'
 import { DoopMark } from './Logo'
 import { ArrowUpIcon, AttachmentIcon, BookOpenIcon, FrameIcon, XIcon } from './ui/icons'
-import { ModelPicker } from './ModelPicker'
 import { useSkillMenu } from './SkillMenu'
-import { currentRunnerPick, useRunnerPick } from '../lib/runnerPick'
-import { resolveRunnerPick } from '../../shared/agentRunner'
+import { currentRunnerPick } from '../lib/runnerPick'
 import { AGENT_ROLES, DEFAULT_ROLE_ID, mentionedRoles } from '../../shared/agents'
 import { LayerKindIcon } from './LayerKindIcon'
 import { buildLayerTree, findLayer, layerName } from '../lib/layers'
@@ -117,37 +113,14 @@ async function sendPrompt(args: {
   text: string
   files: File[]
   scope: CardScope | undefined
-  allowance: Allowance | null
 }): Promise<void> {
-  const { canvasId, text, files, scope, allowance } = args
+  const { canvasId, text, files, scope } = args
   const store = useStore.getState()
   if (store.composerSend?.status === 'busy') return
-  /* known-doomed send: no free tasks and no model account. Open the wall
-     up front instead of uploading attachments only to 403 — but confirm
-     against the server first, since the cached allowance can be stale
-     (an account connected in another tab). The server enforces either
-     way, so an unreachable check just falls through. Text stays in place. */
-  if (allowance && !allowance.byoModel && allowance.used >= allowance.limit) {
-    setSend({ canvasId, status: 'busy' })
-    const fresh = await api.agentAllowance().catch(() => null)
-    setSend(null)
-    if (fresh && !fresh.byoModel && fresh.used >= fresh.limit) {
-      store.setLimitWall(true)
-      return
-    }
-  }
   setSend({ canvasId, status: 'busy' })
   try {
-    /* attachments first: each becomes a reference frame on the canvas, and
-       the card carries the frame ids so the agent views them before
-       designing. Known-ids include them so the camera saves its flight for
-       the agent's deliverable, not the user's own screenshots. */
     const refFrames = await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' })
-    /* the composer's pick rides on the card, so the task runs on what the
-       picker beside the send button shows */
     const runner = currentRunnerPick()
-    /* "@copy tighten the hero" goes to the Copywriter, "@copy @a11y …" to
-       both in that order; no mention is Doop's */
     const mentioned = mentionedRoles(text, store.canvas?.team ?? AGENT_ROLES).map((role) => role.id)
     await api.addCard(
       canvasId,
@@ -157,13 +130,6 @@ async function sendPrompt(args: {
       scope,
       runner,
     )
-    posthog.capture('prompt_bar_submitted', {
-      attachments: refFrames.length,
-      agents: mentioned.length,
-      scope: scope ? (scope.selector ? 'element' : 'frame') : 'none',
-      targets: scope ? 1 + (scope.additionalTargets?.length ?? 0) : 0,
-      runner: runner?.provider ?? 'default',
-    })
     flyToNextFrame(
       canvasId,
       refFrames.map((f) => f.id),
@@ -175,21 +141,13 @@ async function sendPrompt(args: {
       if (useStore.getState().composerSend === sent) setSend(null)
     }, SENT_NOTE_MS)
   } catch (err) {
-    if (isResidentLimit(err)) {
-      store.setLimitWall(true)
-      setSend(null)
-    } else {
-      console.error(err)
-      setSend({
-        canvasId,
-        status: 'error',
-        message: err instanceof Error ? err.message : translate('panels.promptSendFailed'),
-        at: Date.now(),
-      })
-    }
-  } finally {
-    /* every meter on screen re-reads the allowance, mounted or not */
-    useStore.getState().allowanceChanged()
+    console.error(err)
+    setSend({
+      canvasId,
+      status: 'error',
+      message: err instanceof Error ? err.message : translate('panels.promptSendFailed'),
+      at: Date.now(),
+    })
   }
 }
 
@@ -222,11 +180,6 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   const busy = send?.status === 'busy'
   const sent = send?.status === 'sent'
   const sendError = send?.status === 'error' ? send.message : null
-  const { allowance } = useAllowance()
-  /* the meter names the connection the next task goes to: the composer's pick */
-  const runnerStore = useRunnerPick()
-  const picked = resolveRunnerPick(runnerStore.runners, runnerStore.stored)
-  const pickedProvider = picked?.pick.provider
   /* the selection is the prompt's scope until the chip is dismissed — × or
      Esc drops it entirely, no stepping up to the frame. Keyed on the scope
      so a new selection brings the chip back. */
@@ -273,7 +226,6 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
     /* the store keeps the draft per canvas, so leaving to add a skill loses nothing */
     offerNew: true,
   })
-  const meter = meterText(allowance, t, pickedProvider, picked?.runner.name)
 
   useLayoutEffect(() => {
     if (inputRef.current) autosize(inputRef.current)
@@ -325,7 +277,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       return
     }
     const files = attachments.map((a) => a.file)
-    await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope, allowance })
+    await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope })
     /* the thumbnails go once the card is queued: the files were handed to
        the upload, and a failure keeps the text and the previews for a retry */
     if (useStore.getState().composerDrafts[canvasId] === '') {
@@ -512,16 +464,10 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             <BookOpenIcon className="size-3.5" />
           </Button>
           <span className="flex-1" />
-          <ModelPicker disabled={busy} />
-          {/* the meter rides on the send button; a disabled button takes no
-              pointer events, so the span under it is what the tooltip hangs on */}
-          <Tooltip label={meter ?? t('panels.promptSendTooltip')} side="top" align="end">
+          <Tooltip label={t('panels.promptSendTooltip')} side="top" align="end">
             <span
               className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
-              /* while the button is disabled the wrapper takes its tab stop,
-                 so the meter can be reached and read without a pointer */
               tabIndex={busy || !text.trim() ? 0 : -1}
-              aria-label={meter ?? undefined}
             >
               <Button
                 variant="primary"

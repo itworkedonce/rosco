@@ -166,8 +166,6 @@ export const home: Catalog['home'] = {
   totalPerYear: '= {total} por ano',
   alreadyOnTeam: ' — já está no Pro; gerencie em Cobrança.',
   countingSeats: 'Contando assentos…',
-  stripeNote:
-    'Você vai configurar o pagamento no checkout seguro do Stripe. Cancele quando quiser pelo portal de cobrança.',
   askOwnerBefore: 'Peça a',
   askOwnerAfter: 'para escolher um plano — o dono cuida da cobrança.',
   workspaceOwnerFallback: 'o dono do workspace',

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AgentTask } from '../../shared/types'
 import { canEditOpenCanvas, useStore } from '../lib/store'
 import { api } from '../lib/api'
-import { authClient } from '../lib/auth'
 import { timeAgo } from '../lib/time'
 import { cn } from '@/lib/utils'
 import { AgentIcon } from './AgentIcon'
@@ -23,7 +22,6 @@ import { Button } from './ui/button'
 import { BookOpenIcon, CheckIcon, ChevronDownIcon, CommentIcon, PulseIcon, SparkIcon } from './ui/icons'
 import { DotMatrix } from './ui/dot-matrix'
 import { Dot } from './ui/dot'
-import { isResidentLimit } from './TeamAllowance'
 import { CommentsPanel } from './CommentsPanel'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
 import { AgentChat } from './AgentChat'
@@ -39,11 +37,8 @@ const emptyNote = 'px-4 py-6 text-center text-[12px] text-ink-faint'
 const tabEnter =
   'data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-right-1 data-[state=active]:duration-200 motion-reduce:animate-none'
 
-/* feedback and retries are metered like any other resident task — a 403
-   here means the free tier ran out, so raise the connect wall */
 function reportLimit(err: unknown) {
-  if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-  else console.error(err)
+  console.error(err)
 }
 
 /** How far a job with countable steps has come, as a whole percent. */
@@ -382,7 +377,7 @@ function RecentTaskRow({ task }: { task: AgentTask }) {
   const t = useT()
   const running = !task.endedAt && !task.failedAt
   const waiting = isWaitingRepoCard(task)
-  const userId = authClient.useSession().data?.user.id
+  const userId = 'local'
   /* a waiting card has no agent yet: name who it waits for, whose it is */
   const agentLabel =
     task.agentName ||

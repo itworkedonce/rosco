@@ -47,8 +47,6 @@ import { ElementContextMenu, type LiveHit } from './ElementContextMenu'
 import { TextFormatToolbar } from './TextFormatToolbar'
 import type { TextFormatState } from '../lib/richText'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from './ui/context-menu'
-import { posthog } from '../lib/posthog'
-import { isResidentLimit } from './TeamAllowance'
 import { CommentComposer, CommentPin, CommentThread } from './CommentPopovers'
 import { PixelGrid } from './PixelGrid'
 import { FRAME_COMMENT_SELECTOR, isElementComment, isFrameComment, elementCommentPosition } from '../../shared/comments'
@@ -689,7 +687,6 @@ export const FrameView = memo(function FrameView({
                 void api.deleteFrame(f.id).catch(console.error)
                 return
               }
-              posthog.capture('frame_duplicated', { via: 'drag' })
               copies.push({ frame: f, entry: recordCreate(f) })
             })
             .catch(console.error)
@@ -2530,30 +2527,12 @@ export const FrameView = memo(function FrameView({
                       >
                         <CommentThread
                           thread={thread}
-                          onReply={(text, mentions) =>
-                            api
-                              .replyComment(c.id, text, mentions)
-                              .then(() => posthog.capture('element_comment_replied'))
-                              .catch((err) => {
-                                /* the wall explains a hit limit; anything else
-                                 surfaces in the thread so the draft survives */
-                                if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                                throw err
-                              })
-                          }
+                          onReply={(text, mentions) => api.replyComment(c.id, text, mentions)}
                           onResolve={() => {
-                            api
-                              .resolveComment(c.id)
-                              .then(() => posthog.capture('element_comment_resolved'))
-                              .catch(console.error)
+                            api.resolveComment(c.id).catch(console.error)
                             setOpenThread(null)
                           }}
-                          onRetry={(id) =>
-                            api.retryComment(id).catch((err) => {
-                              if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                              else console.error(err)
-                            })
-                          }
+                          onRetry={(id) => api.retryComment(id).catch(console.error)}
                         />
                       </CommentPin>
                     )
@@ -2580,7 +2559,6 @@ export const FrameView = memo(function FrameView({
                             <TextFormatToolbar
                               state={textFormat}
                               onFormat={(command) => {
-                                posthog.capture('text_formatted', { command })
                                 iframeRef.current?.contentWindow?.postMessage(
                                   { type: 'doop:text-format', command },
                                   '*',
@@ -2607,12 +2585,7 @@ export const FrameView = memo(function FrameView({
                                   y: anchor.point?.y ?? anchor.rect.y,
                                   elementOrigin: { x: anchor.rect.x, y: anchor.rect.y },
                                 })
-                                .then(() => posthog.capture('element_comment_created'))
-                                .catch((err) => {
-                                  /* an @mention past the free tier raises the wall */
-                                  if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                                  else console.error(err)
-                                })
+                                .catch(console.error)
                               if (editing) setComposing(false)
                               else closePopovers()
                             }}

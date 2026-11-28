@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react'
 import { colorFor } from '../../shared/types'
 import { canCommentOpenCanvas, useStore } from '../lib/store'
 import { api } from '../lib/api'
-import { posthog } from '../lib/posthog'
 import { timeAgo } from '../lib/time'
 import { isComposingEnter } from '../lib/keys'
 import { isCanvasComment } from '../../shared/comments'
@@ -16,7 +15,6 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { MentionText, useMentionPicker } from './MentionPicker'
 import { copyCommentLink } from '../lib/commentLink'
 import { Disclosure } from './ui/collapsible'
-import { isResidentLimit } from './TeamAllowance'
 import { useT } from '../lib/i18n'
 
 const emptyNote = 'px-4 py-6 text-center text-[12px] leading-[1.45] text-ink-faint'
@@ -92,11 +90,8 @@ function FilterTab({
   )
 }
 
-/* replies and resolves are metered like any other resident task when they
-   @mention an agent — a 403 means the free tier ran out, so raise the wall */
 function reportLimit(err: unknown) {
-  if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-  else console.error(err)
+  console.error(err)
 }
 
 /** One thread, in the same shape as a task row: who and when on the first
@@ -136,7 +131,6 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
     setFailed(false)
     try {
       await api.replyComment(root.id, text, mentions.picked(text))
-      posthog.capture('element_comment_replied')
       setDraft((current) => (current === draft ? '' : current))
     } catch (err) {
       setFailed(true)
@@ -147,10 +141,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
   }
 
   function resolve() {
-    api
-      .resolveComment(root.id)
-      .then(() => posthog.capture('element_comment_resolved'))
-      .catch(reportLimit)
+    api.resolveComment(root.id).catch(reportLimit)
   }
 
   return (

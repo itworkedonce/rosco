@@ -108,7 +108,6 @@ export const workspace = {
   opening: 'Opening…',
   manageOnStripe: 'Manage billing on Stripe',
   refresh: 'Refresh',
-  stripePortalNote: 'Cards, invoices, cancelling — all on Stripe’s portal.',
   ownerHoldsBilling: 'The owner holds the billing; only they can change the plan.',
 
   renamed: 'Renamed',
