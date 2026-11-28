@@ -9,6 +9,7 @@ export {
 } from './renderer.ts'
 export {
   DesignEngine,
+  inferTokenType,
   parseTokensCss,
   patchTokenInCss,
   type DesignEngineEvent,

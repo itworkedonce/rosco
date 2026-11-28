@@ -143,6 +143,47 @@ app.get('/api/artifacts', (_req, res) => {
   res.json(localStore.listArtifacts())
 })
 
+app.get('/api/artifacts/:id', (req, res) => {
+  const details = localStore.getArtifactDetails(req.params.id)
+  if (!details) {
+    res.status(404).json({ error: 'artifact not found' })
+    return
+  }
+  res.json(details)
+})
+
+app.put('/api/artifacts/:id', (req, res) => {
+  const html: unknown = req.body?.html
+  if (typeof html !== 'string') {
+    res.status(400).json({ error: 'html must be a string' })
+    return
+  }
+  const artifact = localStore.upsertArtifactHtml(req.params.id, html)
+  if (!artifact) {
+    res.status(400).json({ error: 'invalid artifact id' })
+    return
+  }
+  res.json({ ok: true, artifact })
+})
+
+app.get('/api/design-rules', (_req, res) => {
+  res.json(localStore.getDesignRules())
+})
+
+app.get('/api/selection', (_req, res) => {
+  res.json(localStore.getSelection())
+})
+
+app.put('/api/selection', (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const selection = localStore.setSelection({
+    frameId: body.frameId,
+    frameIds: body.frameIds,
+    nodes: body.nodes,
+  })
+  res.json(selection)
+})
+
 app.post('/api/artifacts/:id/check-tokens', (req, res) => {
   const report = localStore.checkTokens(req.params.id)
   if (!report) {

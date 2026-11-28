@@ -86,6 +86,7 @@ import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
 import { Tooltip } from '../components/ui/tooltip'
 import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/modal'
 import { createCenteredFrame } from '../lib/framePlacement'
+import { inspectElement } from '../lib/frameBridge'
 import { RULER_PX } from '../components/Rulers'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
 import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
@@ -718,6 +719,60 @@ export function CanvasPage({
       }),
     [hideUiActive], // eslint-disable-line react-hooks/exhaustive-deps
   )
+  const selectedIds = useStore((s) => s.selectedIds)
+  const selectedElements = useStore((s) => s.selectedElements)
+
+  useEffect(() => {
+    let cancelled = false
+    const syncSelection = async (): Promise<void> => {
+      const frameId = selectedElement?.frameId ?? selectedIds[selectedIds.length - 1] ?? null
+      const targetFrameId = selectedElement?.frameId ?? null
+      const selectors = targetFrameId
+        ? selectedElements.length > 0 && selectedElements.includes(selectedElement!.selector)
+          ? selectedElements
+          : [selectedElement!.selector]
+        : []
+      const nodes =
+        targetFrameId === null
+          ? []
+          : await Promise.all(
+              selectors.map(async (selector) => {
+                let info: Awaited<ReturnType<typeof inspectElement>> = null
+                try {
+                  info = await inspectElement(targetFrameId, selector)
+                } catch {
+                  info = null
+                }
+                const nodeId = info?.doopId ?? (selector.startsWith('doop:') ? selector.slice(5) : undefined)
+                return {
+                  frameId: targetFrameId,
+                  selector,
+                  ...(nodeId ? { nodeId } : {}),
+                  ...(info?.tag ? { tag: info.tag } : {}),
+                }
+              }),
+            )
+      if (cancelled) return
+      try {
+        await fetch('/api/selection', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            frameId,
+            frameIds: selectedIds,
+            nodes,
+          }),
+        })
+      } catch {
+        /* ignore selection sync errors */
+      }
+    }
+    void syncSelection()
+    return () => {
+      cancelled = true
+    }
+  }, [selectedIds, selectedElement, selectedElements])
+
   useEffect(() => {
     syncViewMenu({
       canvas: true,

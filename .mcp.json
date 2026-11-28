@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "semantic-canvas": {
+      "command": "bun",
+      "args": ["run", "packages/local-mcp/src/stdio.ts"]
+    }
+  }
+}
