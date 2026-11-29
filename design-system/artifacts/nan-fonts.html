@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fonts — NaN</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: var(--nan-mint);
+        color: var(--nan-ink);
+        font-family: var(--nan-font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      /* ── Sticky Top Navigation ────────────────────────────── */
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background-color: var(--nan-mint);
+        box-shadow: var(--nan-shadow-nav);
+        padding-right: var(--space-6);
+      }
+
+      .brand-mark {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 92px;
+        height: 48px;
+        flex-shrink: 0;
+        background-color: var(--nan-neon);
+        color: var(--nan-ink);
+        font-family: var(--nan-font-sans);
+        font-size: 25px;
+        font-weight: 800;
+        letter-spacing: -0.05em;
+        line-height: 1;
+      }
+
+      .main-nav {
+        display: flex;
+        align-items: center;
+        gap: var(--space-10);
+        margin-left: var(--space-12);
+      }
+
+      .nav-link {
+        font-family: var(--nan-font-mono);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--nan-ink);
+        padding-top: var(--space-1);
+        padding-bottom: var(--space-1);
+        border-bottom: 2px solid transparent;
+      }
+
+      .nav-link.is-active {
+        border-bottom-color: var(--nan-ink);
+      }
+
+      .nav-link:hover {
+        border-bottom-color: var(--nan-ink);
+      }
+
+      .header-utils {
+        display: flex;
+        align-items: center;
+        gap: var(--space-5);
+      }
+
+      .util-links {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+      }
+
+      .theme-dots {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+
+      .theme-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: var(--nan-radius-full);
+        border: 1px solid var(--nan-ink);
+        display: inline-block;
+        flex-shrink: 0;
+      }
+
+      .theme-dot--mint {
+        background-color: var(--nan-mint);
+      }
+
+      .theme-dot--dark {
+        background-color: var(--nan-ink);
+      }
+
+      .theme-dot--blue {
+        background-color: var(--nan-blue);
+        border-color: var(--nan-blue);
+      }
+
+      .theme-rainbow {
+        width: 15px;
+        height: 15px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* ── Main Mint Canvas Container ───────────────────────── */
+      .page-canvas {
+        background-color: var(--nan-mint);
+        color: var(--nan-ink);
+        padding-left: var(--space-6);
+        padding-right: var(--space-6);
+        padding-bottom: var(--nan-space-section);
+      }
+
+      /* ── Hero Section ─────────────────────────────────────── */
+      .hero {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 260px;
+        align-items: center;
+        gap: var(--space-6);
+        padding-top: var(--space-7);
+        padding-bottom: var(--space-12);
+      }
+
+      .hero-copy-wrap {
+        position: relative;
+      }
+
+      .hero-statement {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: clamp(2.1rem, 3.4vw, 3.05rem);
+        font-weight: 400;
+        line-height: 1.22;
+        letter-spacing: -0.02em;
+        color: var(--nan-ink);
+        max-width: 34ch;
+      }
+
+      .hero-scribble {
+        position: absolute;
+        top: -16px;
+        left: 2px;
+        width: 600px;
+        height: 215px;
+        pointer-events: none;
+      }
+
+      .hero-mascot {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* ── Multi-Column Font Directory Index ────────────────── */
+      .directory {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.35fr);
+        gap: var(--space-6);
+        padding-top: var(--space-2);
+        padding-bottom: var(--nan-space-section);
+      }
+
+      .directory-col {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+      }
+
+      .directory-heading {
+        margin: 0;
+        margin-bottom: var(--space-1);
+        font-family: var(--nan-font-sans);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: var(--nan-ink);
+      }
+
+      .directory-heading--spacer {
+        visibility: hidden;
+      }
+
+      .directory-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+      }
+
+      .directory-link {
+        font-family: var(--nan-font-sans);
+        font-size: 14px;
+        font-weight: 400;
+        line-height: 1.45;
+        color: var(--nan-ink);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-thickness: 1px;
+      }
+
+      .directory-link:hover {
+        background-color: var(--nan-neon);
+      }
+
+      /* ── Font Specimen Families ───────────────────────────── */
+      .specimens {
+        display: flex;
+        flex-direction: column;
+        gap: var(--nan-space-section);
+      }
+
+      .family-block {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+      }
+
+      .family-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-4);
+        padding-bottom: var(--space-2);
+        border-bottom: 1px solid var(--nan-ink);
+      }
+
+      .family-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+
+      .family-smiley {
+        width: 17px;
+        height: 17px;
+        flex-shrink: 0;
+      }
+
+      .family-title {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 22px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1.25;
+        color: var(--nan-ink);
+      }
+
+      .family-meta {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 12px;
+        font-weight: 400;
+        letter-spacing: 0.01em;
+        color: var(--nan-ink);
+        text-align: right;
+      }
+
+      .specimen-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+      }
+
+      .specimen-row {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+      }
+
+      .specimen-caption-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+      }
+
+      .specimen-caption {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--nan-ink-soft);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .specimen-rule {
+        flex: 1;
+        height: 1px;
+        background-color: var(--nan-rule);
+      }
+
+      .specimen-line {
+        margin: 0;
+        color: var(--nan-ink);
+        line-height: 1.26;
+        white-space: nowrap;
+      }
+
+      /* ── Distinct Specimen Typographic Treatments (Installed Fonts Only) ── */
+      .spec-gothic-ultrawide {
+        font-family: var(--nan-font-sans);
+        font-size: 64px;
+        font-weight: 800;
+        letter-spacing: 0.015em;
+        transform: scaleX(1.32);
+        transform-origin: left center;
+        display: inline-block;
+      }
+
+      .spec-gothic-big {
+        font-family: var(--nan-font-sans);
+        font-size: 72px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+
+      .spec-gothic-condensed {
+        font-family: var(--nan-font-sans);
+        font-stretch: condensed;
+        font-variation-settings:
+          'wdth' 75,
+          'wght' 800;
+        font-size: 76px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+
+      .spec-gothic-mono {
+        font-family: var(--nan-font-mono);
+        font-size: 64px;
+        font-weight: 500;
+        letter-spacing: -0.03em;
+      }
+
+      .spec-superx-serif {
+        font-family: var(--nan-font-serif);
+        font-size: 72px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+      }
+
+      .spec-superx-serif-italic {
+        font-family: var(--nan-font-serif);
+        font-size: 64px;
+        font-weight: 700;
+        font-style: italic;
+        letter-spacing: -0.025em;
+      }
+
+      .spec-superx-serif-book {
+        font-family: var(--nan-font-serif);
+        font-size: 64px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+      }
+
+      .spec-superx-sans-heavy {
+        font-family: var(--nan-font-sans);
+        font-size: 74px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+      }
+
+      .spec-superx-sans-thin {
+        font-family: var(--nan-font-sans);
+        font-size: 68px;
+        font-weight: 100;
+        letter-spacing: -0.025em;
+      }
+
+      .spec-tragedy-mono {
+        font-family: var(--nan-font-mono);
+        font-size: 56px;
+        font-weight: 300;
+        letter-spacing: -0.02em;
+      }
+
+      .spec-tragedy-display {
+        font-family: var(--nan-font-serif);
+        font-size: 62px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .spec-tragedy-text {
+        font-family: var(--nan-font-sans);
+        font-size: 58px;
+        font-weight: 500;
+        letter-spacing: -0.015em;
+      }
+
+      .spec-holo-compressed {
+        font-family: var(--nan-font-sans);
+        font-stretch: condensed;
+        font-variation-settings:
+          'wdth' 75,
+          'wght' 700;
+        font-size: 58px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+
+      .spec-holo-wide {
+        font-family: var(--nan-font-sans);
+        font-size: 58px;
+        font-weight: 200;
+        letter-spacing: 0.04em;
+      }
+
+      .spec-holo-mono {
+        font-family: var(--nan-font-mono);
+        font-size: 64px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+
+      /* ── Floating Neon-Glow Specimen Sticker Card (Pure CSS, No Images) ── */
+      .superx-stage {
+        position: relative;
+      }
+
+      .superx-sticker {
+        position: absolute;
+        right: 0;
+        top: 158px;
+        width: 404px;
+        background-color: var(--nan-black);
+        padding: var(--space-3);
+        box-shadow: var(--nan-shadow-sticker);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        z-index: 5;
+      }
+
+      .sticker-pill {
+        background-color: var(--nan-white);
+        color: var(--nan-black);
+        border-radius: var(--nan-radius-sticker);
+        padding-top: var(--space-2);
+        padding-bottom: var(--space-2);
+        padding-left: var(--space-4);
+        padding-right: var(--space-4);
+        text-align: center;
+        line-height: 1.08;
+      }
+
+      .sticker-pill--sans {
+        font-family: var(--nan-font-sans);
+        font-size: 46px;
+        font-weight: 800;
+        font-style: italic;
+        letter-spacing: -0.04em;
+      }
+
+      .sticker-pill--serif {
+        font-family: var(--nan-font-serif);
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+
+      .sticker-pill-italic {
+        font-style: italic;
+      }
+
+      .sticker-band {
+        color: var(--nan-neon);
+        font-family: var(--nan-font-sans);
+        font-size: 46px;
+        font-weight: 800;
+        letter-spacing: -0.035em;
+        text-align: center;
+        line-height: 1.08;
+        padding-top: var(--space-1);
+        padding-bottom: var(--space-1);
+      }
+
+      /* ── Inverted Charcoal Dark Footer ────────────────────── */
+      .site-footer {
+        background-color: var(--nan-ink);
+        color: var(--nan-mint);
+        padding: var(--nan-space-footer);
+        display: flex;
+        flex-direction: column;
+        gap: var(--nan-space-section);
+      }
+
+      .footer-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) 310px;
+        gap: var(--space-8);
+        align-items: start;
+      }
+
+      .footer-col {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-5);
+      }
+
+      .footer-group {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+      }
+
+      .footer-heading {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--nan-mint);
+      }
+
+      .footer-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+      }
+
+      .footer-link {
+        font-family: var(--nan-font-mono);
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 1.45;
+        color: var(--nan-mint);
+      }
+
+      .footer-link:hover {
+        color: var(--nan-neon);
+      }
+
+      .trial-box {
+        margin-top: var(--space-4);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        font-family: var(--nan-font-mono);
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        color: var(--nan-mint);
+      }
+
+      .trial-label {
+        letter-spacing: 0.02em;
+        font-size: 13px;
+      }
+
+      /* ── Pure Vector Studio Live Feed Panel ───────────────── */
+      .live-feed {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+      }
+
+      .live-feed-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .live-feed-title {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--nan-mint);
+      }
+
+      .live-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: var(--nan-radius-full);
+        background-color: var(--nan-neon);
+        display: inline-block;
+      }
+
+      .live-feed-frame {
+        background-color: var(--nan-feed-surface);
+        border: 1px solid var(--nan-feed-mid);
+        border-radius: var(--nan-radius-md);
+        overflow: hidden;
+        aspect-ratio: 4 / 3;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .live-feed-svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .footer-bottom {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: var(--space-6);
+        padding-top: var(--space-6);
+      }
+
+      .footer-legal {
+        margin: 0;
+        font-family: var(--nan-font-mono);
+        font-size: 12px;
+        color: var(--nan-mint-muted);
+      }
+
+      .footer-sig {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: var(--space-1);
+        font-family: var(--nan-font-mono);
+        font-size: 12px;
+        color: var(--nan-mint-muted);
+        text-align: right;
+      }
+
+      .footer-ascii {
+        margin: 0;
+        letter-spacing: 0.14em;
+        color: var(--nan-mint);
+      }
+
+      .footer-tagline {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header" data-doop-id="nan-header">
+      <a class="brand-mark" href="#top" data-doop-id="nan-logo">NaN</a>
+
+      <nav class="main-nav" aria-label="Primary navigation" data-doop-id="nan-nav">
+        <a class="nav-link is-active" href="#specimens">FONTS</a>
+        <a class="nav-link" href="#commissions">COMMISSIONS</a>
+        <a class="nav-link" href="#footer">PROJECTS</a>
+        <a class="nav-link" href="#footer">TXT</a>
+        <a class="nav-link" href="#footer">SHOP</a>
+        <a class="nav-link" href="#footer">STUDIO</a>
+      </nav>
+
+      <div class="header-utils" data-doop-id="nan-utils">
+        <div class="util-links">
+          <a class="nav-link" href="#footer">CART (0)</a>
+          <a class="nav-link" href="#footer">ACCOUNT</a>
+        </div>
+        <div class="theme-dots" aria-label="Color themes">
+          <span class="theme-dot theme-dot--mint" title="Mint theme"></span>
+          <span class="theme-dot theme-dot--dark" title="Dark theme"></span>
+          <span class="theme-dot theme-dot--blue" title="Blue theme"></span>
+          <span class="theme-rainbow" title="Rainbow theme">
+            <svg viewBox="0 0 20 16" width="15" height="12" aria-hidden="true">
+              <path d="M2 14 A8 8 0 0 1 18 14" fill="none" stroke="var(--nan-red)" stroke-width="2" />
+              <path d="M4.5 14 A5.5 5.5 0 0 1 15.5 14" fill="none" stroke="var(--nan-neon)" stroke-width="2" />
+              <path d="M7 14 A3 3 0 0 1 13 14" fill="none" stroke="var(--nan-blue)" stroke-width="2" />
+            </svg>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-canvas" id="top" data-doop-id="nan-main">
+      <!-- Hero Manifesto + Floating Neon Lime Scribble & Mascot -->
+      <section class="hero" data-doop-id="nan-hero">
+        <div class="hero-copy-wrap">
+          <h1 class="hero-statement" data-doop-id="nan-hero-statement">
+            NaN library is a beautiful collection of weird typefaces. Not a weird collection of beautiful typefaces.
+          </h1>
+          <svg class="hero-scribble" viewBox="0 0 600 215" aria-hidden="true">
+            <g fill="none" stroke="var(--nan-neon)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Hand-drawn F -->
+              <path d="M68 196 C70 132, 74 62, 78 10" />
+              <path d="M28 24 C86 22, 148 23, 210 25" />
+              <path d="M22 98 C82 96, 152 97, 224 96" />
+              <!-- Hand-drawn O -->
+              <path d="M340 58 C292 64, 268 114, 294 150 C322 180, 382 170, 380 120 C378 78, 350 52, 320 62" />
+              <!-- Hand-drawn N -->
+              <path d="M448 176 L450 44 L554 180 L550 48" />
+            </g>
+          </svg>
+        </div>
+
+        <div class="hero-mascot" aria-hidden="true" data-doop-id="nan-mascot">
+          <svg viewBox="0 0 160 220" width="148" height="204">
+            <path
+              d="M62 28 C58 76, 72 138, 108 192"
+              fill="none"
+              stroke="var(--nan-neon)"
+              stroke-width="18"
+              stroke-linecap="round"
+            />
+            <path
+              d="M90 18 C78 62, 86 122, 104 168"
+              fill="none"
+              stroke="var(--nan-neon)"
+              stroke-width="13"
+              stroke-linecap="round"
+            />
+            <circle cx="52" cy="96" r="5.5" fill="var(--nan-white)" />
+            <circle cx="109" cy="84" r="6.5" fill="var(--nan-white)" />
+            <ellipse cx="115" cy="132" rx="6" ry="12" fill="var(--nan-ink)" />
+          </svg>
+        </div>
+      </section>
+
+      <!-- 5-Column Typeface Directory -->
+      <section class="directory" aria-label="Typeface directory" data-doop-id="nan-directory">
+        <div class="directory-col">
+          <h2 class="directory-heading">Retail</h2>
+          <ul class="directory-list">
+            <li><a class="directory-link" href="#specimens">NaN Archy</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Bronzo</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Druid</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Drum</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Fiasco</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Future</a></li>
+          </ul>
+        </div>
+
+        <div class="directory-col">
+          <h2 class="directory-heading directory-heading--spacer">Retail</h2>
+          <ul class="directory-list">
+            <li><a class="directory-link" href="#fam-gothic">NaN Gothic</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Hawk</a></li>
+            <li><a class="directory-link" href="#fam-holo">NaN Holo</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Hyena</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Index</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Jaune</a></li>
+          </ul>
+        </div>
+
+        <div class="directory-col">
+          <h2 class="directory-heading directory-heading--spacer">Retail</h2>
+          <ul class="directory-list">
+            <li><a class="directory-link" href="#specimens">NaN Metrify</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Rage</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Serf</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Serf Sans</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Spaceland</a></li>
+            <li><a class="directory-link" href="#fam-superx-serif">NaN SuperX</a></li>
+          </ul>
+        </div>
+
+        <div class="directory-col">
+          <h2 class="directory-heading directory-heading--spacer">Retail</h2>
+          <ul class="directory-list">
+            <li><a class="directory-link" href="#specimens">NaN Success</a></li>
+            <li><a class="directory-link" href="#fam-tragedy">NaN Tragedy</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Trek</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Tresor</a></li>
+            <li><a class="directory-link" href="#specimens">NaN Weiss</a></li>
+            <li><a class="directory-link" href="#footer">Back-to-School Font Pack</a></li>
+          </ul>
+        </div>
+
+        <div class="directory-col">
+          <h2 class="directory-heading">Free-to-Use &amp; Open-Source</h2>
+          <ul class="directory-list">
+            <li><a class="directory-link" href="#fam-holo">NaN Holo Gigawide Ultra</a></li>
+            <li><a class="directory-link" href="#footer">Unbounded</a></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Live Typeface Specimen Catalog -->
+      <section class="specimens" id="specimens" data-doop-id="nan-specimens">
+        <!-- 1. NaN Gothic -->
+        <article class="family-block" id="fam-gothic" data-doop-id="fam-gothic">
+          <div class="family-header">
+            <div class="family-title-wrap">
+              <svg class="family-smiley" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="none" stroke="var(--nan-ink)" stroke-width="1.3" />
+                <circle cx="7.4" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <circle cx="12.6" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <path
+                  d="M6.8 11.8 C7.8 14, 12.2 14, 13.2 11.8"
+                  fill="none"
+                  stroke="var(--nan-ink)"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <h2 class="family-title">NaN Gothic</h2>
+            </div>
+            <p class="family-meta">2 optical sizes, 8 widths + mono, 9 weights, italics, backslants, ARB+LAT ▸</p>
+          </div>
+
+          <div class="specimen-list">
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Gothic Big UltraWide</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-gothic-ultrawide">Page length (in bytes) 26,229</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Gothic Big</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-gothic-big">*! Improved Prototype #2047 !*</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Gothic Big Condensed</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-gothic-condensed">@hash {'ME', 'NaN'} // 2047</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Gothic UI Mono</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-gothic-mono">Kreation {und} Depression</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- 2. NaN SuperX Serif + Floating Black/Neon Sticker Card -->
+        <article class="family-block superx-stage" id="fam-superx-serif" data-doop-id="fam-superx-serif">
+          <div class="family-header">
+            <div class="family-title-wrap">
+              <svg class="family-smiley" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="none" stroke="var(--nan-ink)" stroke-width="1.3" />
+                <circle cx="7.4" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <circle cx="12.6" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <path
+                  d="M6.8 11.8 C7.8 14, 12.2 14, 13.2 11.8"
+                  fill="none"
+                  stroke="var(--nan-ink)"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <h2 class="family-title">NaN SuperX Serif</h2>
+            </div>
+            <p class="family-meta">3 optical sizes, 8 weights, italics, ARB+LAT ▸</p>
+          </div>
+
+          <div class="specimen-list">
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN SuperX Serif</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-superx-serif">Equiangular Nuncupate</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN SuperX Serif Italic</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-superx-serif-italic">Beckenmaße bezeichnen</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN SuperX Serif Display</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-superx-serif-book">Typografische Konstruktion</p>
+            </div>
+          </div>
+
+          <aside class="superx-sticker" aria-label="NaN SuperX family spotlight" data-doop-id="superx-sticker">
+            <div class="sticker-pill sticker-pill--sans">Sans Sans</div>
+            <div class="sticker-band">NaN SuperX</div>
+            <div class="sticker-pill sticker-pill--serif">Serif <span class="sticker-pill-italic">Serif</span></div>
+          </aside>
+        </article>
+
+        <!-- 3. NaN SuperX Sans -->
+        <article class="family-block" id="fam-superx-sans" data-doop-id="fam-superx-sans">
+          <div class="family-header">
+            <div class="family-title-wrap">
+              <svg class="family-smiley" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="none" stroke="var(--nan-ink)" stroke-width="1.3" />
+                <circle cx="7.4" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <circle cx="12.6" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <path
+                  d="M6.8 11.8 C7.8 14, 12.2 14, 13.2 11.8"
+                  fill="none"
+                  stroke="var(--nan-ink)"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <h2 class="family-title">NaN SuperX Sans</h2>
+            </div>
+            <p class="family-meta">3 optical sizes, 8 weights, italics, ARB+LAT ▸</p>
+          </div>
+
+          <div class="specimen-list">
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN SuperX Sans Heavy</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-superx-sans-heavy">Mainframe Unendurable</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN SuperX Sans Thin</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-superx-sans-thin">Another Moon – Kimchi and Chips</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- 4. NaN Tragedy -->
+        <article class="family-block" id="fam-tragedy" data-doop-id="fam-tragedy">
+          <div class="family-header">
+            <div class="family-title-wrap">
+              <svg class="family-smiley" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="none" stroke="var(--nan-ink)" stroke-width="1.3" />
+                <circle cx="7.4" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <circle cx="12.6" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <path
+                  d="M6.8 11.8 C7.8 14, 12.2 14, 13.2 11.8"
+                  fill="none"
+                  stroke="var(--nan-ink)"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <h2 class="family-title">NaN Tragedy</h2>
+            </div>
+            <p class="family-meta">2 optical sizes, mono, italics, LAT ▸</p>
+          </div>
+
+          <div class="specimen-list">
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Tragedy Display Mono</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-tragedy-mono">National Institute of Kathak</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Tragedy Display</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-tragedy-display">Bleep Mix #232 – Nik Colk Void</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Tragedy Text</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-tragedy-text">38743423 Synthetic Biology 1.0 (SB1)</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- 5. NaN Holo -->
+        <article class="family-block" id="fam-holo" data-doop-id="fam-holo">
+          <div class="family-header">
+            <div class="family-title-wrap">
+              <svg class="family-smiley" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="none" stroke="var(--nan-ink)" stroke-width="1.3" />
+                <circle cx="7.4" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <circle cx="12.6" cy="8.2" r="1.1" fill="var(--nan-ink)" />
+                <path
+                  d="M6.8 11.8 C7.8 14, 12.2 14, 13.2 11.8"
+                  fill="none"
+                  stroke="var(--nan-ink)"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <h2 class="family-title">NaN Holo</h2>
+            </div>
+            <p class="family-meta">9 widths + mono, 6 weights, italics, LAT+PANAF ▸</p>
+          </div>
+
+          <div class="specimen-list">
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Holo Compressed</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-holo-compressed">90's=High Fashion, 10's=Slow, 20's=Fashion degrowth?</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Holo Extrawide</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-holo-wide">À la recherche d'un bonheur</p>
+            </div>
+
+            <div class="specimen-row">
+              <div class="specimen-caption-row">
+                <p class="specimen-caption">NaN Holo Mono</p>
+                <span class="specimen-rule"></span>
+              </div>
+              <p class="specimen-line spec-holo-mono">Kreation {und} Depression</p>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- High-Contrast Inverted Charcoal & Mint Footer -->
+    <footer class="site-footer" id="footer" data-doop-id="nan-footer">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <div class="footer-group">
+            <h3 class="footer-heading">STUDIO</h3>
+            <ul class="footer-list">
+              <li><a class="footer-link" href="#top">About NaN</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-group">
+            <h3 class="footer-heading">OTHER</h3>
+            <ul class="footer-list">
+              <li><a class="footer-link" href="#top">Projects</a></li>
+              <li><a class="footer-link" href="#top">NaNtxt</a></li>
+              <li><a class="footer-link" href="#top">Shop</a></li>
+              <li><a class="footer-link" href="#top">Licensing</a></li>
+              <li><a class="footer-link" href="#top">Fonts In Use</a></li>
+              <li><a class="footer-link" href="#top">Fair Font Pricing</a></li>
+              <li><a class="footer-link" href="#top">Back-to-School Font Pack</a></li>
+              <li><a class="footer-link" href="#top">F.A.Q.</a></li>
+              <li><a class="footer-link" href="#top">Your Account</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-col">
+          <div class="footer-group">
+            <h3 class="footer-heading">RETAIL FONTS</h3>
+            <ul class="footer-list">
+              <li><a class="footer-link" href="#fam-gothic">NaN Gothic</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Drum</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Index</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Future</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Bronzo</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Trek</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Hawk</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Archy</a></li>
+              <li><a class="footer-link" href="#fam-superx-serif">NaN SuperX</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Rage</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Druid</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Serf</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Serf Sans</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Spaceland</a></li>
+              <li><a class="footer-link" href="#specimens">NaN Metrify</a></li>
+              <li><a class="footer-link" href="#fam-holo">NaN Holo</a></li>
+              <li><a class="footer-link" href="#fam-tragedy">NaN Tragedy</a></li>
+              <li><a class="footer-link" href="#specimens">Unbounded</a></li>
+            </ul>
+            <div class="trial-box">
+              <span>▽ ▽ ▽ ▽ ▽ ▽</span>
+              <span class="trial-label">Trial fonts</span>
+              <span>△ △ △ △ △ △</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="footer-col" id="commissions">
+          <div class="footer-group">
+            <h3 class="footer-heading">COMMISSIONS</h3>
+            <ul class="footer-list">
+              <li><a class="footer-link" href="#commissions">a16z</a></li>
+              <li><a class="footer-link" href="#commissions">Amazon</a></li>
+              <li><a class="footer-link" href="#commissions">AtkinsRéalis</a></li>
+              <li><a class="footer-link" href="#commissions">Barnardo’s</a></li>
+              <li><a class="footer-link" href="#commissions">Call of Duty</a></li>
+              <li><a class="footer-link" href="#commissions">Cats Protection</a></li>
+              <li><a class="footer-link" href="#commissions">Channel 4</a></li>
+              <li><a class="footer-link" href="#commissions">Cohere</a></li>
+              <li><a class="footer-link" href="#commissions">Costa Coffee</a></li>
+              <li><a class="footer-link" href="#commissions">Deezer</a></li>
+              <li><a class="footer-link" href="#commissions">Deichmann</a></li>
+              <li><a class="footer-link" href="#commissions">Frieze Magazine</a></li>
+              <li><a class="footer-link" href="#commissions">Polkadot</a></li>
+              <li><a class="footer-link" href="#commissions">The Outernet</a></li>
+              <li><a class="footer-link" href="#commissions">Virgin Money</a></li>
+              <li><a class="footer-link" href="#commissions">Warhammer</a></li>
+              <li><a class="footer-link" href="#commissions">Wise</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-col">
+          <div class="footer-group">
+            <ul class="footer-list">
+              <li><a class="footer-link" href="#footer">Instagram</a></li>
+              <li><a class="footer-link" href="#footer">Bluesky</a></li>
+              <li><a class="footer-link" href="#footer">Mastodon</a></li>
+              <li><a class="footer-link" href="#footer">Twitter</a></li>
+              <li><a class="footer-link" href="#footer">Github</a></li>
+              <li><a class="footer-link" href="#footer">Email</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="live-feed" data-doop-id="nan-live-feed">
+          <div class="live-feed-header">
+            <h3 class="live-feed-title">Studio live feed</h3>
+            <span class="live-dot" aria-label="Live"></span>
+          </div>
+          <div class="live-feed-frame" aria-label="Abstract geometric studio desk feed">
+            <svg class="live-feed-svg" viewBox="0 0 320 240" aria-hidden="true">
+              <!-- Room perspective backdrop -->
+              <rect x="0" y="0" width="320" height="240" fill="var(--nan-feed-surface)" />
+              <polygon points="0,36 135,36 135,148 0,185" fill="var(--nan-feed-mid)" />
+              <polygon points="135,36 320,36 320,175 135,148" fill="var(--nan-ink)" />
+              <!-- Pinboard specimen sheets on wall -->
+              <rect x="22" y="48" width="36" height="44" rx="2" fill="var(--nan-feed-light)" />
+              <rect x="66" y="46" width="42" height="32" rx="2" fill="var(--nan-mint-muted)" />
+              <rect x="66" y="84" width="48" height="34" rx="2" fill="var(--nan-feed-light)" />
+              <rect
+                x="154"
+                y="44"
+                width="58"
+                height="40"
+                rx="2"
+                fill="var(--nan-feed-mid)"
+                stroke="var(--nan-feed-light)"
+                stroke-width="1.5"
+              />
+              <rect
+                x="224"
+                y="48"
+                width="70"
+                height="50"
+                rx="2"
+                fill="var(--nan-feed-mid)"
+                stroke="var(--nan-mint-muted)"
+                stroke-width="1.5"
+              />
+              <!-- Studio desk surface -->
+              <polygon points="24,180 142,144 316,178 242,240 24,240" fill="var(--nan-feed-light)" />
+              <!-- Monitors & laptop silhouette -->
+              <polygon
+                points="150,98 226,110 220,154 144,142"
+                fill="var(--nan-black)"
+                stroke="var(--nan-mint-muted)"
+                stroke-width="2"
+              />
+              <polygon points="156,106 218,116 214,146 152,136" fill="var(--nan-feed-surface)" />
+              <line x1="162" y1="120" x2="206" y2="127" stroke="var(--nan-neon)" stroke-width="2.5" />
+              <line x1="160" y1="130" x2="192" y2="135" stroke="var(--nan-mint)" stroke-width="2" />
+              <!-- Keyboard & sketchbook -->
+              <polygon points="118,168 184,180 174,196 108,184" fill="var(--nan-ink)" />
+              <polygon points="204,184 260,194 246,216 190,206" fill="var(--nan-mint-muted)" />
+              <!-- Chair back in foreground -->
+              <path d="M52 240 C52 178, 118 174, 128 240 Z" fill="var(--nan-black)" />
+              <!-- CCTV top bar & corner HUD marks -->
+              <path d="M12 22 L12 12 L22 12" fill="none" stroke="var(--nan-mint)" stroke-width="1.5" />
+              <path d="M308 22 L308 12 L298 12" fill="none" stroke="var(--nan-mint)" stroke-width="1.5" />
+              <path d="M12 218 L12 228 L22 228" fill="none" stroke="var(--nan-mint)" stroke-width="1.5" />
+              <path d="M308 218 L308 228 L298 228" fill="none" stroke="var(--nan-mint)" stroke-width="1.5" />
+              <circle cx="26" cy="22" r="3.5" fill="var(--nan-neon)" />
+              <text x="36" y="25" fill="var(--nan-mint)" font-family="var(--nan-font-mono)" font-size="10">
+                CAM 01 · BERLIN
+              </text>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p class="footer-legal">© 2026 NaN All Rights Reserved</p>
+        <div class="footer-sig">
+          <svg viewBox="0 0 110 44" width="92" height="36" aria-hidden="true">
+            <g fill="none" stroke="var(--nan-neon)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 38 L10 8 L32 36 L34 10" />
+              <path d="M44 36 L55 10 L66 36 M48 27 L62 27" />
+              <path d="M76 36 L78 8 L98 34 L102 6" />
+            </g>
+          </svg>
+          <p class="footer-ascii">|\| △ |\|</p>
+          <p class="footer-tagline">undefined type undefined</p>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
