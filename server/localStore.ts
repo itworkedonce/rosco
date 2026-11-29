@@ -1,14 +1,23 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
+import { stringify as yamlStringify } from 'yaml'
 import {
+  AiUndoRingBuffer,
   DesignEngine,
+  STARTER_ARTIFACT_HTML,
   applyDomPatch,
+  artifactBaseName,
   checkTokens,
+  findSiblingHtmlFiles,
+  flushFileToDisk,
+  initializeStarterWorkspace,
+  inspectWorkspaceReadiness,
   renderPreviewDocument,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
 import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../packages/local-contracts/src/index.ts'
+import { withWireComponents } from '../shared/components.ts'
 import {
   DEFAULT_THEME,
   MAX_TOKENS,
@@ -36,13 +45,16 @@ import { canvasPages, copyPageName, framePageId, pageFrames } from '../shared/pa
 import {
   colorFor,
   type Actor,
+  type AiUndoState,
   type Canvas,
   type CanvasGuide,
   type CanvasMeta,
   type CanvasPageInfo,
   type Frame,
   type ServerMessage,
+  type WorkspaceInfo,
 } from '../shared/types.ts'
+import { readWorkspaceRegistry, recordRecentWorkspace } from './workspaceRegistry.ts'
 
 export const DEFAULT_WORKSPACE_ID = 'default'
 export const DEFAULT_CANVAS_ID = 'default'
@@ -56,43 +68,6 @@ const ENGINE_ACTOR: Actor = {
 const DEFAULT_FRAME_WIDTH = 960
 const DEFAULT_FRAME_HEIGHT = 640
 const DEFAULT_FRAME_GAP = 80
-
-const FALLBACK_WELCOME_HTML = `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Welcome — Semantic Canvas</title>
-    <style>
-      body {
-        margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        padding: 1.5rem;
-        background-color: #f8fafc;
-        color: #0f172a;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-      }
-      .hero {
-        width: min(100%, 48rem);
-        display: flex;
-        flex-direction: column;
-        gap: 1rem;
-        padding: 2rem;
-        background-color: #ffffff;
-        border-radius: 0.75rem;
-        box-shadow: 0 4px 12px rgb(15 23 42 / 0.1);
-      }
-    </style>
-  </head>
-  <body>
-    <main class="hero">
-      <h1>Welcome to Semantic Canvas</h1>
-      <p>Author pure HTML5 artifacts styled with shared CSS custom properties and inspectable semantic structure.</p>
-    </main>
-  </body>
-</html>`
 
 export interface StoredAsset {
   id: string
@@ -144,19 +119,6 @@ export interface UpdateFramePatch {
   rotation?: number | null
 }
 
-function inlineTokensCss(html: string, tokensCssText: string | null): string {
-  if (!tokensCssText) return html
-  const styleBlock = `<style data-doop-local-tokens>\n${tokensCssText}\n</style>`
-  const linkTagRe = /<link\b[^>]*\bhref=["']\.\.\/tokens\.css["'][^>]*\/?>/i
-  if (linkTagRe.test(html)) {
-    return html.replace(linkTagRe, styleBlock)
-  }
-  if (html.includes('href="../tokens.css"') || html.includes("href='../tokens.css'")) {
-    return html.replace(/href=["']\.\.\/tokens\.css["']/i, '')
-  }
-  return html
-}
-
 function renameTokenRefs(value: string, from: string, to: string): string {
   const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return value.replace(new RegExp(`var\\(\\s*${escaped}(\\s*[,)])`, 'g'), `var(${to}$1`)
@@ -172,13 +134,16 @@ function remapFrameTargets(html: string, ids: ReadonlyMap<string, string>): stri
 
 class LocalStore {
   private workspaceRoot = process.cwd()
+  private registryPathOverride = ''
   private canvases = new Map<string, Canvas>()
   private frameIndex = new Map<string, string>()
   private assets = new Map<string, StoredAsset>()
   private engine: DesignEngine | null = null
   private engineUnsub: (() => void) | null = null
   private broadcastListeners = new Set<(canvasId: string, msg: ServerMessage) => void>()
+  private workspaceChangeListeners = new Set<(workspaceRoot: string) => void>()
   private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
+  private aiUndo = new AiUndoRingBuffer(20)
 
   onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
     this.broadcastListeners.add(listener)
@@ -187,20 +152,36 @@ class LocalStore {
     }
   }
 
+  onWorkspaceChange(listener: (workspaceRoot: string) => void): () => void {
+    this.workspaceChangeListeners.add(listener)
+    return () => {
+      this.workspaceChangeListeners.delete(listener)
+    }
+  }
+
+  setRegistryPathOverride(overridePath: string): void {
+    this.registryPathOverride = overridePath.trim()
+  }
+
   private emitBroadcast(canvasId: string, msg: ServerMessage): void {
     for (const listener of this.broadcastListeners) {
       listener(canvasId, msg)
     }
   }
 
+  private broadcastAiUndo(): void {
+    this.emitBroadcast(DEFAULT_CANVAS_ID, {
+      type: 'ai:undo-state',
+      aiUndo: this.getAiUndoState(),
+    })
+  }
+
   init(workspaceRoot: string): void {
     this.close()
-    this.workspaceRoot = workspaceRoot
-    this.canvases.clear()
-    this.frameIndex.clear()
-    this.assets.clear()
+    const resolvedRoot = path.resolve(workspaceRoot)
+    this.workspaceRoot = resolvedRoot
 
-    const engine = new DesignEngine(workspaceRoot)
+    const engine = new DesignEngine(resolvedRoot)
     this.engine = engine
 
     const now = Date.now()
@@ -227,27 +208,6 @@ class LocalStore {
       frames.push(frame)
     }
 
-    if (frames.length === 0) {
-      const welcomePath = path.join(workspaceRoot, 'design-system', 'artifacts', 'welcome.html')
-      const tokensPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
-      const rawWelcome = existsSync(welcomePath) ? readFileSync(welcomePath, 'utf8') : FALLBACK_WELCOME_HTML
-      const tokensCssText = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : null
-      frames.push({
-        id: 'welcome',
-        canvasId: DEFAULT_CANVAS_ID,
-        pageId: DEFAULT_PAGE_ID,
-        name: 'welcome',
-        x: 120,
-        y: 120,
-        width: DEFAULT_FRAME_WIDTH,
-        height: DEFAULT_FRAME_HEIGHT,
-        html: inlineTokensCss(rawWelcome, tokensCssText),
-        createdAt: now,
-        updatedAt: now,
-        updatedBy: DEFAULT_ACTOR_NAME,
-      })
-    }
-
     const defaultCanvas: Canvas = {
       id: DEFAULT_CANVAS_ID,
       name: 'Semantic Canvas',
@@ -266,6 +226,8 @@ class LocalStore {
     for (const frame of frames) {
       this.frameIndex.set(frame.id, defaultCanvas.id)
     }
+
+    recordRecentWorkspace(resolvedRoot, this.registryPathOverride)
 
     this.engineUnsub = engine.subscribe((event) => {
       const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
@@ -359,7 +321,89 @@ class LocalStore {
       this.engine.close()
       this.engine = null
     }
+    this.canvases.clear()
+    this.frameIndex.clear()
+    this.assets.clear()
+    this.aiUndo.clear()
     this.selection = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
+  }
+
+  getWorkspaceInfo(): WorkspaceInfo {
+    const recent = readWorkspaceRegistry(this.registryPathOverride).recent
+    return {
+      workspaceRoot: this.workspaceRoot,
+      name: path.basename(this.workspaceRoot) || this.workspaceRoot,
+      readiness: inspectWorkspaceReadiness(this.workspaceRoot),
+      recent,
+    }
+  }
+
+  getAiUndoState(): AiUndoState {
+    return this.aiUndo.getState()
+  }
+
+  getEchoSuppressedCount(): number {
+    return this.engine ? this.engine.getEchoSuppressedCount() : 0
+  }
+
+  switchWorkspace(targetPath: string): {
+    workspace: WorkspaceInfo
+    canvas: Canvas
+    aiUndo: AiUndoState
+  } {
+    const clean = targetPath.trim()
+    if (!clean) {
+      throw new Error('Workspace path must not be empty.')
+    }
+    const resolved = path.resolve(clean)
+    if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+      throw new Error(`Workspace directory does not exist: ${resolved}`)
+    }
+
+    this.init(resolved)
+    for (const listener of this.workspaceChangeListeners) {
+      listener(resolved)
+    }
+
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)!
+    const workspace = this.getWorkspaceInfo()
+    const aiUndo = this.getAiUndoState()
+    const loadedPageIds = canvasPages(canvas).map((page) => page.id)
+
+    this.emitBroadcast(DEFAULT_CANVAS_ID, {
+      type: 'workspace:switched',
+      canvas: withWireComponents(canvas),
+      loadedPageIds,
+      workspace,
+      aiUndo,
+    })
+
+    return { workspace, canvas, aiUndo }
+  }
+
+  initializeStarter(): {
+    createdFiles: string[]
+    workspace: WorkspaceInfo
+    canvas: Canvas
+    aiUndo: AiUndoState
+  } {
+    const { createdFiles } = initializeStarterWorkspace(this.workspaceRoot)
+    this.init(this.workspaceRoot)
+
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)!
+    const workspace = this.getWorkspaceInfo()
+    const aiUndo = this.getAiUndoState()
+    const loadedPageIds = canvasPages(canvas).map((page) => page.id)
+
+    this.emitBroadcast(DEFAULT_CANVAS_ID, {
+      type: 'workspace:switched',
+      canvas: withWireComponents(canvas),
+      loadedPageIds,
+      workspace,
+      aiUndo,
+    })
+
+    return { createdFiles, workspace, canvas, aiUndo }
   }
 
   listArtifacts(): DesignArtifact[] {
@@ -434,6 +478,161 @@ class LocalStore {
     }
 
     return entry.artifact
+  }
+
+  async upsertArtifactHtmlAsync(id: string, html: string, intent?: string): Promise<DesignArtifact | null> {
+    if (!this.engine) return null
+    const info = artifactBaseName(`${id}.html`)
+    if (!info || info.id !== id) return null
+
+    const htmlPath = path.join(this.engine.artifactsDir, `${id}.html`)
+    if (intent && intent.trim()) {
+      this.aiUndo.captureBeforePaths(intent, [htmlPath], (resolvedPath) => {
+        if (resolvedPath === path.resolve(htmlPath)) {
+          return this.engine?.getArtifactEntry(id)?.html
+        }
+        return undefined
+      })
+    }
+
+    const updated = this.engine.upsertArtifactHtmlImmediate(id, html)
+    if (!updated) return null
+
+    this.syncFrameInCanvas(updated.entry.artifact.id, updated.entry.html)
+    if (intent && intent.trim()) {
+      this.broadcastAiUndo()
+    }
+    await updated.flushPromise
+    return updated.entry.artifact
+  }
+
+  private syncFrameInCanvas(frameId: string, html: string): void {
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (!canvas) return
+    const now = Date.now()
+    const existing = canvas.frames.find((f) => f.id === frameId)
+    if (existing) {
+      existing.html = html
+      existing.updatedAt = now
+      existing.updatedBy = DEFAULT_ACTOR_NAME
+      canvas.updatedAt = now
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'frame:updated',
+        frame: existing,
+        actor: ENGINE_ACTOR,
+      })
+    } else {
+      const z = frontOf(canvas.frames)
+      const created: Frame = {
+        id: frameId,
+        canvasId: DEFAULT_CANVAS_ID,
+        pageId: DEFAULT_PAGE_ID,
+        name: frameId,
+        x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
+        y: 120,
+        width: DEFAULT_FRAME_WIDTH,
+        height: DEFAULT_FRAME_HEIGHT,
+        html,
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: DEFAULT_ACTOR_NAME,
+        ...(z !== undefined ? { z } : {}),
+      }
+      canvas.frames.push(created)
+      canvas.frames.sort(byStack)
+      canvas.updatedAt = now
+      this.frameIndex.set(created.id, DEFAULT_CANVAS_ID)
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'frame:created',
+        frame: created,
+        actor: ENGINE_ACTOR,
+      })
+    }
+  }
+
+  async promoteArtifactsAsync(params: {
+    sourceId?: string
+    name?: string
+    projections?: Array<'web' | 'slides' | 'spec'>
+    data?: Record<string, unknown>
+    htmlByProjection?: Partial<Record<'web' | 'slides' | 'spec', string>>
+    intent?: string
+  }): Promise<{
+    name: string
+    dataPath?: string
+    artifacts: DesignArtifact[]
+    updatedFiles: string[]
+    lintReports: Array<{ artifactId: string } & TokenLintResult>
+    aiUndo: AiUndoState
+  }> {
+    if (!this.engine) {
+      throw new Error('Design engine is not initialized.')
+    }
+    const baseName =
+      params.name?.trim() || (params.sourceId ? artifactBaseName(`${params.sourceId}.html`)?.baseName : undefined)
+    if (!baseName) {
+      throw new Error('promote requires "name" or a valid "sourceId".')
+    }
+    const projections: Array<'web' | 'slides' | 'spec'> =
+      params.projections && params.projections.length > 0 ? params.projections : ['web', 'slides']
+
+    const artifactsDir = this.engine.artifactsDir
+    mkdirSync(artifactsDir, { recursive: true })
+    const dataPath = path.join(artifactsDir, `${baseName}.data.yaml`)
+    const targetPaths: string[] = projections.map((p) => path.join(artifactsDir, `${baseName}.${p}.html`))
+    if (params.data !== undefined) {
+      targetPaths.unshift(dataPath)
+    }
+
+    if (params.intent && params.intent.trim()) {
+      this.aiUndo.captureBeforePaths(params.intent, targetPaths)
+    }
+
+    const flushes: Promise<void>[] = []
+    const updatedFiles: string[] = []
+    let resolvedDataPath: string | undefined = existsSync(dataPath) ? dataPath : undefined
+
+    if (params.data !== undefined) {
+      const yamlText = yamlStringify(params.data)
+      flushes.push(this.engine.writeFileImmediate(dataPath, yamlText))
+      updatedFiles.push(dataPath)
+      resolvedDataPath = dataPath
+    }
+
+    const sourceHtml = params.sourceId ? this.engine.getArtifactEntry(params.sourceId)?.html : undefined
+    const artifacts: DesignArtifact[] = []
+    const lintReports: Array<{ artifactId: string } & TokenLintResult> = []
+
+    for (const proj of projections) {
+      const artifactId = `${baseName}.${proj}`
+      const html = params.htmlByProjection?.[proj] ?? sourceHtml ?? STARTER_ARTIFACT_HTML
+      const updated = this.engine.upsertArtifactHtmlImmediate(artifactId, html)
+      if (!updated) {
+        throw new Error(`Invalid projection artifact id "${artifactId}".`)
+      }
+      this.syncFrameInCanvas(updated.entry.artifact.id, updated.entry.html)
+      artifacts.push(updated.entry.artifact)
+      updatedFiles.push(updated.entry.artifact.htmlPath)
+      lintReports.push({
+        artifactId,
+        ...checkTokens(updated.entry.artifact, updated.entry.html, this.engine.getTokensCss()),
+      })
+      flushes.push(updated.flushPromise)
+    }
+
+    if (params.intent && params.intent.trim()) {
+      this.broadcastAiUndo()
+    }
+    await Promise.all(flushes)
+
+    return {
+      name: baseName,
+      ...(resolvedDataPath ? { dataPath: resolvedDataPath } : {}),
+      artifacts,
+      updatedFiles,
+      lintReports,
+      aiUndo: this.getAiUndoState(),
+    }
   }
 
   getDesignRules(): { path: string; content: string } {
@@ -573,6 +772,177 @@ class LocalStore {
       })
     }
     return result
+  }
+
+  async patchNodeAsync(frameId: string, op: DomPatchOp, intent?: string): Promise<DomPatchResult> {
+    const frame = this.getFrame(frameId)
+    const entry = this.engine?.getArtifactEntry(frameId)
+    if (!frame && !entry) {
+      return { ok: false, disposition: 'REFUSED', reason: 'frame not found', updatedFiles: [] }
+    }
+
+    if (this.engine && entry) {
+      const candidatePaths = [
+        entry.artifact.htmlPath,
+        ...findSiblingHtmlFiles(this.engine.artifactsDir, entry.artifact.name),
+        path.join(this.engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+      ]
+      const beforeMap = new Map<string, string | null>()
+      if (intent && intent.trim()) {
+        for (const candidatePath of candidatePaths) {
+          const resolved = path.resolve(candidatePath)
+          if (beforeMap.has(resolved)) continue
+          beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+        }
+      }
+
+      const { result, flushPromise } = this.engine.patchArtifactImmediate(frameId, op)
+      if (result.ok) {
+        if (intent && intent.trim()) {
+          const updatedSet = new Set(result.updatedFiles.map((f) => path.resolve(f)))
+          const touchedMap = new Map<string, string | null>()
+          for (const resolved of updatedSet) {
+            touchedMap.set(
+              resolved,
+              beforeMap.has(resolved)
+                ? beforeMap.get(resolved)!
+                : existsSync(resolved)
+                  ? readFileSync(resolved, 'utf8')
+                  : null,
+            )
+          }
+          if (touchedMap.size > 0) {
+            this.aiUndo.push(intent, touchedMap)
+            this.broadcastAiUndo()
+          }
+        }
+
+        const now = Date.now()
+        const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+        if (canvas) {
+          for (const updatedPath of result.updatedFiles) {
+            const resolved = path.resolve(updatedPath)
+            for (const candidate of canvas.frames) {
+              const candEntry = this.engine.getArtifactEntry(candidate.id)
+              if (candEntry && path.resolve(candEntry.artifact.htmlPath) === resolved) {
+                candidate.html = candEntry.html
+                candidate.updatedAt = now
+                candidate.updatedBy = DEFAULT_ACTOR_NAME
+                canvas.updatedAt = now
+                this.emitBroadcast(DEFAULT_CANVAS_ID, {
+                  type: 'frame:updated',
+                  frame: candidate,
+                  actor: ENGINE_ACTOR,
+                })
+              }
+            }
+          }
+        }
+      }
+      await flushPromise
+      return result
+    }
+
+    return this.patchNode(frameId, op)
+  }
+
+  async undoLastAiEdit(): Promise<{
+    ok: boolean
+    revertedIntent?: string
+    revertedFiles: string[]
+    durationMs: number
+    aiUndo: AiUndoState
+    error?: string
+  }> {
+    const snapshot = this.aiUndo.pop()
+    if (!snapshot) {
+      return {
+        ok: false,
+        revertedFiles: [],
+        durationMs: 0,
+        aiUndo: this.getAiUndoState(),
+        error: 'No AI edits to revert.',
+      }
+    }
+
+    const t0 = performance.now()
+    const now = Date.now()
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    const revertedFiles: string[] = []
+    const flushes: Promise<void>[] = []
+    let tokensChanged = false
+    const updatedFrames = new Set<string>()
+    const deletedFrames = new Set<string>()
+
+    for (const [absPath, beforeContent] of snapshot.files) {
+      revertedFiles.push(absPath)
+      if (this.engine) {
+        const info = this.engine.reloadFromDiskFile(absPath, beforeContent)
+        if (info.kind === 'tokens') tokensChanged = true
+        if (info.kind === 'artifact' && info.artifactId) {
+          if (info.deleted) deletedFrames.add(info.artifactId)
+          else updatedFrames.add(info.artifactId)
+        }
+      }
+
+      if (beforeContent === null) {
+        this.engine?.recordSelfDelete(absPath)
+        flushes.push(
+          Promise.resolve().then(() => {
+            rmSync(absPath, { force: true })
+          }),
+        )
+      } else {
+        this.engine?.recordSelfWrite(absPath, beforeContent)
+        flushes.push(flushFileToDisk(absPath, beforeContent))
+      }
+    }
+
+    if (canvas && this.engine) {
+      if (tokensChanged) {
+        canvas.tokens = this.engine.getTokens()
+        canvas.tokenThemes = this.engine.getTokenThemes()
+        canvas.updatedAt = now
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'tokens',
+          tokens: canvas.tokens,
+          themes: canvas.tokenThemes,
+          actor: ENGINE_ACTOR,
+        })
+      }
+
+      for (const frameId of deletedFrames) {
+        const idx = canvas.frames.findIndex((f) => f.id === frameId)
+        if (idx !== -1) {
+          canvas.frames.splice(idx, 1)
+          this.frameIndex.delete(frameId)
+          canvas.updatedAt = now
+          this.emitBroadcast(DEFAULT_CANVAS_ID, {
+            type: 'frame:deleted',
+            frameId,
+            actor: ENGINE_ACTOR,
+          })
+        }
+      }
+
+      for (const frameId of updatedFrames) {
+        const entry = this.engine.getArtifactEntry(frameId)
+        if (!entry) continue
+        this.syncFrameInCanvas(frameId, entry.html)
+      }
+    }
+
+    this.broadcastAiUndo()
+    const durationMs = Number((performance.now() - t0).toFixed(3))
+    await Promise.all(flushes)
+
+    return {
+      ok: true,
+      revertedIntent: snapshot.intent,
+      revertedFiles,
+      durationMs,
+      aiUndo: this.getAiUndoState(),
+    }
   }
 
   checkTokens(frameId: string): TokenLintResult | null {
@@ -1020,6 +1390,31 @@ class LocalStore {
     return { results, tokens: canvas.tokens }
   }
 
+  async createTokensAsync(
+    canvasId: string,
+    inputs: readonly Partial<DesignTokenInput>[],
+    intent?: string,
+  ): Promise<{ results: TokenResult[]; tokens: DesignToken[] } | undefined> {
+    const beforeCss =
+      canvasId === DEFAULT_CANVAS_ID && this.engine
+        ? existsSync(this.engine.tokensCssPath)
+          ? readFileSync(this.engine.tokensCssPath, 'utf8')
+          : null
+        : null
+    const out = this.createTokens(canvasId, inputs)
+    if (!out) return undefined
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && intent && intent.trim()) {
+      const anyCreated = out.results.some((r) => r.result === 'created')
+      if (anyCreated) {
+        const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
+        this.aiUndo.push(intent, snapshotMap)
+        this.broadcastAiUndo()
+        await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
+      }
+    }
+    return out
+  }
+
   setToken(
     canvasId: string,
     nameInput: string,
@@ -1133,6 +1528,29 @@ class LocalStore {
       }
     }
     return { result: { name: nextName, result: 'updated' }, tokens: canvas.tokens }
+  }
+
+  async setTokenAsync(
+    canvasId: string,
+    nameInput: string,
+    edit: Omit<TokenEdit, 'name'>,
+    intent?: string,
+  ): Promise<{ result: TokenResult; tokens: DesignToken[] } | undefined> {
+    const beforeCss =
+      canvasId === DEFAULT_CANVAS_ID && this.engine
+        ? existsSync(this.engine.tokensCssPath)
+          ? readFileSync(this.engine.tokensCssPath, 'utf8')
+          : null
+        : null
+    const out = this.setToken(canvasId, nameInput, edit)
+    if (!out) return undefined
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.result.result === 'updated' && intent && intent.trim()) {
+      const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
+      this.aiUndo.push(intent, snapshotMap)
+      this.broadcastAiUndo()
+      await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
+    }
+    return out
   }
 
   setTokenThemes(

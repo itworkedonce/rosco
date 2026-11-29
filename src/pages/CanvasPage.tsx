@@ -88,6 +88,7 @@ import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/mod
 import { createCenteredFrame } from '../lib/framePlacement'
 import { inspectElement } from '../lib/frameBridge'
 import { RULER_PX } from '../components/Rulers'
+import { AiUndoButton, EmptyWorkspaceStarter, WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
 import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
 import { loadCanvasFonts } from '../lib/customFonts'
@@ -200,6 +201,8 @@ export function CanvasPage({
 }) {
   const t = useT()
   const canvas = useStore((s) => s.canvas)
+  const workspace = useStore((s) => s.workspace)
+  const aiUndo = useStore((s) => s.aiUndo)
   const connected = useStore((s) => s.connected)
   const presences = useStore((s) => s.presences)
   const selectedId = useStore((s) => s.selectedId)
@@ -286,6 +289,33 @@ export function CanvasPage({
       clearHistory()
     }
   }, [canvasId, guest, select])
+
+  useEffect(() => {
+    if (guest) return
+    let cancelled = false
+    void api
+      .getLocalWorkspace()
+      .then((info) => {
+        if (cancelled) return
+        useStore.getState().setWorkspace(info)
+        useStore.getState().setAiUndo(info.aiUndo)
+      })
+      .catch(() => {
+        /* ignore workspace fetch errors in standalone/guest shells */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [guest])
+
+  const prevWorkspaceRootRef = useRef<string | null>(null)
+  useEffect(() => {
+    const nextRoot = workspace?.workspaceRoot ?? null
+    if (prevWorkspaceRootRef.current && nextRoot && prevWorkspaceRootRef.current !== nextRoot) {
+      clearHistory()
+    }
+    prevWorkspaceRootRef.current = nextRoot
+  }, [workspace?.workspaceRoot])
 
   /* the font library, again when the canvas moves between workspaces (its
      library is the workspace's) and on return to the tab, so a font
@@ -871,6 +901,11 @@ export function CanvasPage({
               <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>
             )}
           </BarPill>
+          {!guest && (
+            <BarPill>
+              <WorkspaceSwitcher onNotice={showToast} />
+            </BarPill>
+          )}
         </div>
         {/* the presence pill takes the bar's true centre from 1180px; below
             that the actions need it, so the pill sits in the room between the
@@ -884,6 +919,11 @@ export function CanvasPage({
           <LivePresence me={meFace} others={others} onRenameSelf={() => setRenaming(true)} />
         </div>
         <div className="ml-auto flex flex-none items-center gap-2 max-md:hidden">
+          {!guest && aiUndo.count > 0 && (
+            <BarPill>
+              <AiUndoButton onNotice={showToast} />
+            </BarPill>
+          )}
           {!guest && (
             <BarPill>
               <Button variant="bare" className={barPillBtn} onClick={openExport} title={t('canvas.exportTitle')}>
@@ -930,6 +970,7 @@ export function CanvasPage({
       <div className="absolute inset-0 overflow-hidden" style={chromeVars}>
         {find && !presenting && !uiHidden && <FindBar mode={find} step={findStep} onClose={() => setFind(null)} />}
         <Stage onAddFrame={addFrame} insets={stageInsets} bounds={stageBounds} docked={docked} />
+        {!guest && <EmptyWorkspaceStarter onNotice={showToast} />}
         <div
           className={cn(
             'pointer-events-none absolute inset-x-0 bottom-0 top-[50px] max-md:top-14',

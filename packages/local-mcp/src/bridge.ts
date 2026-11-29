@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import * as parse5 from 'parse5'
@@ -6,15 +6,18 @@ import type { DefaultTreeAdapterTypes } from 'parse5'
 import puppeteer, { type Browser, type Page } from 'puppeteer-core'
 import { stringify as yamlStringify } from 'yaml'
 import {
+  AiUndoRingBuffer,
   DesignEngine,
   artifactBaseName,
   checkTokens,
+  findSiblingHtmlFiles,
   inferTokenType,
   isLeafTextElement,
   renderPreviewDocument,
   validateDataFieldPath,
   type TokenLintResult,
 } from '../../design-engine/src/index.ts'
+import type { AiUndoState } from '../../../shared/types.ts'
 import type {
   DesignArtifact,
   DomPatchOp,
@@ -91,6 +94,7 @@ export interface PromoteToArtifactParams {
   projections?: Array<'web' | 'slides' | 'spec'>
   data?: Record<string, unknown>
   htmlByProjection?: Partial<Record<'web' | 'slides' | 'spec', string>>
+  intent?: string
 }
 
 export interface PromoteToArtifactResult {
@@ -122,6 +126,7 @@ export interface UpdateTokenParams {
   theme?: string
   type?: TokenType
   description?: string
+  intent?: string
 }
 
 export interface UpdateTokenResult {
@@ -508,6 +513,7 @@ export class LocalMcpBridge {
   readonly startDir: string
   readonly workspaceRoot: string
   private engine: DesignEngine | null = null
+  private aiUndo = new AiUndoRingBuffer(20)
   private cachedDiscovery: { value: RuntimeDiscovery; at: number } | null = null
   private browserPromise: Promise<Browser> | null = null
   private browserUserDataDir: string | null = null
@@ -625,7 +631,7 @@ export class LocalMcpBridge {
     }
   }
 
-  async writeHtml(artifactId: string, html: string): Promise<WriteHtmlResult> {
+  async writeHtml(artifactId: string, html: string, intent?: string): Promise<WriteHtmlResult> {
     const safeId = validateArtifactId(artifactId)
     validateHtmlGuardrails(html)
 
@@ -635,10 +641,10 @@ export class LocalMcpBridge {
         `http://127.0.0.1:${discovery.runtime.port}/api/artifacts/${encodeURIComponent(safeId)}`,
         {
           method: 'PUT',
-          body: JSON.stringify({ html }),
+          body: JSON.stringify({ html, ...(intent ? { intent } : {}) }),
         },
       )
-      const lint = this.checkTokens(safeId)
+      const lint = this.checkTokens(safeId, discovery.workspaceRoot)
       return {
         ok: true,
         mode: 'live',
@@ -649,15 +655,22 @@ export class LocalMcpBridge {
 
     const engine = this.getEngine(discovery.workspaceRoot)
     engine.ensureLoaded()
-    const entry = engine.upsertArtifactHtml(safeId, html)
-    if (!entry) {
+    const htmlPath = path.join(engine.artifactsDir, `${safeId}.html`)
+    if (intent && intent.trim()) {
+      this.aiUndo.captureBeforePaths(intent, [htmlPath], (resolved) =>
+        resolved === path.resolve(htmlPath) ? engine.getArtifactEntry(safeId)?.html : undefined,
+      )
+    }
+    const updated = engine.upsertArtifactHtmlImmediate(safeId, html)
+    if (!updated) {
       throw new Error(`Failed to write artifact "${safeId}".`)
     }
-    const lint = checkTokens(entry.artifact, entry.html, engine.getTokensCss())
+    await updated.flushPromise
+    const lint = checkTokens(updated.entry.artifact, updated.entry.html, engine.getTokensCss())
     return {
       ok: true,
       mode: 'headless',
-      artifact: entry.artifact,
+      artifact: updated.entry.artifact,
       lint,
     }
   }
@@ -702,21 +715,60 @@ export class LocalMcpBridge {
       sourceHtml = read.html
     }
 
-    const htmlPlan = new Map<'web' | 'slides' | 'spec', string>()
+    const htmlByProjection: Partial<Record<'web' | 'slides' | 'spec', string>> = {}
     for (const proj of projections) {
       const provided = params.htmlByProjection?.[proj]
       const html = provided ?? sourceHtml ?? buildStarterProjectionHtml(baseName, proj, params.data)
       validateHtmlGuardrails(html)
-      htmlPlan.set(proj, html)
+      htmlByProjection[proj] = html
     }
 
-    const updatedFiles: string[] = []
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{
+        name: string
+        dataPath?: string
+        artifacts: DesignArtifact[]
+        updatedFiles: string[]
+        lintReports: Array<{ artifactId: string } & TokenLintResult>
+      }>(`http://127.0.0.1:${discovery.runtime.port}/api/artifacts/promote`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(sourceId ? { sourceId } : {}),
+          name: baseName,
+          projections,
+          ...(params.data !== undefined ? { data: params.data } : {}),
+          htmlByProjection,
+          ...(params.intent ? { intent: params.intent } : {}),
+        }),
+      })
+      return {
+        name: res.name,
+        mode: 'live',
+        ...(res.dataPath ? { dataPath: res.dataPath } : {}),
+        artifacts: res.artifacts,
+        updatedFiles: res.updatedFiles,
+        lintReports: res.lintReports,
+      }
+    }
+
+    const engine = this.getEngine(workspaceRoot)
+    engine.ensureLoaded()
     const dataPath = path.join(artifactsDir, `${baseName}.data.yaml`)
+    const targetPaths: string[] = projections.map((proj) => path.join(artifactsDir, `${baseName}.${proj}.html`))
+    if (params.data !== undefined) {
+      targetPaths.unshift(dataPath)
+    }
+    if (params.intent && params.intent.trim()) {
+      this.aiUndo.captureBeforePaths(params.intent, targetPaths)
+    }
+
+    const flushes: Promise<void>[] = []
+    const updatedFiles: string[] = []
     let resolvedDataPath: string | undefined = existsSync(dataPath) ? dataPath : undefined
 
     if (params.data !== undefined) {
       const yamlText = yamlStringify(params.data)
-      writeFileSync(dataPath, yamlText, 'utf8')
+      flushes.push(engine.writeFileImmediate(dataPath, yamlText))
       updatedFiles.push(dataPath)
       resolvedDataPath = dataPath
     }
@@ -726,16 +778,25 @@ export class LocalMcpBridge {
 
     for (const proj of projections) {
       const artifactId = `${baseName}.${proj}`
-      const html = htmlPlan.get(proj)!
-      const writeRes = await this.writeHtml(artifactId, html)
-      artifacts.push(writeRes.artifact)
-      updatedFiles.push(writeRes.artifact.htmlPath)
-      lintReports.push({ artifactId, ...writeRes.lint })
+      const html = htmlByProjection[proj]!
+      const updated = engine.upsertArtifactHtmlImmediate(artifactId, html)
+      if (!updated) {
+        throw new Error(`Failed to write promoted artifact "${artifactId}".`)
+      }
+      artifacts.push(updated.entry.artifact)
+      updatedFiles.push(updated.entry.artifact.htmlPath)
+      lintReports.push({
+        artifactId,
+        ...checkTokens(updated.entry.artifact, updated.entry.html, engine.getTokensCss()),
+      })
+      flushes.push(updated.flushPromise)
     }
+
+    await Promise.all(flushes)
 
     return {
       name: baseName,
-      mode: discovery.mode,
+      mode: 'headless',
       ...(resolvedDataPath ? { dataPath: resolvedDataPath } : {}),
       artifacts,
       updatedFiles,
@@ -817,11 +878,13 @@ export class LocalMcpBridge {
             themes: { [theme]: value },
             ...(params.type ? { type: params.type } : {}),
             ...(params.description ? { description: params.description } : {}),
+            ...(params.intent ? { intent: params.intent } : {}),
           }
         : {
             value,
             ...(params.type ? { type: params.type } : {}),
             ...(params.description ? { description: params.description } : {}),
+            ...(params.intent ? { intent: params.intent } : {}),
           }
 
       const putRes = await fetch(`${baseUrl}/api/canvases/default/tokens/${encodeURIComponent(name)}`, {
@@ -845,6 +908,7 @@ export class LocalMcpBridge {
             value,
             ...(theme ? { themes: { [theme]: value } } : {}),
             ...(params.description ? { description: params.description } : {}),
+            ...(params.intent ? { intent: params.intent } : {}),
           }
           const created = await this.fetchJson<{ tokens: DesignToken[] }>(`${baseUrl}/api/canvases/default/tokens`, {
             method: 'POST',
@@ -869,7 +933,11 @@ export class LocalMcpBridge {
 
     const engine = this.getEngine(discovery.workspaceRoot)
     engine.ensureLoaded()
-    const updated = engine.updateToken(name, value, theme)
+    if (params.intent && params.intent.trim()) {
+      this.aiUndo.captureBeforePaths(params.intent, [engine.tokensCssPath], () => engine.getTokensCss())
+    }
+    const updated = engine.updateTokenImmediate(name, value, theme)
+    await updated.flushPromise
     return {
       ok: true,
       mode: 'headless',
@@ -883,7 +951,8 @@ export class LocalMcpBridge {
 
   getDesignRules(): DesignRulesResult {
     const start = performance.now()
-    const rulesPath = path.join(this.workspaceRoot, 'design-system', 'DESIGN.md')
+    const root = this.cachedDiscovery?.value.workspaceRoot ?? this.workspaceRoot
+    const rulesPath = path.join(root, 'design-system', 'DESIGN.md')
     const content = existsSync(rulesPath) ? readFileSync(rulesPath, 'utf8') : ''
     return {
       path: rulesPath,
@@ -892,23 +961,24 @@ export class LocalMcpBridge {
     }
   }
 
-  checkTokens(artifactId: string): TokenLintResult {
+  checkTokens(artifactId: string, rootOverride?: string): TokenLintResult {
     const safeId = validateArtifactId(artifactId)
     const info = artifactBaseName(`${safeId}.html`)
     if (!info) {
       throw new Error(`Artifact "${safeId}" has an invalid id.`)
     }
-    const htmlPath = path.join(this.workspaceRoot, 'design-system', 'artifacts', `${safeId}.html`)
+    const root = rootOverride ?? this.cachedDiscovery?.value.workspaceRoot ?? this.workspaceRoot
+    const htmlPath = path.join(root, 'design-system', 'artifacts', `${safeId}.html`)
     if (!existsSync(htmlPath)) {
       throw new Error(`Artifact "${safeId}" not found at ${htmlPath}.`)
     }
-    const tokensPath = path.join(this.workspaceRoot, 'design-system', 'tokens.css')
+    const tokensPath = path.join(root, 'design-system', 'tokens.css')
     const html = readFileSync(htmlPath, 'utf8')
     const tokensCss = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : ''
     return checkTokens({ id: safeId, projection: info.projection }, html, tokensCss)
   }
 
-  async patchNode(artifactId: string, op: DomPatchOp): Promise<DomPatchResult> {
+  async patchNode(artifactId: string, op: DomPatchOp, intent?: string): Promise<DomPatchResult> {
     const safeId = validateArtifactId(artifactId)
     const discovery = await this.resolveRuntime()
     if (discovery.mode === 'live' && discovery.runtime) {
@@ -916,14 +986,80 @@ export class LocalMcpBridge {
         `http://127.0.0.1:${discovery.runtime.port}/api/frames/${encodeURIComponent(safeId)}/patch`,
         {
           method: 'POST',
-          body: JSON.stringify(op),
+          body: JSON.stringify({ ...op, ...(intent ? { intent } : {}) }),
         },
       )
     }
 
     const engine = this.getEngine(discovery.workspaceRoot)
     engine.ensureLoaded()
-    return engine.patchArtifact(safeId, op)
+    const entry = engine.getArtifactEntry(safeId)
+    const beforeMap = new Map<string, string | null>()
+    if (entry && intent && intent.trim()) {
+      const candidates = [
+        entry.artifact.htmlPath,
+        ...findSiblingHtmlFiles(engine.artifactsDir, entry.artifact.name),
+        path.join(engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+      ]
+      for (const candidate of candidates) {
+        const resolved = path.resolve(candidate)
+        if (beforeMap.has(resolved)) continue
+        beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+      }
+    }
+
+    const { result, flushPromise } = engine.patchArtifactImmediate(safeId, op)
+    if (result.ok && intent && intent.trim()) {
+      const touched = new Map<string, string | null>()
+      for (const f of result.updatedFiles) {
+        const resolved = path.resolve(f)
+        touched.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+      }
+      if (touched.size > 0) this.aiUndo.push(intent, touched)
+    }
+    await flushPromise
+    return result
+  }
+
+  async undoLastAiEdit(): Promise<{
+    ok: boolean
+    revertedIntent?: string
+    revertedFiles: string[]
+    aiUndo: AiUndoState
+    error?: string
+  }> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      return this.fetchJson(`http://127.0.0.1:${discovery.runtime.port}/api/undo-ai`, { method: 'POST' })
+    }
+    const snapshot = this.aiUndo.pop()
+    if (!snapshot) {
+      return {
+        ok: false,
+        revertedFiles: [],
+        aiUndo: this.aiUndo.getState(),
+        error: 'No AI edits to revert.',
+      }
+    }
+    const engine = this.getEngine(discovery.workspaceRoot)
+    const flushes: Promise<void>[] = []
+    const revertedFiles: string[] = []
+    for (const [absPath, beforeContent] of snapshot.files) {
+      revertedFiles.push(absPath)
+      engine.reloadFromDiskFile(absPath, beforeContent)
+      if (beforeContent === null) {
+        engine.deleteFileImmediate(absPath)
+      } else {
+        flushes.push(engine.writeFileImmediate(absPath, beforeContent))
+      }
+    }
+    await Promise.all(flushes)
+    return {
+      ok: true,
+      revertedIntent: snapshot.intent,
+      revertedFiles,
+      aiUndo: this.aiUndo.getState(),
+    }
   }
 
   async getSelection(): Promise<SelectionResult> {

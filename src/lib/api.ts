@@ -15,6 +15,7 @@ import type { AgentFeedbackKind, AgentFeedbackReport } from '../../shared/agentF
 import type { ProductFeedbackInput } from '../../shared/productFeedback'
 import type {
   ActivityItem,
+  AiUndoState,
   ClientCanvas,
   CanvasMeta,
   CardScope,
@@ -27,7 +28,9 @@ import type {
   GithubImportRunner,
   LibraryPublishPolicy,
   LinkSharingPolicy,
+  WireCanvas,
   WorkspaceDetail,
+  WorkspaceInfo,
   WorkspaceInvite,
   WorkspaceMember,
   WorkspaceRole,
@@ -734,11 +737,35 @@ export const api = {
       finish()
     }
   },
-  patchNode: (frameId: string, op: DomPatchOp) =>
+  patchNode: (frameId: string, op: DomPatchOp, intent?: string) =>
     req<DomPatchResult>(`/api/frames/${encodeURIComponent(frameId)}/patch`, {
       method: 'POST',
-      body: JSON.stringify(op),
+      body: JSON.stringify({ ...op, ...(intent ? { intent } : {}) }),
     }),
+  getLocalWorkspace: () => req<WorkspaceInfo & { aiUndo: AiUndoState; echoSuppressedCount: number }>('/api/workspace'),
+  switchWorkspace: (targetPath: string) =>
+    req<{ ok: boolean; workspace: WorkspaceInfo; canvas: WireCanvas; aiUndo: AiUndoState }>('/api/workspace/switch', {
+      method: 'POST',
+      body: JSON.stringify({ path: targetPath }),
+    }),
+  initWorkspace: () =>
+    req<{
+      ok: boolean
+      createdFiles: string[]
+      workspace: WorkspaceInfo
+      canvas: WireCanvas
+      aiUndo: AiUndoState
+    }>('/api/workspace/init', { method: 'POST' }),
+  getAiUndo: () => req<AiUndoState>('/api/undo-ai'),
+  undoAiEdit: () =>
+    req<{
+      ok: boolean
+      revertedIntent?: string
+      revertedFiles: string[]
+      durationMs: number
+      aiUndo: AiUndoState
+      error?: string
+    }>('/api/undo-ai', { method: 'POST' }),
   components: (canvasId: string) => req<ComponentInfo[]>(`/api/canvases/${canvasId}/components`),
   componentPreview: (canvasId: string, componentId: string) =>
     req<{ html: string; width: number; height: number; variants: number }>(

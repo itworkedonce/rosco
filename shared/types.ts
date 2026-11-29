@@ -760,6 +760,51 @@ export type ServerMessage =
   | { type: 'asset:described'; assetId: string; description: string }
   | { type: 'canvas:deleted' }
   | { type: 'activity'; item: ActivityItem }
+  | {
+      type: 'workspace:switched'
+      canvas: WireCanvas
+      loadedPageIds: string[]
+      workspace: WorkspaceInfo
+      aiUndo: AiUndoState
+    }
+  | { type: 'ai:undo-state'; aiUndo: AiUndoState }
+
+export interface RecentWorkspaceEntry {
+  path: string
+  name: string
+  lastOpenedAt: number
+}
+
+export interface WorkspaceReadiness {
+  workspaceRoot: string
+  hasDesignDir: boolean
+  hasTokensCss: boolean
+  hasDesignMd: boolean
+  hasArtifacts: boolean
+  artifactCount: number
+  needsInit: boolean
+}
+
+export interface WorkspaceInfo {
+  workspaceRoot: string
+  name: string
+  readiness: WorkspaceReadiness
+  recent: RecentWorkspaceEntry[]
+}
+
+export interface AiUndoEntrySummary {
+  id: string
+  intent: string
+  timestamp: number
+  fileCount: number
+  files: string[]
+}
+
+export interface AiUndoState {
+  count: number
+  latest: AiUndoEntrySummary | null
+  entries: AiUndoEntrySummary[]
+}
 
 export const CURSOR_PALETTE = [
   '#2743EE', // cursor blue — the brand accent leads

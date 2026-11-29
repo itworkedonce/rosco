@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import path from 'node:path'
 import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../../local-contracts/src/index.ts'
 import {
@@ -11,6 +11,7 @@ import {
   type DesignToken,
   type TokenType,
 } from '../../../shared/designTokens.ts'
+import { fastContentHash, flushFileToDisk } from './fastIo.ts'
 import { checkTokens, type TokenLintResult } from './linter.ts'
 import { applyDomPatch } from './patcher.ts'
 import { renderPreviewDocument } from './renderer.ts'
@@ -38,7 +39,6 @@ export type DesignEngineEvent =
 
 export type DesignEngineListener = (event: DesignEngineEvent) => void
 
-const SELF_WRITE_TTL_MS = 3000
 const WATCH_DEBOUNCE_MS = 15
 
 function sha256(content: string): string {
@@ -175,10 +175,13 @@ export class DesignEngine {
   private designRules = ''
   private components = new Map<string, string>()
   private artifacts = new Map<string, StoredArtifactEntry>()
-  private recentSelfWrites = new Map<string, { sha256: string; at: number }>()
+  private lastWrittenHash = new Map<string, string>()
+  private deletedPaths = new Set<string>()
+  private echoSuppressedCount = 0
   private watchers: FSWatcher[] = []
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private listeners = new Set<DesignEngineListener>()
+  private closed = false
 
   constructor(workspaceRoot: string) {
     this.workspaceRoot = path.resolve(workspaceRoot)
@@ -203,33 +206,65 @@ export class DesignEngine {
     }
   }
 
-  private purgeExpiredSelfWrites(): void {
-    const now = Date.now()
-    for (const [key, entry] of this.recentSelfWrites) {
-      if (now - entry.at > SELF_WRITE_TTL_MS) {
-        this.recentSelfWrites.delete(key)
-      }
-    }
+  recordSelfWrite(absPath: string, content: string): string {
+    const resolved = path.resolve(absPath)
+    const hash = fastContentHash(content)
+    this.deletedPaths.delete(resolved)
+    this.lastWrittenHash.set(resolved, hash)
+    return hash
+  }
+
+  recordSelfDelete(absPath: string): void {
+    const resolved = path.resolve(absPath)
+    this.lastWrittenHash.delete(resolved)
+    this.deletedPaths.add(resolved)
+  }
+
+  getEchoSuppressedCount(): number {
+    return this.echoSuppressedCount
+  }
+
+  getLastWrittenHash(absPath: string): string | undefined {
+    return this.lastWrittenHash.get(path.resolve(absPath))
   }
 
   writeFileSafe: WriteFileFn = (absPath: string, content: string): void => {
     const resolved = path.resolve(absPath)
     mkdirSync(path.dirname(resolved), { recursive: true })
-    this.purgeExpiredSelfWrites()
-    // Record SHA-256 BEFORE writing so fs.watch callbacks always see the self-write hash.
-    this.recentSelfWrites.set(resolved, { sha256: sha256(content), at: Date.now() })
+    // Record hash BEFORE writing so fs.watch callbacks deterministically suppress self-writes.
+    this.recordSelfWrite(resolved, content)
     writeFileSync(resolved, content, 'utf8')
+  }
+
+  async writeFileImmediate(absPath: string, content: string): Promise<void> {
+    const resolved = path.resolve(absPath)
+    this.recordSelfWrite(resolved, content)
+    await flushFileToDisk(resolved, content)
+  }
+
+  deleteFileImmediate(absPath: string): void {
+    const resolved = path.resolve(absPath)
+    this.recordSelfDelete(resolved)
+    rmSync(resolved, { force: true })
+  }
+
+  private isSelfDelete(absPath: string): boolean {
+    const resolved = path.resolve(absPath)
+    if (!this.deletedPaths.delete(resolved)) return false
+    this.echoSuppressedCount += 1
+    return true
   }
 
   private isSelfWrite(absPath: string, diskContent: string): boolean {
     const resolved = path.resolve(absPath)
-    const entry = this.recentSelfWrites.get(resolved)
-    if (!entry) return false
-    if (Date.now() - entry.at > SELF_WRITE_TTL_MS) {
-      this.recentSelfWrites.delete(resolved)
-      return false
+    const incomingHash = fastContentHash(diskContent)
+    const recorded = this.lastWrittenHash.get(resolved)
+    if (recorded !== undefined && recorded === incomingHash) {
+      this.echoSuppressedCount += 1
+      return true
     }
-    return entry.sha256 === sha256(diskContent)
+    this.lastWrittenHash.set(resolved, incomingHash)
+    return false
   }
 
   loadAll(): void {
@@ -400,6 +435,45 @@ export class DesignEngine {
     return this.loadSingleArtifact(htmlPath, true)
   }
 
+  upsertArtifactHtmlImmediate(
+    artifactId: string,
+    html: string,
+  ): { entry: StoredArtifactEntry; flushPromise: Promise<void> } | null {
+    if (!artifactId || artifactId.includes('/') || artifactId.includes('\\') || artifactId.includes('..')) {
+      return null
+    }
+    const info = artifactBaseName(`${artifactId}.html`)
+    if (!info || info.id !== artifactId) return null
+
+    const htmlPath = path.join(this.artifactsDir, `${artifactId}.html`)
+    const dataPath = path.join(this.artifactsDir, `${info.baseName}.data.yaml`)
+    const hasData = existsSync(dataPath)
+    let dataObj: Record<string, unknown> | undefined
+    let finalHtml = html
+
+    if (hasData) {
+      const parsedYaml = parseDataYaml(readFileSync(dataPath, 'utf8'))
+      for (const w of parsedYaml.warnings) this.emit({ type: 'warning', message: w })
+      dataObj = parsedYaml.data
+      const synced = syncDataToHtml(html, dataObj, { dataPath, htmlPath })
+      for (const w of synced.warnings) this.emit({ type: 'warning', message: w })
+      if (synced.changed) finalHtml = synced.html
+    }
+
+    const artifact: DesignArtifact = {
+      id: info.id,
+      name: info.baseName,
+      projection: info.projection,
+      htmlPath,
+      ...(hasData ? { dataPath } : {}),
+      sha256: sha256(finalHtml),
+    }
+    const entry: StoredArtifactEntry = { artifact, html: finalHtml, ...(dataObj ? { data: dataObj } : {}) }
+    this.artifacts.set(artifact.id, entry)
+    const flushPromise = this.writeFileImmediate(htmlPath, finalHtml)
+    return { entry, flushPromise }
+  }
+
   patchArtifact(artifactId: string, op: DomPatchOp): DomPatchResult {
     const entry = this.artifacts.get(artifactId)
     if (!entry) {
@@ -439,6 +513,127 @@ export class DesignEngine {
     return result
   }
 
+  patchArtifactImmediate(artifactId: string, op: DomPatchOp): { result: DomPatchResult; flushPromise: Promise<void> } {
+    const entry = this.artifacts.get(artifactId)
+    if (!entry) {
+      return {
+        result: {
+          ok: false,
+          disposition: 'REFUSED',
+          reason: `Artifact "${artifactId}" not found.`,
+          updatedFiles: [],
+        },
+        flushPromise: Promise.resolve(),
+      }
+    }
+
+    const pendingWrites: Array<{ absPath: string; content: string }> = []
+    const result = applyDomPatch({
+      artifact: entry.artifact,
+      html: entry.html,
+      op,
+      artifactsDir: this.artifactsDir,
+      writeFile: (absPath, content) => {
+        const resolved = path.resolve(absPath)
+        this.recordSelfWrite(resolved, content)
+        pendingWrites.push({ absPath: resolved, content })
+      },
+    })
+
+    if (result.ok) {
+      for (const written of pendingWrites) {
+        this.reloadFromDiskFile(written.absPath, written.content)
+      }
+    }
+
+    const flushPromise = Promise.all(
+      pendingWrites.map((written) => flushFileToDisk(written.absPath, written.content)),
+    ).then(() => undefined)
+    return { result, flushPromise }
+  }
+
+  reloadFromDiskFile(
+    absPath: string,
+    content: string | null,
+  ): { kind: 'artifact' | 'tokens' | 'data' | 'other'; artifactId?: string; deleted?: boolean } {
+    const resolved = path.resolve(absPath)
+    if (resolved === path.resolve(this.tokensCssPath)) {
+      this.tokensCss = content ?? ''
+      if (content === null) {
+        this.tokens = []
+        this.tokenThemes = []
+      } else {
+        const parsed = parseTokensCss(content)
+        this.tokens = parsed.tokens
+        this.tokenThemes = parsed.tokenThemes
+      }
+      return { kind: 'tokens', ...(content === null ? { deleted: true } : {}) }
+    }
+
+    if (resolved === path.resolve(this.designMdPath)) {
+      this.designRules = content ?? ''
+      return { kind: 'other', ...(content === null ? { deleted: true } : {}) }
+    }
+
+    if (path.dirname(resolved) === path.resolve(this.componentsDir)) {
+      const filename = path.basename(resolved)
+      if (filename.toLowerCase().endsWith('.html')) {
+        const tag = filename.slice(0, -'.html'.length).toLowerCase()
+        if (content === null) this.components.delete(tag)
+        else this.components.set(tag, content)
+      }
+      return { kind: 'other', ...(content === null ? { deleted: true } : {}) }
+    }
+
+    if (path.dirname(resolved) === path.resolve(this.artifactsDir)) {
+      const yamlBase = dataYamlBaseName(resolved)
+      if (yamlBase) {
+        if (content === null) {
+          for (const sibling of this.artifacts.values()) {
+            if (sibling.artifact.name !== yamlBase) continue
+            const { dataPath: _removed, ...rest } = sibling.artifact
+            sibling.artifact = rest
+            delete sibling.data
+          }
+          return { kind: 'data', deleted: true }
+        }
+        const parsedYaml = parseDataYaml(content)
+        for (const sibling of this.artifacts.values()) {
+          if (sibling.artifact.name !== yamlBase) continue
+          sibling.artifact = { ...sibling.artifact, dataPath: resolved }
+          sibling.data = parsedYaml.data
+        }
+        return { kind: 'data' }
+      }
+
+      const info = artifactBaseName(resolved)
+      if (info) {
+        if (content === null) {
+          this.artifacts.delete(info.id)
+          return { kind: 'artifact', artifactId: info.id, deleted: true }
+        }
+        const dataPath = path.join(this.artifactsDir, `${info.baseName}.data.yaml`)
+        const existingData = existsSync(dataPath) ? parseDataYaml(readFileSync(dataPath, 'utf8')).data : undefined
+        const artifact: DesignArtifact = {
+          id: info.id,
+          name: info.baseName,
+          projection: info.projection,
+          htmlPath: resolved,
+          ...(existsSync(dataPath) ? { dataPath } : {}),
+          sha256: sha256(content),
+        }
+        this.artifacts.set(artifact.id, {
+          artifact,
+          html: content,
+          ...(existingData ? { data: existingData } : {}),
+        })
+        return { kind: 'artifact', artifactId: info.id }
+      }
+    }
+
+    return { kind: 'other', ...(content === null ? { deleted: true } : {}) }
+  }
+
   lintArtifact(artifactId: string, overrideHtml?: string): TokenLintResult | null {
     const entry = this.artifacts.get(artifactId)
     const html = overrideHtml ?? entry?.html
@@ -461,19 +656,35 @@ export class DesignEngine {
     return { tokens: this.tokens, tokenThemes: this.tokenThemes }
   }
 
+  updateTokenImmediate(
+    name: string,
+    value: string,
+    theme?: string,
+  ): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string; flushPromise: Promise<void> } {
+    const nextCss = patchTokenInCss(this.tokensCss, name, value, theme)
+    this.tokensCss = nextCss
+    const parsed = parseTokensCss(nextCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+    const flushPromise = this.writeFileImmediate(this.tokensCssPath, nextCss)
+    return { tokens: this.tokens, tokenThemes: this.tokenThemes, tokensCss: nextCss, flushPromise }
+  }
+
   startWatch(): void {
+    this.closed = false
     if (this.watchers.length > 0) return
 
     const watchDir = (dir: string, handler: (filename: string) => void): void => {
       if (!existsSync(dir)) return
       try {
         const watcher = watch(dir, (_eventType, filename) => {
-          if (!filename) return
+          if (this.closed || !filename) return
           const key = path.resolve(dir, filename)
           const existingTimer = this.debounceTimers.get(key)
           if (existingTimer) clearTimeout(existingTimer)
           const timer = setTimeout(() => {
             this.debounceTimers.delete(key)
+            if (this.closed) return
             handler(filename)
           }, WATCH_DEBOUNCE_MS)
           if (typeof timer.unref === 'function') timer.unref()
@@ -488,7 +699,19 @@ export class DesignEngine {
     watchDir(this.designDir, (filename) => {
       const absPath = path.join(this.designDir, filename)
       if (filename === 'tokens.css') {
-        if (!existsSync(absPath)) return
+        if (!existsSync(absPath)) {
+          if (this.isSelfDelete(absPath)) return
+          this.tokensCss = ''
+          this.tokens = []
+          this.tokenThemes = []
+          this.emit({
+            type: 'tokens:updated',
+            tokens: this.tokens,
+            tokenThemes: this.tokenThemes,
+            tokensCss: this.tokensCss,
+          })
+          return
+        }
         const content = readFileSync(absPath, 'utf8')
         if (this.isSelfWrite(absPath, content)) return
         this.tokensCss = content
@@ -502,7 +725,11 @@ export class DesignEngine {
           tokensCss: this.tokensCss,
         })
       } else if (filename === 'DESIGN.md') {
-        if (!existsSync(absPath)) return
+        if (!existsSync(absPath)) {
+          if (this.isSelfDelete(absPath)) return
+          this.designRules = ''
+          return
+        }
         const content = readFileSync(absPath, 'utf8')
         if (this.isSelfWrite(absPath, content)) return
         this.designRules = content
@@ -514,6 +741,7 @@ export class DesignEngine {
       const absPath = path.join(this.componentsDir, filename)
       const tag = filename.slice(0, -'.html'.length).toLowerCase()
       if (!existsSync(absPath)) {
+        if (this.isSelfDelete(absPath)) return
         this.components.delete(tag)
         this.emit({ type: 'components:updated', tag })
         return
@@ -546,6 +774,7 @@ export class DesignEngine {
 
   private handleDataYamlChange(baseName: string, dataPath: string): void {
     if (!existsSync(dataPath)) {
+      if (this.isSelfDelete(dataPath)) return
       const msg = `Data file ${path.basename(dataPath)} was deleted; preserving inline HTML fallback.`
       this.emit({ type: 'warning', message: msg })
       for (const entry of this.artifacts.values()) {
@@ -595,6 +824,7 @@ export class DesignEngine {
 
   private handleHtmlChange(artifactId: string, htmlPath: string): void {
     if (!existsSync(htmlPath)) {
+      if (this.isSelfDelete(htmlPath)) return
       if (this.artifacts.delete(artifactId)) {
         this.emit({ type: 'artifact:deleted', artifactId })
       }
@@ -611,6 +841,7 @@ export class DesignEngine {
   }
 
   close(): void {
+    this.closed = true
     for (const timer of this.debounceTimers.values()) {
       clearTimeout(timer)
     }
@@ -624,5 +855,13 @@ export class DesignEngine {
     }
     this.watchers = []
     this.listeners.clear()
+    this.lastWrittenHash.clear()
+    this.deletedPaths.clear()
+    this.artifacts.clear()
+    this.components.clear()
+    this.tokens = []
+    this.tokenThemes = []
+    this.tokensCss = ''
+    this.designRules = ''
   }
 }

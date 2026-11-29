@@ -22,6 +22,9 @@ import {
 import { env } from './env.ts'
 import { localStore } from './localStore.ts'
 
+if (env.WORKSPACE_REGISTRY_PATH) {
+  localStore.setRegistryPathOverride(env.WORKSPACE_REGISTRY_PATH)
+}
 localStore.init(env.WORKSPACE_ROOT)
 
 const LOCAL_ACTOR: Actor = {
@@ -152,18 +155,99 @@ app.get('/api/artifacts/:id', (req, res) => {
   res.json(details)
 })
 
-app.put('/api/artifacts/:id', (req, res) => {
+app.put('/api/artifacts/:id', async (req, res) => {
   const html: unknown = req.body?.html
   if (typeof html !== 'string') {
     res.status(400).json({ error: 'html must be a string' })
     return
   }
-  const artifact = localStore.upsertArtifactHtml(req.params.id, html)
+  const intent = typeof req.body?.intent === 'string' ? req.body.intent : undefined
+  const artifact = await localStore.upsertArtifactHtmlAsync(req.params.id, html, intent)
   if (!artifact) {
     res.status(400).json({ error: 'invalid artifact id' })
     return
   }
-  res.json({ ok: true, artifact })
+  res.json({ ok: true, artifact, aiUndo: localStore.getAiUndoState() })
+})
+
+app.post('/api/artifacts/promote', async (req, res) => {
+  try {
+    const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+    const out = await localStore.promoteArtifactsAsync({
+      ...(typeof body.sourceId === 'string' ? { sourceId: body.sourceId } : {}),
+      ...(typeof body.name === 'string' ? { name: body.name } : {}),
+      ...(Array.isArray(body.projections)
+        ? {
+            projections: body.projections.filter(
+              (p): p is 'web' | 'slides' | 'spec' => p === 'web' || p === 'slides' || p === 'spec',
+            ),
+          }
+        : {}),
+      ...(typeof body.data === 'object' && body.data !== null && !Array.isArray(body.data)
+        ? { data: body.data as Record<string, unknown> }
+        : {}),
+      ...(typeof body.htmlByProjection === 'object' &&
+      body.htmlByProjection !== null &&
+      !Array.isArray(body.htmlByProjection)
+        ? { htmlByProjection: body.htmlByProjection as Partial<Record<'web' | 'slides' | 'spec', string>> }
+        : {}),
+      ...(typeof body.intent === 'string' ? { intent: body.intent } : {}),
+    })
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'failed to promote artifacts' })
+  }
+})
+
+app.get('/api/workspace', (_req, res) => {
+  res.json({
+    ...localStore.getWorkspaceInfo(),
+    aiUndo: localStore.getAiUndoState(),
+    echoSuppressedCount: localStore.getEchoSuppressedCount(),
+  })
+})
+
+app.post('/api/workspace/switch', (req, res) => {
+  const targetPath: unknown = req.body?.path
+  if (typeof targetPath !== 'string' || !targetPath.trim()) {
+    res.status(400).json({ error: 'path must be a non-empty directory path' })
+    return
+  }
+  try {
+    const out = localStore.switchWorkspace(targetPath)
+    res.json({
+      ok: true,
+      workspace: out.workspace,
+      canvas: withWireComponents(out.canvas),
+      aiUndo: out.aiUndo,
+    })
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'failed to switch workspace' })
+  }
+})
+
+app.post('/api/workspace/init', (_req, res) => {
+  const out = localStore.initializeStarter()
+  res.json({
+    ok: true,
+    createdFiles: out.createdFiles,
+    workspace: out.workspace,
+    canvas: withWireComponents(out.canvas),
+    aiUndo: out.aiUndo,
+  })
+})
+
+app.get('/api/undo-ai', (_req, res) => {
+  res.json(localStore.getAiUndoState())
+})
+
+app.post('/api/undo-ai', async (_req, res) => {
+  const result = await localStore.undoLastAiEdit()
+  if (!result.ok) {
+    res.status(404).json(result)
+    return
+  }
+  res.json(result)
 })
 
 app.get('/api/design-rules', (_req, res) => {
@@ -193,8 +277,8 @@ app.post('/api/artifacts/:id/check-tokens', (req, res) => {
   res.json(report)
 })
 
-app.post('/api/frames/:id/patch', (req, res) => {
-  const body = req.body as Partial<DomPatchOp> | undefined
+app.post('/api/frames/:id/patch', async (req, res) => {
+  const body = req.body as (Partial<DomPatchOp> & { intent?: unknown }) | undefined
   if (!body || typeof body.nodeId !== 'string' || typeof body.action !== 'string') {
     res.status(400).json({
       ok: false,
@@ -209,7 +293,8 @@ app.post('/api/frames/:id/patch', (req, res) => {
     action: body.action,
     payload: typeof body.payload === 'object' && body.payload !== null ? body.payload : {},
   }
-  const result = localStore.patchNode(req.params.id, op)
+  const intent = typeof body.intent === 'string' ? body.intent : undefined
+  const result = await localStore.patchNodeAsync(req.params.id, op, intent)
   res.json(result)
 })
 
@@ -465,9 +550,10 @@ app.get('/api/canvases/:id/tokens', (req, res) => {
   }
 })
 
-app.post('/api/canvases/:id/tokens', (req, res) => {
+app.post('/api/canvases/:id/tokens', async (req, res) => {
   const inputs = Array.isArray(req.body?.tokens) ? req.body.tokens : [req.body]
-  const out = localStore.createTokens(req.params.id, inputs)
+  const intent = typeof req.body?.intent === 'string' ? req.body.intent : undefined
+  const out = await localStore.createTokensAsync(req.params.id, inputs, intent)
   if (!out) {
     res.status(404).json({ error: 'canvas not found' })
     return
@@ -482,8 +568,9 @@ app.post('/api/canvases/:id/tokens', (req, res) => {
   res.json(out)
 })
 
-app.put('/api/canvases/:id/tokens/:name', (req, res) => {
-  const out = localStore.setToken(req.params.id, req.params.name, req.body ?? {})
+app.put('/api/canvases/:id/tokens/:name', async (req, res) => {
+  const intent = typeof req.body?.intent === 'string' ? req.body.intent : undefined
+  const out = await localStore.setTokenAsync(req.params.id, req.params.name, req.body ?? {}, intent)
   if (!out) {
     res.status(404).json({ error: 'canvas not found' })
     return
@@ -698,6 +785,7 @@ wss.on('connection', (ws) => {
         selfColor: presence.color,
         serverBuild: 'dev',
       })
+      send(ws, { type: 'ai:undo-state', aiUndo: localStore.getAiUndoState() })
       broadcast(canvas.id, { type: 'presence:join', presence }, presence.clientId)
       return
     }
@@ -774,6 +862,19 @@ wss.on('connection', (ws) => {
 /* ---- Runtime Discovery Lifecycle ---- */
 
 const runtimeFilePath = path.join(env.WORKSPACE_ROOT, '.doop-runtime.json')
+let activePort: number = env.PORT
+
+function writeRuntimeFile(workspaceRoot: string, port: number): void {
+  const runtimeInfo: DoopRuntimeInfo = {
+    workspaceRoot,
+    port,
+    wsUrl: `ws://127.0.0.1:${port}/ws`,
+    previewBaseUrl: `http://127.0.0.1:${port}/_preview`,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+  }
+  writeFileSync(runtimeFilePath, JSON.stringify(runtimeInfo, null, 2) + '\n', 'utf8')
+}
 
 function cleanupRuntimeFile(): void {
   try {
@@ -787,11 +888,16 @@ const unsubStoreBroadcast = localStore.onBroadcast((canvasId, msg) => {
   broadcast(canvasId, msg)
 })
 
+const unsubWorkspaceChange = localStore.onWorkspaceChange((nextRoot) => {
+  writeRuntimeFile(nextRoot, activePort)
+})
+
 let shuttingDown = false
 function shutdown(): void {
   if (shuttingDown) return
   shuttingDown = true
   unsubStoreBroadcast()
+  unsubWorkspaceChange()
   localStore.close()
   cleanupRuntimeFile()
   const timer = setTimeout(() => process.exit(0), 1500)
@@ -809,16 +915,8 @@ process.on('SIGTERM', shutdown)
 
 server.listen({ port: env.PORT, host: env.HOST }, () => {
   const addr = server.address()
-  const actualPort = typeof addr === 'object' && addr !== null ? addr.port : env.PORT
-  const runtimeInfo: DoopRuntimeInfo = {
-    workspaceRoot: env.WORKSPACE_ROOT,
-    port: actualPort,
-    wsUrl: `ws://127.0.0.1:${actualPort}/ws`,
-    previewBaseUrl: `http://127.0.0.1:${actualPort}/_preview`,
-    pid: process.pid,
-    startedAt: new Date().toISOString(),
-  }
-  writeFileSync(runtimeFilePath, JSON.stringify(runtimeInfo, null, 2) + '\n', 'utf8')
-  console.log(`⟡ local server      http://${env.HOST}:${actualPort}`)
-  console.log(`⟡ websocket         ${runtimeInfo.wsUrl}`)
+  activePort = typeof addr === 'object' && addr !== null ? addr.port : env.PORT
+  writeRuntimeFile(localStore.getWorkspaceRoot(), activePort)
+  console.log(`⟡ local server      http://${env.HOST}:${activePort}`)
+  console.log(`⟡ websocket         ws://127.0.0.1:${activePort}/ws`)
 })
