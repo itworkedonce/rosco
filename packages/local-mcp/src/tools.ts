@@ -151,14 +151,19 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           type: 'string',
           description: 'Complete pure HTML5 document string.',
         },
+        intent: {
+          type: 'string',
+          description: 'Short label summarizing this edit for one-click AI undo (e.g. "Create pricing scratchpad").',
+        },
       },
-      required: ['artifactId', 'html'],
+      required: ['artifactId', 'html', 'intent'],
       additionalProperties: false,
     },
     handler: async (args, bridge) => {
       const artifactId = requireString(args, 'artifactId')
       const html = requireString(args, 'html')
-      const result = await bridge.writeHtml(artifactId, html)
+      const intent = requireString(args, 'intent')
+      const result = await bridge.writeHtml(artifactId, html, intent)
       return jsonTextResult(result)
     },
   },
@@ -193,12 +198,18 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           description: 'Optional map from projection ("web" | "slides" | "spec") to HTML5 content.',
           additionalProperties: { type: 'string' },
         },
+        intent: {
+          type: 'string',
+          description: 'Short label summarizing this promotion for one-click AI undo.',
+        },
       },
+      required: ['intent'],
       additionalProperties: false,
     },
     handler: async (args, bridge) => {
       const sourceId = optionalString(args, 'sourceId')
       const name = optionalString(args, 'name')
+      const intent = requireString(args, 'intent')
 
       let projections: Array<'web' | 'slides' | 'spec'> | undefined
       if (args.projections !== undefined) {
@@ -245,6 +256,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
         ...(projections !== undefined ? { projections } : {}),
         ...(data !== undefined ? { data } : {}),
         ...(htmlByProjection !== undefined ? { htmlByProjection } : {}),
+        intent,
       })
       return jsonTextResult(result)
     },
@@ -314,8 +326,12 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           type: 'string',
           description: 'Optional human-readable token description.',
         },
+        intent: {
+          type: 'string',
+          description: 'Short label summarizing this token change for one-click AI undo.',
+        },
       },
-      required: ['name', 'value'],
+      required: ['name', 'value', 'intent'],
       additionalProperties: false,
     },
     handler: async (args, bridge) => {
@@ -324,9 +340,11 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
       const theme = optionalString(args, 'theme')
       const type = optionalTokenType(args, 'type')
       const description = optionalString(args, 'description')
+      const intent = requireString(args, 'intent')
       const result = await bridge.updateToken({
         name,
         value,
+        intent,
         ...(theme !== undefined ? { theme } : {}),
         ...(type !== undefined ? { type } : {}),
         ...(description !== undefined ? { description } : {}),
@@ -396,25 +414,34 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           description: 'Action-specific payload object.',
           additionalProperties: true,
         },
+        intent: {
+          type: 'string',
+          description: 'Short label summarizing this DOM patch for one-click AI undo.',
+        },
       },
-      required: ['artifactId', 'nodeId', 'action', 'payload'],
+      required: ['artifactId', 'nodeId', 'action', 'payload', 'intent'],
       additionalProperties: false,
     },
     handler: async (args, bridge) => {
       const artifactId = requireString(args, 'artifactId')
       const nodeId = requireString(args, 'nodeId')
       const action = requireString(args, 'action')
+      const intent = requireString(args, 'intent')
       if (!(PATCH_ACTIONS as readonly string[]).includes(action)) {
         throw new Error(`Invalid action "${action}". Expected one of: ${PATCH_ACTIONS.join(', ')}.`)
       }
       if (!isPlainObject(args.payload)) {
         throw new Error('Parameter "payload" must be a plain object.')
       }
-      const result = await bridge.patchNode(artifactId, {
-        nodeId,
-        action: action as DomPatchOp['action'],
-        payload: args.payload,
-      })
+      const result = await bridge.patchNode(
+        artifactId,
+        {
+          nodeId,
+          action: action as DomPatchOp['action'],
+          payload: args.payload,
+        },
+        intent,
+      )
       return jsonTextResult(result)
     },
   },

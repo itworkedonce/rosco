@@ -8,6 +8,7 @@ import type { AgentRole } from '../../shared/agents'
 import type {
   ActivityItem,
   AgentTask,
+  AiUndoState,
   ClientCanvas,
   CanvasGuide,
   DesignDecision,
@@ -19,6 +20,7 @@ import type {
   PeerViewport,
   Presence,
   TaskFeedback,
+  WorkspaceInfo,
   WireCanvas,
   WireFrame,
 } from '../../shared/types'
@@ -253,6 +255,10 @@ export interface State {
   setTeamLocal(team: AgentRole[]): void
   /** pin (reference set) or unpin (null) a Memory reference on the open canvas */
   setReferenceLocal(id: string, reference: MemoryReference | null): void
+  workspace: WorkspaceInfo | null
+  aiUndo: AiUndoState
+  setWorkspace(workspace: WorkspaceInfo | null): void
+  setAiUndo(aiUndo: AiUndoState): void
   setDecisions(decisions: DesignDecision[]): void
   pushDecision(decision: DesignDecision): void
   setProposals(proposals: MemoryProposal[]): void
@@ -433,6 +439,8 @@ export const useStore = create<State>((set, get) => ({
   notice: null,
   flashes: {},
   streams: {},
+  workspace: null,
+  aiUndo: { count: 0, latest: null, entries: [] },
 
   setCanvas: (wire, loadedPageIds) =>
     set((s) => {
@@ -720,6 +728,8 @@ export const useStore = create<State>((set, get) => ({
   setTokensLocal: (tokens, themes) =>
     set((s) => (s.canvas ? { canvas: { ...s.canvas, tokens, tokenThemes: themes } } : {})),
   setTeamLocal: (team) => set((s) => (s.canvas ? { canvas: { ...s.canvas, team } } : {})),
+  setWorkspace: (workspace) => set({ workspace }),
+  setAiUndo: (aiUndo) => set({ aiUndo }),
   setReferenceLocal: (id, reference) =>
     set((s) => {
       if (!s.canvas) return {}

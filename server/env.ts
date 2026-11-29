@@ -6,6 +6,7 @@ function loadEnv() {
     PORT: port({ default: 4400 }),
     HOST: str({ default: '127.0.0.1' }),
     WORKSPACE_ROOT: str({ default: process.cwd() }),
+    WORKSPACE_REGISTRY_PATH: str({ default: '' }),
   })
 }
 

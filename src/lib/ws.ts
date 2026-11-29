@@ -448,5 +448,15 @@ function handle(msg: ServerMessage) {
     case 'activity':
       s.pushActivity(msg.item)
       break
+    case 'workspace:switched':
+      s.setCanvas(msg.canvas, msg.loadedPageIds)
+      s.setWorkspace(msg.workspace)
+      s.setAiUndo(msg.aiUndo)
+      s.select(null)
+      s.pickElement(null)
+      break
+    case 'ai:undo-state':
+      s.setAiUndo(msg.aiUndo)
+      break
   }
 }

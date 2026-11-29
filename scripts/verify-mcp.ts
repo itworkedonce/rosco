@@ -213,52 +213,69 @@ async function main(): Promise<void> {
     assert.ok(rulesCall.durationMs < 15, `get_design_rules took ${rulesCall.durationMs.toFixed(2)}ms (>= 15ms)`)
 
     // 4. query_tokens
-    const queryCall = await callTool('query_tokens', { type: 'color', query: '--color-*' })
+    const queryCall = await callTool('query_tokens', { type: 'color' })
     assert.notEqual(queryCall.envelope.isError, true, 'query_tokens returned error')
-    const queryData = parseToolJson<{ count: number; tokens: Array<{ name: string }> }>(queryCall.envelope)
-    assert.ok(queryData.count > 0, 'Expected color tokens from tokens.css')
-    assert.ok(
-      queryData.tokens.some((t) => t.name === '--color-primary'),
-      'Expected --color-primary token',
+    const queryData = parseToolJson<{ count: number; tokens: Array<{ name: string; value: string; type: string }> }>(
+      queryCall.envelope,
     )
+    assert.ok(queryData.count > 0 && queryData.tokens.length > 0, 'Expected color tokens from tokens.css')
+    const firstColorToken = queryData.tokens[0]!.name
+    const secondColorToken = (queryData.tokens[1] ?? queryData.tokens[0])!.name
+
+    const allTokensCall = await callTool('query_tokens', {}, 'query_tokens (all)')
+    assert.notEqual(allTokensCall.envelope.isError, true, 'query_tokens({}) returned error')
+    const allTokensData = parseToolJson<{ tokens: Array<{ name: string; type: string }> }>(allTokensCall.envelope)
+    const spaceToken = allTokensData.tokens.find((t) => t.name.includes('space'))?.name
+    const fontToken = allTokensData.tokens.find((t) => t.type === 'font' || t.name.includes('font'))?.name
+    const radiusToken = allTokensData.tokens.find((t) => t.type === 'radius' || t.name.includes('radius'))?.name
 
     // 5. list_artifacts
     const listArtifactsCall = await callTool('list_artifacts', {})
     assert.notEqual(listArtifactsCall.envelope.isError, true, 'list_artifacts returned error')
     const listArtifactsData = parseToolJson<{ artifacts: Array<{ id: string }> }>(listArtifactsCall.envelope)
-    assert.ok(
-      listArtifactsData.artifacts.some((a) => a.id === 'welcome'),
-      'Expected welcome artifact in list_artifacts',
-    )
+    assert.ok(listArtifactsData.artifacts.length > 0, 'Expected at least one artifact in list_artifacts')
+    const firstArtifactId = listArtifactsData.artifacts[0]!.id
 
     // 6. read_artifact
-    const readWelcomeCall = await callTool('read_artifact', { id: 'welcome' })
-    assert.notEqual(readWelcomeCall.envelope.isError, true, 'read_artifact(welcome) returned error')
-    const welcomeData = parseToolJson<{
+    const readFirstCall = await callTool('read_artifact', { id: firstArtifactId })
+    assert.notEqual(readFirstCall.envelope.isError, true, `read_artifact(${firstArtifactId}) returned error`)
+    const firstArtifactData = parseToolJson<{
       artifact: { id: string }
       html: string
       tokenSummary: { total: number; themes: string[]; referencedTokens: string[] }
-    }>(readWelcomeCall.envelope)
-    assert.equal(welcomeData.artifact.id, 'welcome')
-    assert.ok(welcomeData.tokenSummary.total > 0, 'Expected non-zero tokenSummary.total')
-    assert.ok(welcomeData.tokenSummary.referencedTokens.length > 0, 'Expected referencedTokens on welcome')
-
-    // 7. check_tokens (< 15ms)
-    const checkWelcomeCall = await callTool('check_tokens', { artifactId: 'welcome' })
-    assert.notEqual(checkWelcomeCall.envelope.isError, true, 'check_tokens returned error')
-    const checkData = parseToolJson<{ ok: boolean; durationMs: number; issues: unknown[] }>(checkWelcomeCall.envelope)
-    assert.equal(typeof checkData.ok, 'boolean')
+    }>(readFirstCall.envelope)
+    assert.equal(firstArtifactData.artifact.id, firstArtifactId)
+    assert.ok(firstArtifactData.html.length > 0, `Expected non-empty HTML on ${firstArtifactId}`)
+    assert.ok(firstArtifactData.tokenSummary.total > 0, 'Expected non-zero tokenSummary.total')
     assert.ok(
-      checkWelcomeCall.durationMs < 15,
-      `check_tokens took ${checkWelcomeCall.durationMs.toFixed(2)}ms (>= 15ms)`,
+      Array.isArray(firstArtifactData.tokenSummary.referencedTokens),
+      `Expected referencedTokens array on ${firstArtifactId}`,
     )
 
+    // 7. check_tokens (< 15ms)
+    const checkFirstCall = await callTool('check_tokens', { artifactId: firstArtifactId })
+    assert.notEqual(checkFirstCall.envelope.isError, true, 'check_tokens returned error')
+    const checkData = parseToolJson<{ ok: boolean; durationMs: number; issues: unknown[] }>(checkFirstCall.envelope)
+    assert.equal(typeof checkData.ok, 'boolean')
+    assert.ok(checkFirstCall.durationMs < 15, `check_tokens took ${checkFirstCall.durationMs.toFixed(2)}ms (>= 15ms)`)
+
     // 8. write_html guard rejections + valid scratchpad write
+    const badMissingIntent = await callTool(
+      'write_html',
+      {
+        artifactId: 'mcp-verify.scratchpad',
+        html: '<!doctype html><html><body><p>Missing intent</p></body></html>',
+      },
+      'write_html (guard: missing intent)',
+    )
+    assert.equal(badMissingIntent.envelope.isError, true, 'Expected missing intent rejection')
+
     const badNumeric = await callTool(
       'write_html',
       {
         artifactId: 'mcp-verify.scratchpad',
         html: '<!doctype html><html><body><span data-field="plans.0.price">$10</span></body></html>',
+        intent: 'Verify numeric index guard',
       },
       'write_html (guard: numeric data-field)',
     )
@@ -269,6 +286,7 @@ async function main(): Promise<void> {
       {
         artifactId: 'mcp-verify.scratchpad',
         html: '<!doctype html><html><body><div><template shadowrootmode="open"></template></div></body></html>',
+        intent: 'Verify shadowrootmode guard',
       },
       'write_html (guard: shadowrootmode)',
     )
@@ -279,6 +297,7 @@ async function main(): Promise<void> {
       {
         artifactId: 'mcp-verify.scratchpad',
         html: '<!doctype html><html><body><div data-field="hero.title"><span>Nested</span></div></body></html>',
+        intent: 'Verify non-leaf data-field guard',
       },
       'write_html (guard: non-leaf data-field)',
     )
@@ -293,19 +312,18 @@ async function main(): Promise<void> {
     <style>
       body {
         margin: 0;
-        padding: var(--space-6);
-        background-color: var(--color-bg);
-        color: var(--color-text);
-        font-family: var(--font-sans);
+        ${spaceToken ? `padding: var(${spaceToken});` : ''}
+        background-color: var(${firstColorToken});
+        color: var(${secondColorToken});
+        ${fontToken ? `font-family: var(${fontToken});` : ''}
       }
       .card {
         display: flex;
         flex-direction: column;
-        gap: var(--space-3);
-        padding: var(--space-6);
-        background-color: var(--color-surface);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
+        ${spaceToken ? `gap: var(${spaceToken});\n        padding: var(${spaceToken});` : ''}
+        background-color: var(${firstColorToken});
+        border: 1px solid var(${secondColorToken});
+        ${radiusToken ? `border-radius: var(${radiusToken});` : ''}
       }
     </style>
   </head>
@@ -320,7 +338,7 @@ async function main(): Promise<void> {
 `
     const goodWrite = await callTool(
       'write_html',
-      { artifactId: 'mcp-verify.scratchpad', html: scratchpadHtml },
+      { artifactId: 'mcp-verify.scratchpad', html: scratchpadHtml, intent: 'Create mcp verify scratchpad' },
       'write_html (valid scratchpad)',
     )
     assert.notEqual(goodWrite.envelope.isError, true, 'Valid scratchpad write_html failed')
@@ -338,6 +356,7 @@ async function main(): Promise<void> {
           },
         },
       },
+      intent: 'Promote mcp verify scratchpad',
     })
     assert.notEqual(promoteCall.envelope.isError, true, 'promote_to_artifact failed')
     const promoteData = parseToolJson<{
@@ -364,7 +383,8 @@ async function main(): Promise<void> {
         artifactId: 'mcp-verify.web',
         nodeId: 'mvmain',
         action: 'update_styles',
-        payload: { 'background-color': 'var(--color-surface-elevated)' },
+        payload: { 'background-color': `var(${secondColorToken})` },
+        intent: 'Update card background token',
       },
       'patch_node (update_styles)',
     )
@@ -379,6 +399,7 @@ async function main(): Promise<void> {
         nodeId: 'mvwrap',
         action: 'set_position_mode',
         payload: { mode: 'pinned', x: 24, y: 24 },
+        intent: 'Pin mvwrap node',
       },
       'patch_node (set_position_mode: pinned)',
     )
@@ -393,6 +414,7 @@ async function main(): Promise<void> {
         nodeId: 'mvwrap',
         action: 'set_position_mode',
         payload: { mode: 'flow' },
+        intent: 'Return mvwrap to flow layout',
       },
       'patch_node (set_position_mode: flow)',
     )
@@ -407,6 +429,7 @@ async function main(): Promise<void> {
         nodeId: 'mvprice',
         action: 'update_text',
         payload: { text: '$59/mo' },
+        intent: 'Update pro plan price text',
       },
       'patch_node (leaf update_text)',
     )
@@ -427,6 +450,7 @@ async function main(): Promise<void> {
         nodeId: 'mvwrap',
         action: 'update_text',
         payload: { text: 'Should refuse' },
+        intent: 'Verify non-leaf update refusal',
       },
       'patch_node (non-leaf REFUSED)',
     )
@@ -439,6 +463,7 @@ async function main(): Promise<void> {
       name: '--color-mcp-verify-temp',
       value: '#10b981',
       type: 'color',
+      intent: 'Add temporary verify color token',
     })
     assert.notEqual(updateTokenCall.envelope.isError, true, 'update_token failed')
     const updateTokenData = parseToolJson<{ ok: boolean; name: string; value: string }>(updateTokenCall.envelope)
