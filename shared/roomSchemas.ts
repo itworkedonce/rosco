@@ -54,6 +54,41 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     height: finite,
     rotation: finite.optional(),
   }),
+  z.object({
+    type: z.literal('frame:rpc-response'),
+    requestId: id,
+    frameId: id,
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    error: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('session:join'),
+    roomId: id,
+    clientId: id.optional(),
+  }),
+  z.object({
+    type: z.literal('session:yjs-update'),
+    roomId: id,
+    iv: z.string().min(1).max(200),
+    ciphertext: z.string().min(1).max(2_000_000),
+    senderId: id,
+    seq: finite.optional(),
+  }),
+  z.object({
+    type: z.literal('session:ephemeral'),
+    roomId: id,
+    iv: z.string().min(1).max(200).optional(),
+    ciphertext: z.string().min(1).max(200_000).optional(),
+    cursor: z.object({ x: finite, y: finite }).optional(),
+    selection: z
+      .object({
+        frameId: id.nullable(),
+        nodeIds: z.array(id).optional(),
+      })
+      .optional(),
+    senderId: id,
+  }),
 ])
 
 /* the schemas and the documented union are the same type: identical, not just assignable both

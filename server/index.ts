@@ -3,8 +3,15 @@ import http from 'node:http'
 import path from 'node:path'
 import { build as esbuild } from 'esbuild'
 import express from 'express'
+import { nanoid } from 'nanoid'
 import { WebSocket, WebSocketServer } from 'ws'
-import type { DomPatchOp, DoopRuntimeInfo } from '../packages/local-contracts/src/index.ts'
+import { suggestTokenHints, toTokenDeltaSummary } from '../packages/design-engine/src/index.ts'
+import type {
+  BatchPatchOperation,
+  ComputedBoundsResult,
+  DomPatchOp,
+  DoopRuntimeInfo,
+} from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
 import { tokensCss, tokensMarkdown, tokensTailwind } from '../shared/designTokens.ts'
 import { parseGuide } from '../shared/guides.ts'
@@ -20,12 +27,113 @@ import {
   type ServerMessage,
 } from '../shared/types.ts'
 import { env } from './env.ts'
-import { localStore } from './localStore.ts'
+import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
+import { PluginHost } from './pluginHost.ts'
+import { SessionManager } from './sessionManager.ts'
 
 if (env.WORKSPACE_REGISTRY_PATH) {
   localStore.setRegistryPathOverride(env.WORKSPACE_REGISTRY_PATH)
 }
 localStore.init(env.WORKSPACE_ROOT)
+
+const sessionManager = new SessionManager()
+const pluginHost = new PluginHost(localStore.getWorkspaceRoot())
+let pluginBootPromise: Promise<unknown> | null = pluginHost.reload(localStore.getWorkspaceRoot()).catch(() => [])
+
+sessionManager.setCallbacks({
+  onSwitchWorkspace: (targetPath) => {
+    localStore.switchWorkspace(targetPath)
+  },
+  onExternalBranchChange: () => {
+    localStore.reloadActiveWorkspaceInPlace()
+  },
+  onSnapshotBaseTokens: () => {
+    localStore.snapshotBaseTokens()
+  },
+  onSessionStateChanged: (session) => {
+    broadcast(DEFAULT_CANVAS_ID, { type: 'session:updated', session })
+  },
+})
+void sessionManager.attachWorkspace(localStore.getWorkspaceRoot())
+
+let headlessBoundsBridge: {
+  workspaceRoot: string
+  getComputedBounds: (
+    artifactId: string,
+    viewport?: { width?: number; height?: number; skipLiveRpc?: boolean; liveTimedOut?: boolean },
+  ) => Promise<ComputedBoundsResult>
+  close: () => Promise<void>
+} | null = null
+
+async function getHeadlessBounds(
+  artifactId: string,
+  viewport: { width: number; height: number; liveTimedOut: boolean },
+): Promise<ComputedBoundsResult> {
+  const root = localStore.getWorkspaceRoot()
+  if (!headlessBoundsBridge || headlessBoundsBridge.workspaceRoot !== root) {
+    if (headlessBoundsBridge) {
+      await headlessBoundsBridge.close().catch(() => {})
+      headlessBoundsBridge = null
+    }
+    const { LocalMcpBridge } = await import('../packages/local-mcp/src/bridge.ts')
+    headlessBoundsBridge = new LocalMcpBridge(root)
+  }
+  return headlessBoundsBridge.getComputedBounds(artifactId, {
+    width: viewport.width,
+    height: viewport.height,
+    skipLiveRpc: true,
+    liveTimedOut: viewport.liveTimedOut,
+  })
+}
+
+interface PendingFrameRpc {
+  resolve: (value: { ok: boolean; timedOut: boolean; result?: unknown; error?: string }) => void
+  timer: ReturnType<typeof setTimeout>
+  remainingResponders: number
+}
+
+const pendingFrameRpcs = new Map<string, PendingFrameRpc>()
+
+function requestLiveFrameRpc(
+  frameId: string,
+  method: 'computed-bounds',
+  params?: { width?: number; height?: number },
+  timeoutMs = 100,
+): Promise<{ ok: boolean; timedOut: boolean; result?: unknown; error?: string }> {
+  const targets = room(DEFAULT_CANVAS_ID).filter(
+    (c) =>
+      c.ws.readyState === WebSocket.OPEN && c.presence.kind === 'user' && !c.presence.clientId.startsWith('preview-'),
+  )
+  if (targets.length === 0) {
+    return Promise.resolve({ ok: false, timedOut: false, error: 'No live browser tab connected.' })
+  }
+
+  const requestId = `rpc-${nanoid(10)}`
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingFrameRpcs.delete(requestId)) {
+        resolve({ ok: false, timedOut: true, error: `Live frame RPC timed out after ${timeoutMs}ms.` })
+      }
+    }, timeoutMs)
+    if (typeof timer.unref === 'function') timer.unref()
+
+    pendingFrameRpcs.set(requestId, {
+      resolve,
+      timer,
+      remainingResponders: targets.length,
+    })
+
+    for (const target of targets) {
+      send(target.ws, {
+        type: 'frame:rpc-request',
+        requestId,
+        frameId,
+        method,
+        ...(params ? { params } : {}),
+      })
+    }
+  })
+}
 
 const LOCAL_ACTOR: Actor = {
   name: 'Local Designer',
@@ -298,6 +406,273 @@ app.post('/api/frames/:id/patch', async (req, res) => {
   res.json(result)
 })
 
+app.post('/api/frames/:id/batch-patch', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const operations = body.operations
+  const intent = typeof body.intent === 'string' ? body.intent.trim() : ''
+  if (!Array.isArray(operations) || operations.length === 0) {
+    res.status(400).json({
+      ok: false,
+      disposition: 'REFUSED',
+      appliedCount: 0,
+      failedIndex: 0,
+      reason: 'batch-patch requires a non-empty operations array.',
+      updatedFiles: [],
+    })
+    return
+  }
+  const typedOps = operations as BatchPatchOperation[]
+  const result = await localStore.batchPatchAsync(req.params.id, typedOps, intent)
+  const canvas = localStore.getCanvas(DEFAULT_CANVAS_ID)
+  const activeTokens = canvas?.tokens ?? []
+  const hints = typedOps.flatMap((op) => {
+    const list = []
+    if (op.styles) list.push(...suggestTokenHints(op.styles, activeTokens))
+    if (typeof op.html === 'string') list.push(...suggestTokenHints(op.html, activeTokens))
+    return list
+  })
+  const tokenDelta = toTokenDeltaSummary(localStore.getTokenDiff())
+  res.json({
+    ...result,
+    diagnostics: {
+      ...(hints.length > 0 ? { tokenHints: hints.slice(0, 5) } : {}),
+      tokenDelta,
+    },
+  })
+})
+
+app.post('/api/frames/:id/ui-edit', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const out = await localStore.uiEditFrame(req.params.id, {
+    ...(typeof body.name === 'string' ? { name: body.name } : {}),
+    ...(typeof body.x === 'number' ? { x: body.x } : {}),
+    ...(typeof body.y === 'number' ? { y: body.y } : {}),
+    ...(typeof body.width === 'number' ? { width: body.width } : {}),
+    ...(typeof body.height === 'number' ? { height: body.height } : {}),
+    ...(typeof body.html === 'string' ? { html: body.html } : {}),
+    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
+    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+  })
+  if (!out.frame) {
+    res.status(404).json({ ok: false, error: out.error ?? 'frame not found' })
+    return
+  }
+  res.json(out)
+})
+
+app.post('/api/frames/:id/computed-bounds', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const width = typeof body.width === 'number' && Number.isFinite(body.width) ? Math.round(body.width) : 1280
+  const height = typeof body.height === 'number' && Number.isFinite(body.height) ? Math.round(body.height) : 800
+  const timeoutMs =
+    typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs) ? Math.max(10, body.timeoutMs) : 100
+  const allowHeadlessFallback = body.allowHeadlessFallback !== false
+
+  const frame = localStore.getFrame(req.params.id)
+  const details = localStore.getArtifactDetails(req.params.id)
+  if (!frame && !details) {
+    res.status(404).json({ ok: false, error: `Artifact "${req.params.id}" not found.` })
+    return
+  }
+
+  const rpc = await requestLiveFrameRpc(req.params.id, 'computed-bounds', { width, height }, timeoutMs)
+  if (rpc.ok && typeof rpc.result === 'object' && rpc.result !== null) {
+    const live = rpc.result as Partial<ComputedBoundsResult>
+    res.json({
+      artifactId: req.params.id,
+      source: 'live-iframe',
+      viewport: live.viewport ?? { width, height },
+      horizontalOverflow: Boolean(live.horizontalOverflow),
+      nodes: Array.isArray(live.nodes) ? live.nodes : [],
+      issues: Array.isArray(live.issues) ? live.issues : [],
+    })
+    return
+  }
+
+  if (!allowHeadlessFallback) {
+    res.json({
+      ok: false,
+      artifactId: req.params.id,
+      source: 'live-iframe',
+      liveTimedOut: rpc.timedOut,
+      error: rpc.error ?? 'No live iframe response.',
+    })
+    return
+  }
+
+  try {
+    const fallback = await getHeadlessBounds(req.params.id, {
+      width,
+      height,
+      liveTimedOut: rpc.timedOut,
+    })
+    res.json(fallback)
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to compute bounds.',
+    })
+  }
+})
+
+/* ---- Ambient Token Awareness, Overrides, Missing Token Resolver & Gardening ---- */
+
+app.get('/api/tokens/diff', (_req, res) => {
+  res.json(localStore.getTokenDiff())
+})
+
+app.put('/api/tokens/session-override', (req, res) => {
+  const css = typeof req.body?.css === 'string' ? req.body.css : ''
+  res.json(localStore.setSessionOverrideCss(css))
+})
+
+app.get('/api/tokens/missing', (_req, res) => {
+  res.json({ missing: localStore.findMissingTokens() })
+})
+
+app.post('/api/tokens/resolve-missing', async (req, res) => {
+  const rawReplacements = req.body?.replacements
+  if (typeof rawReplacements !== 'object' || rawReplacements === null || Array.isArray(rawReplacements)) {
+    res.status(400).json({ ok: false, error: 'replacements must be a string-to-string map.' })
+    return
+  }
+  const replacements: Record<string, string> = {}
+  for (const [k, v] of Object.entries(rawReplacements as Record<string, unknown>)) {
+    if (typeof v === 'string' && k.trim() && v.trim()) {
+      replacements[k.trim()] = v.trim()
+    }
+  }
+  const intent = typeof req.body?.intent === 'string' ? req.body.intent : 'Resolve missing design tokens'
+  const out = await localStore.resolveMissingTokensBulk(replacements, intent)
+  res.json(out)
+})
+
+app.get('/api/tokens/garden', (_req, res) => {
+  res.json(localStore.gardenTokens())
+})
+
+/* ---- Parallel Git Sessions & Live Encrypted Yjs Sessions ---- */
+
+app.get('/api/sessions', (_req, res) => {
+  res.json(sessionManager.getState())
+})
+
+app.post('/api/sessions/parallel', async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name : ''
+  if (!name.trim()) {
+    res.status(400).json({ ok: false, error: 'name must be a non-empty branch/session name.' })
+    return
+  }
+  try {
+    const session = await sessionManager.createParallelSession({
+      name,
+      useWorktree: req.body?.useWorktree === true,
+      ...(typeof req.body?.worktreePath === 'string' ? { worktreePath: req.body.worktreePath } : {}),
+      ...(typeof req.body?.baseRef === 'string' ? { baseRef: req.body.baseRef } : {}),
+    })
+    if (req.body?.useWorktree !== true) {
+      localStore.reloadActiveWorkspaceInPlace()
+    }
+    res.json({ ok: true, session })
+  } catch (err) {
+    res
+      .status(400)
+      .json({ ok: false, error: err instanceof Error ? err.message : 'Failed to create parallel session.' })
+  }
+})
+
+app.post('/api/sessions/checkpoint', async (req, res) => {
+  try {
+    const message = typeof req.body?.message === 'string' ? req.body.message : undefined
+    const checkpoint = await sessionManager.enqueueCheckpoint(message)
+    res.json({ ok: true, checkpoint, session: sessionManager.getState() })
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Checkpoint commit failed.' })
+  }
+})
+
+app.post('/api/sessions/live', (req, res) => {
+  const roomId = typeof req.body?.roomId === 'string' ? req.body.roomId : undefined
+  const created = sessionManager.createLiveSession(roomId)
+  res.json({ ok: true, ...created })
+})
+
+app.post('/api/sessions/switch', async (req, res) => {
+  try {
+    const session = await sessionManager.switchSession({
+      ...(typeof req.body?.branch === 'string' ? { branch: req.body.branch } : {}),
+      ...(typeof req.body?.worktreePath === 'string' ? { worktreePath: req.body.worktreePath } : {}),
+      ...(req.body?.roomId === null || typeof req.body?.roomId === 'string'
+        ? { roomId: req.body.roomId as string | null }
+        : {}),
+    })
+    if (typeof req.body?.branch === 'string' && !req.body?.worktreePath) {
+      localStore.reloadActiveWorkspaceInPlace()
+    }
+    res.json({ ok: true, session })
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to switch session.' })
+  }
+})
+
+/* ---- Single-File In-Memory Runtime Plugin Host ---- */
+
+app.get('/api/plugins', async (_req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  res.json({ plugins: pluginHost.list() })
+})
+
+app.post('/api/plugins/reload', async (_req, res) => {
+  pluginBootPromise = null
+  const plugins = await pluginHost.reload(localStore.getWorkspaceRoot())
+  res.json({ ok: true, plugins })
+})
+
+app.get('/api/plugins/:id/bundle.js', async (req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  const record = pluginHost.get(req.params.id)
+  if (!record) {
+    res.status(404).type('application/javascript').send(`// Plugin "${req.params.id}" not found`)
+    return
+  }
+  if (!record.bundleJs) {
+    res
+      .status(500)
+      .type('application/javascript')
+      .send(`throw new Error(${JSON.stringify(record.summary.error ?? 'Plugin failed to compile')});`)
+    return
+  }
+  res.type('application/javascript').set('Cache-Control', 'no-store').send(record.bundleJs)
+})
+
+app.get('/api/plugins/:id/source', async (req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  const record = pluginHost.get(req.params.id)
+  if (!record) {
+    res.status(404).json({ error: `Plugin "${req.params.id}" not found` })
+    return
+  }
+  res.json({
+    id: record.summary.id,
+    name: record.summary.name,
+    sourcePath: record.summary.sourcePath,
+    source: record.source,
+    contract: pluginHost.getContractText(),
+    contractVersion: record.summary.contractVersion,
+    ok: record.summary.ok,
+    ...(record.summary.error ? { error: record.summary.error } : {}),
+  })
+})
+
 app.get('/api/me', (_req, res) => {
   res.json({
     id: 'local',
@@ -568,6 +943,26 @@ app.post('/api/canvases/:id/tokens', async (req, res) => {
   res.json(out)
 })
 
+app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  if (typeof body.name !== 'string' || typeof body.value !== 'string') {
+    res.status(400).json({ ok: false, error: 'name and value must be strings.' })
+    return
+  }
+  const out = await localStore.uiEditToken(req.params.id, {
+    name: body.name,
+    value: body.value,
+    ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
+    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
+    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+  })
+  if (!out.tokens && out.error === 'canvas not found') {
+    res.status(404).json(out)
+    return
+  }
+  res.json(out)
+})
+
 app.put('/api/canvases/:id/tokens/:name', async (req, res) => {
   const intent = typeof req.body?.intent === 'string' ? req.body.intent : undefined
   const out = await localStore.setTokenAsync(req.params.id, req.params.name, req.body ?? {}, intent)
@@ -589,6 +984,26 @@ app.put('/api/canvases/:id/tokens/:name', async (req, res) => {
   res.json(out)
 })
 
+app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  if (typeof body.name !== 'string' || typeof body.value !== 'string') {
+    res.status(400).json({ ok: false, error: 'name and value must be strings.' })
+    return
+  }
+  const out = await localStore.uiEditToken(req.params.id, {
+    name: body.name,
+    value: body.value,
+    ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
+    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
+    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+  })
+  if (!out.tokens && out.error === 'canvas not found') {
+    res.status(404).json(out)
+    return
+  }
+  res.json(out)
+})
+
 app.delete('/api/canvases/:id/tokens/:name', (req, res) => {
   const out = localStore.deleteToken(req.params.id, req.params.name)
   if (!out) {
@@ -602,6 +1017,26 @@ app.delete('/api/canvases/:id/tokens/:name', (req, res) => {
     themes: canvas?.tokenThemes ?? [],
     actor: LOCAL_ACTOR,
   })
+  res.json(out)
+})
+
+app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  if (typeof body.name !== 'string' || typeof body.value !== 'string') {
+    res.status(400).json({ ok: false, error: 'name and value must be strings.' })
+    return
+  }
+  const out = await localStore.uiEditToken(req.params.id, {
+    name: body.name,
+    value: body.value,
+    ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
+    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
+    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+  })
+  if (!out.tokens && out.error === 'canvas not found') {
+    res.status(404).json(out)
+    return
+  }
   res.json(out)
 })
 
@@ -848,10 +1283,83 @@ wss.on('connection', (ws) => {
           conn.presence.clientId,
         )
         break
+      case 'frame:rpc-response': {
+        const pending = pendingFrameRpcs.get(msg.requestId)
+        if (!pending) break
+        if (msg.ok) {
+          clearTimeout(pending.timer)
+          pendingFrameRpcs.delete(msg.requestId)
+          pending.resolve({ ok: true, timedOut: false, result: msg.result })
+        } else {
+          pending.remainingResponders -= 1
+          if (pending.remainingResponders <= 0) {
+            clearTimeout(pending.timer)
+            pendingFrameRpcs.delete(msg.requestId)
+            pending.resolve({ ok: false, timedOut: false, error: msg.error ?? 'RPC failed' })
+          }
+        }
+        break
+      }
+      case 'session:join': {
+        const clientId = msg.clientId || conn.presence.clientId
+        const joined = sessionManager.joinRoom(msg.roomId, clientId, ws)
+        send(ws, {
+          type: 'session:joined',
+          roomId: msg.roomId,
+          peers: joined.peers,
+          bufferedUpdates: joined.bufferedUpdates,
+        })
+        for (const peerWs of sessionManager.getRoomPeersExcept(msg.roomId, ws)) {
+          send(peerWs, {
+            type: 'session:peer-joined',
+            roomId: msg.roomId,
+            clientId,
+          })
+        }
+        break
+      }
+      case 'session:yjs-update': {
+        const recipients = sessionManager.relayYjsUpdate(
+          msg.roomId,
+          {
+            iv: msg.iv,
+            ciphertext: msg.ciphertext,
+            senderId: msg.senderId,
+            ...(msg.seq !== undefined ? { seq: msg.seq } : {}),
+          },
+          ws,
+        )
+        for (const peerWs of recipients) {
+          send(peerWs, {
+            type: 'session:yjs-update',
+            roomId: msg.roomId,
+            iv: msg.iv,
+            ciphertext: msg.ciphertext,
+            senderId: msg.senderId,
+            ...(msg.seq !== undefined ? { seq: msg.seq } : {}),
+          })
+        }
+        break
+      }
+      case 'session:ephemeral': {
+        for (const peerWs of sessionManager.getRoomPeersExcept(msg.roomId, ws)) {
+          send(peerWs, {
+            type: 'session:ephemeral',
+            roomId: msg.roomId,
+            senderId: msg.senderId,
+            ...(msg.iv !== undefined ? { iv: msg.iv } : {}),
+            ...(msg.ciphertext !== undefined ? { ciphertext: msg.ciphertext } : {}),
+            ...(msg.cursor !== undefined ? { cursor: msg.cursor } : {}),
+            ...(msg.selection !== undefined ? { selection: msg.selection } : {}),
+          })
+        }
+        break
+      }
     }
   })
 
   ws.on('close', () => {
+    sessionManager.leaveSocket(ws)
     const conn = conns.get(ws)
     if (!conn) return
     conns.delete(ws)
@@ -890,6 +1398,9 @@ const unsubStoreBroadcast = localStore.onBroadcast((canvasId, msg) => {
 
 const unsubWorkspaceChange = localStore.onWorkspaceChange((nextRoot) => {
   writeRuntimeFile(nextRoot, activePort)
+  void sessionManager.attachWorkspace(nextRoot)
+  pluginBootPromise = null
+  void pluginHost.reload(nextRoot)
 })
 
 let shuttingDown = false
@@ -898,6 +1409,11 @@ function shutdown(): void {
   shuttingDown = true
   unsubStoreBroadcast()
   unsubWorkspaceChange()
+  sessionManager.close()
+  if (headlessBoundsBridge) {
+    void headlessBoundsBridge.close().catch(() => {})
+    headlessBoundsBridge = null
+  }
   localStore.close()
   cleanupRuntimeFile()
   const timer = setTimeout(() => process.exit(0), 1500)

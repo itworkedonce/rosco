@@ -14,18 +14,26 @@ import {
   inferTokenType,
   isLeafTextElement,
   renderPreviewDocument,
+  suggestTokenHints,
+  toTokenDeltaSummary,
   validateDataFieldPath,
   type TokenLintResult,
 } from '../../design-engine/src/index.ts'
-import type { AiUndoState } from '../../../shared/types.ts'
+import type { AiUndoState, TokenDiffReport } from '../../../shared/types.ts'
 import type {
+  BatchPatchOperation,
+  BatchPatchResult,
+  ComputedBoundsNode,
+  ComputedBoundsResult,
   DesignArtifact,
   DomPatchOp,
   DomPatchResult,
   DoopRuntimeInfo,
   LayoutInspectionReport,
   LayoutIssue,
+  MutationDiagnostics,
   ProjectionKind,
+  TokenHint,
 } from '../../local-contracts/src/index.ts'
 import {
   isThemeName,
@@ -86,6 +94,7 @@ export interface WriteHtmlResult {
   mode: 'live' | 'headless'
   artifact: DesignArtifact
   lint: TokenLintResult
+  diagnostics?: MutationDiagnostics
 }
 
 export interface PromoteToArtifactParams {
@@ -104,6 +113,7 @@ export interface PromoteToArtifactResult {
   artifacts: DesignArtifact[]
   updatedFiles: string[]
   lintReports: Array<{ artifactId: string } & TokenLintResult>
+  diagnostics?: MutationDiagnostics
 }
 
 export interface QueryTokensParams {
@@ -137,6 +147,7 @@ export interface UpdateTokenResult {
   theme?: string
   tokens: DesignToken[]
   tokenThemes: string[]
+  diagnostics?: MutationDiagnostics
 }
 
 export interface DesignRulesResult {
@@ -639,6 +650,38 @@ export class LocalMcpBridge {
     }
   }
 
+  private async buildDiagnostics(
+    discovery: RuntimeDiscovery,
+    hints: TokenHint[],
+    lintIssueCount?: number,
+  ): Promise<MutationDiagnostics> {
+    let tokenDelta: MutationDiagnostics['tokenDelta']
+    try {
+      if (discovery.mode === 'live' && discovery.runtime) {
+        const diff = await this.fetchJson<TokenDiffReport>(`http://127.0.0.1:${discovery.runtime.port}/api/tokens/diff`)
+        tokenDelta = toTokenDeltaSummary(diff)
+      } else {
+        const engine = this.getEngine(discovery.workspaceRoot)
+        tokenDelta = toTokenDeltaSummary(engine.getTokenDiff())
+      }
+    } catch {
+      /* optional diagnostic metadata */
+    }
+    return {
+      ...(hints.length > 0 ? { tokenHints: hints } : {}),
+      ...(tokenDelta ? { tokenDelta } : {}),
+      ...(lintIssueCount !== undefined ? { lintIssueCount } : {}),
+    }
+  }
+
+  private readActiveTokens(discovery: RuntimeDiscovery): DesignToken[] {
+    if (this.engine && this.engine.workspaceRoot === path.resolve(discovery.workspaceRoot)) {
+      return this.engine.getTokens()
+    }
+    const engine = this.getEngine(discovery.workspaceRoot)
+    return engine.getTokens()
+  }
+
   async writeHtml(artifactId: string, html: string, intent?: string): Promise<WriteHtmlResult> {
     const safeId = validateArtifactId(artifactId)
     validateHtmlGuardrails(html)
@@ -653,11 +696,14 @@ export class LocalMcpBridge {
         },
       )
       const lint = this.checkTokens(safeId, discovery.workspaceRoot)
+      const hints = suggestTokenHints(html, this.readActiveTokens(discovery))
+      const diagnostics = await this.buildDiagnostics(discovery, hints, lint.issues.length)
       return {
         ok: true,
         mode: 'live',
         artifact: res.artifact,
         lint,
+        diagnostics,
       }
     }
 
@@ -675,11 +721,14 @@ export class LocalMcpBridge {
     }
     await updated.flushPromise
     const lint = checkTokens(updated.entry.artifact, updated.entry.html, engine.getTokensCss())
+    const hints = suggestTokenHints(html, engine.getTokens())
+    const diagnostics = await this.buildDiagnostics(discovery, hints, lint.issues.length)
     return {
       ok: true,
       mode: 'headless',
       artifact: updated.entry.artifact,
       lint,
+      diagnostics,
     }
   }
 
@@ -749,6 +798,11 @@ export class LocalMcpBridge {
           ...(params.intent ? { intent: params.intent } : {}),
         }),
       })
+      const diagnostics = await this.buildDiagnostics(
+        discovery,
+        [],
+        res.lintReports.reduce((acc, r) => acc + r.issues.length, 0),
+      )
       return {
         name: res.name,
         mode: 'live',
@@ -756,6 +810,7 @@ export class LocalMcpBridge {
         artifacts: res.artifacts,
         updatedFiles: res.updatedFiles,
         lintReports: res.lintReports,
+        diagnostics,
       }
     }
 
@@ -802,6 +857,12 @@ export class LocalMcpBridge {
 
     await Promise.all(flushes)
 
+    const diagnostics = await this.buildDiagnostics(
+      discovery,
+      [],
+      lintReports.reduce((acc, r) => acc + r.issues.length, 0),
+    )
+
     return {
       name: baseName,
       mode: 'headless',
@@ -809,6 +870,7 @@ export class LocalMcpBridge {
       artifacts,
       updatedFiles,
       lintReports,
+      diagnostics,
     }
   }
 
@@ -928,6 +990,7 @@ export class LocalMcpBridge {
         }
       }
 
+      const diagnostics = await this.buildDiagnostics(discovery, [])
       return {
         ok: true,
         mode: 'live',
@@ -936,6 +999,7 @@ export class LocalMcpBridge {
         ...(theme ? { theme } : {}),
         tokens: outTokens,
         tokenThemes: themesOf(outTokens),
+        diagnostics,
       }
     }
 
@@ -946,6 +1010,7 @@ export class LocalMcpBridge {
     }
     const updated = engine.updateTokenImmediate(name, value, theme)
     await updated.flushPromise
+    const diagnostics = await this.buildDiagnostics(discovery, [])
     return {
       ok: true,
       mode: 'headless',
@@ -954,6 +1019,7 @@ export class LocalMcpBridge {
       ...(theme ? { theme } : {}),
       tokens: updated.tokens,
       tokenThemes: updated.tokenThemes,
+      diagnostics,
     }
   }
 
@@ -989,14 +1055,23 @@ export class LocalMcpBridge {
   async patchNode(artifactId: string, op: DomPatchOp, intent?: string): Promise<DomPatchResult> {
     const safeId = validateArtifactId(artifactId)
     const discovery = await this.resolveRuntime()
+    const hints =
+      op.action === 'update_styles'
+        ? suggestTokenHints(op.payload as Record<string, string | number | null>, this.readActiveTokens(discovery))
+        : op.action === 'insert_html' && typeof op.payload.html === 'string'
+          ? suggestTokenHints(op.payload.html, this.readActiveTokens(discovery))
+          : []
+
     if (discovery.mode === 'live' && discovery.runtime) {
-      return this.fetchJson<DomPatchResult>(
+      const res = await this.fetchJson<DomPatchResult>(
         `http://127.0.0.1:${discovery.runtime.port}/api/frames/${encodeURIComponent(safeId)}/patch`,
         {
           method: 'POST',
           body: JSON.stringify({ ...op, ...(intent ? { intent } : {}) }),
         },
       )
+      const diagnostics = await this.buildDiagnostics(discovery, hints)
+      return { ...res, diagnostics }
     }
 
     const engine = this.getEngine(discovery.workspaceRoot)
@@ -1026,7 +1101,88 @@ export class LocalMcpBridge {
       if (touched.size > 0) this.aiUndo.push(intent, touched)
     }
     await flushPromise
-    return result
+    const diagnostics = await this.buildDiagnostics(discovery, hints)
+    return { ...result, diagnostics }
+  }
+
+  async batchPatch(
+    artifactId: string,
+    operations: readonly BatchPatchOperation[],
+    intent: string,
+  ): Promise<BatchPatchResult> {
+    const safeId = validateArtifactId(artifactId)
+    if (!Array.isArray(operations) || operations.length === 0) {
+      return {
+        ok: false,
+        disposition: 'REFUSED',
+        appliedCount: 0,
+        failedIndex: 0,
+        reason: 'batch_patch requires a non-empty operations array.',
+        updatedFiles: [],
+      }
+    }
+    const cleanIntent = intent.trim()
+    if (!cleanIntent) {
+      return {
+        ok: false,
+        disposition: 'REFUSED',
+        appliedCount: 0,
+        reason: 'batch_patch requires a non-empty intent.',
+        updatedFiles: [],
+      }
+    }
+
+    const discovery = await this.resolveRuntime()
+    const activeTokens = this.readActiveTokens(discovery)
+    const hints: TokenHint[] = []
+    for (const op of operations) {
+      if (op.styles) hints.push(...suggestTokenHints(op.styles, activeTokens))
+      if (typeof op.html === 'string') hints.push(...suggestTokenHints(op.html, activeTokens))
+      if (hints.length >= 5) break
+    }
+    const cappedHints = hints.slice(0, 5)
+
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<BatchPatchResult>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/frames/${encodeURIComponent(safeId)}/batch-patch`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ operations, intent: cleanIntent }),
+        },
+      )
+      const diagnostics = await this.buildDiagnostics(discovery, cappedHints)
+      return { ...res, diagnostics: res.diagnostics ?? diagnostics }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const entry = engine.getArtifactEntry(safeId)
+    const beforeMap = new Map<string, string | null>()
+    if (entry) {
+      const candidates = [
+        entry.artifact.htmlPath,
+        ...findSiblingHtmlFiles(engine.artifactsDir, entry.artifact.name),
+        path.join(engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+      ]
+      for (const candidate of candidates) {
+        const resolved = path.resolve(candidate)
+        if (beforeMap.has(resolved)) continue
+        beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+      }
+    }
+
+    const { result, flushPromise } = engine.batchPatchArtifactImmediate(safeId, operations)
+    if (result.ok) {
+      const touched = new Map<string, string | null>()
+      for (const f of result.updatedFiles) {
+        const resolved = path.resolve(f)
+        touched.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+      }
+      if (touched.size > 0) this.aiUndo.push(cleanIntent, touched)
+    }
+    await flushPromise
+    const diagnostics = await this.buildDiagnostics(discovery, cappedHints)
+    return { ...result, diagnostics }
   }
 
   async undoLastAiEdit(): Promise<{
@@ -1192,22 +1348,56 @@ export class LocalMcpBridge {
     }
   }
 
-  async inspectLayout(
+  private async tryLiveComputedBounds(
+    port: number,
     artifactId: string,
-    viewport?: { width?: number; height?: number },
-  ): Promise<LayoutInspectionReport> {
-    const safeId = validateArtifactId(artifactId)
-    const width = Math.max(100, Math.round(viewport?.width ?? 1280))
-    const height = Math.max(100, Math.round(viewport?.height ?? 800))
+    width: number,
+    height: number,
+  ): Promise<{ result: ComputedBoundsResult | null; timedOut: boolean }> {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/frames/${encodeURIComponent(artifactId)}/computed-bounds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ width, height, allowHeadlessFallback: false, timeoutMs: 100 }),
+        signal: AbortSignal.timeout(500),
+      })
+      if (!res.ok) return { result: null, timedOut: false }
+      const data = (await res.json()) as Partial<ComputedBoundsResult> & { ok?: boolean }
+      if (data.source === 'live-iframe' && Array.isArray(data.nodes)) {
+        return {
+          result: {
+            artifactId,
+            source: 'live-iframe',
+            viewport: data.viewport ?? { width, height },
+            horizontalOverflow: Boolean(data.horizontalOverflow),
+            nodes: data.nodes,
+            issues: Array.isArray(data.issues) ? data.issues : [],
+          },
+          timedOut: false,
+        }
+      }
+      return { result: null, timedOut: Boolean(data.liveTimedOut) }
+    } catch {
+      return { result: null, timedOut: false }
+    }
+  }
 
-    return this.withRenderedPage(safeId, width, height, async (page) => {
+  private async computeHeadlessBounds(
+    artifactId: string,
+    width: number,
+    height: number,
+    liveTimedOut: boolean,
+  ): Promise<ComputedBoundsResult> {
+    return this.withRenderedPage(artifactId, width, height, async (page) => {
       const evaluated = await page.evaluate(
         (vpWidth: number, vpHeight: number) => {
           const issues: LayoutIssue[] = []
-          const nodes: LayoutInspectionReport['nodes'] = []
+          const nodes: ComputedBoundsNode[] = []
 
           const rootScrollWidth = document.documentElement.scrollWidth
-          if (rootScrollWidth > vpWidth + 1) {
+          const rootClientWidth = document.documentElement.clientWidth
+          const docHorizontalOverflow = rootScrollWidth > Math.max(vpWidth, rootClientWidth) + 1
+          if (docHorizontalOverflow) {
             issues.push({
               nodeId: 'document',
               kind: 'horizontal_scroll',
@@ -1215,6 +1405,7 @@ export class LocalMcpBridge {
             })
           }
 
+          let anyNodeOverflowX = false
           const elements = document.querySelectorAll('[data-doop-id]')
           for (const el of elements) {
             const nodeId = el.getAttribute('data-doop-id') ?? ''
@@ -1228,14 +1419,36 @@ export class LocalMcpBridge {
               width: Math.round(r.width * 100) / 100,
               height: Math.round(r.height * 100) / 100,
             }
+            const cs = window.getComputedStyle(el)
+            const scrollWidth = el.scrollWidth
+            const clientWidth = el.clientWidth
+            const scrollHeight = el.scrollHeight
+            const clientHeight = el.clientHeight
+            const nodeOverflowX = clientWidth > 0 && scrollWidth > clientWidth + 1
+            if (nodeOverflowX) anyNodeOverflowX = true
+
             nodes.push({
               nodeId,
               tag,
               ...(field ? { field } : {}),
               rect,
+              scrollWidth,
+              clientWidth,
+              scrollHeight,
+              clientHeight,
+              horizontalOverflow: nodeOverflowX,
+              computedStyles: {
+                display: cs.display,
+                position: cs.position,
+                color: cs.color,
+                backgroundColor: cs.backgroundColor,
+                fontSize: cs.fontSize,
+                fontFamily: cs.fontFamily,
+                overflowX: cs.overflowX,
+                overflowY: cs.overflowY,
+              },
             })
 
-            const cs = window.getComputedStyle(el)
             if ((r.width <= 0 || r.height <= 0) && cs.display !== 'none' && tag !== 'br' && tag !== 'wbr') {
               issues.push({
                 nodeId,
@@ -1255,34 +1468,80 @@ export class LocalMcpBridge {
 
             const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis'
             const clipsY = cs.overflowY === 'hidden' || cs.overflowY === 'clip'
-            if (el.clientWidth > 0 && clipsX && el.scrollWidth > el.clientWidth + 1) {
+            if (nodeOverflowX && (clipsX || scrollWidth > vpWidth + 1)) {
               issues.push({
                 nodeId,
                 kind: 'text_overflow',
-                detail: `<${tag}> horizontal content (${el.scrollWidth}px) overflows clientWidth (${el.clientWidth}px).`,
+                detail: `<${tag}> horizontal content (${scrollWidth}px) overflows clientWidth (${clientWidth}px).`,
               })
-            } else if (el.clientHeight > 0 && clipsY && el.scrollHeight > el.clientHeight + 1) {
+            } else if (clientHeight > 0 && clipsY && scrollHeight > clientHeight + 1) {
               issues.push({
                 nodeId,
                 kind: 'text_overflow',
-                detail: `<${tag}> vertical content (${el.scrollHeight}px) overflows clientHeight (${el.clientHeight}px).`,
+                detail: `<${tag}> vertical content (${scrollHeight}px) overflows clientHeight (${clientHeight}px).`,
               })
             }
           }
 
-          return { issues, nodes }
+          return {
+            horizontalOverflow: docHorizontalOverflow || anyNodeOverflowX,
+            issues,
+            nodes,
+          }
         },
         width,
         height,
       )
 
       return {
-        artifactId: safeId,
+        artifactId,
+        source: 'headless-fallback',
+        ...(liveTimedOut ? { liveTimedOut: true } : {}),
         viewport: { width, height },
-        issues: evaluated.issues,
+        horizontalOverflow: evaluated.horizontalOverflow,
         nodes: evaluated.nodes,
+        issues: evaluated.issues,
       }
     })
+  }
+
+  async getComputedBounds(
+    artifactId: string,
+    viewport?: { width?: number; height?: number; skipLiveRpc?: boolean; liveTimedOut?: boolean },
+  ): Promise<ComputedBoundsResult> {
+    const safeId = validateArtifactId(artifactId)
+    const width = Math.max(100, Math.round(viewport?.width ?? 1280))
+    const height = Math.max(100, Math.round(viewport?.height ?? 800))
+    let liveTimedOut = Boolean(viewport?.liveTimedOut)
+    if (!viewport?.skipLiveRpc) {
+      const discovery = await this.resolveRuntime()
+      if (discovery.mode === 'live' && discovery.runtime) {
+        const live = await this.tryLiveComputedBounds(discovery.runtime.port, safeId, width, height)
+        if (live.result) return live.result
+        liveTimedOut = live.timedOut
+      }
+    }
+    return this.computeHeadlessBounds(safeId, width, height, liveTimedOut)
+  }
+
+  async inspectLayout(
+    artifactId: string,
+    viewport?: { width?: number; height?: number },
+  ): Promise<LayoutInspectionReport> {
+    const bounds = await this.getComputedBounds(artifactId, viewport)
+    return {
+      artifactId: bounds.artifactId,
+      source: bounds.source,
+      ...(bounds.liveTimedOut ? { liveTimedOut: true } : {}),
+      viewport: bounds.viewport,
+      issues: bounds.issues,
+      nodes: bounds.nodes.map(({ nodeId, tag, field, rect }) => ({
+        nodeId,
+        tag,
+        ...(field ? { field } : {}),
+        rect,
+      })),
+    }
   }
 
   async captureScreenshot(artifactId: string, options: ScreenshotOptions = {}): Promise<ScreenshotResult> {

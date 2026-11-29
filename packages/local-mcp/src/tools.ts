@@ -1,5 +1,10 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
-import { LOCAL_MCP_TOOLS, type DomPatchOp, type LocalMcpToolName } from '../../local-contracts/src/index.ts'
+import {
+  LOCAL_MCP_TOOLS,
+  type BatchPatchOperation,
+  type DomPatchOp,
+  type LocalMcpToolName,
+} from '../../local-contracts/src/index.ts'
 import { TOKEN_TYPES, isTokenType, type TokenType } from '../../../shared/designTokens.ts'
 import type { LocalMcpBridge } from './bridge.ts'
 
@@ -441,6 +446,115 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           payload: args.payload,
         },
         intent,
+      )
+      return jsonTextResult(result)
+    },
+  },
+
+  batch_patch: {
+    name: 'batch_patch',
+    description:
+      'Transactionally apply multiple DOM operations targeting immutable data-doop-id attributes in a single atomic batch. Commits all edits in one undo entry or rolls back completely with failedIndex and reason.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        artifactId: {
+          type: 'string',
+          description: 'Target artifact id without .html extension.',
+        },
+        operations: {
+          type: 'array',
+          minItems: 1,
+          description: 'Ordered array of node mutations to apply transactionally.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Target element data-doop-id value.' },
+              styles: { type: 'object', additionalProperties: true },
+              attrs: { type: 'object', additionalProperties: true },
+              html: { type: 'string' },
+              text: { type: 'string' },
+              delete: { type: 'boolean' },
+              positionMode: {
+                type: 'object',
+                properties: {
+                  mode: { type: 'string', enum: ['flow', 'pinned'] },
+                  x: { type: 'number' },
+                  y: { type: 'number' },
+                },
+                required: ['mode'],
+                additionalProperties: false,
+              },
+            },
+            required: ['id'],
+            additionalProperties: false,
+          },
+        },
+        intent: {
+          type: 'string',
+          description: 'Required short label summarizing this batch edit for one-click AI undo.',
+        },
+      },
+      required: ['artifactId', 'operations', 'intent'],
+      additionalProperties: false,
+    },
+    handler: async (args, bridge) => {
+      const artifactId = requireString(args, 'artifactId')
+      const intent = requireString(args, 'intent')
+      if (!Array.isArray(args.operations) || args.operations.length === 0) {
+        throw new Error('Parameter "operations" must be a non-empty array.')
+      }
+      const operations = args.operations.map((rawOp, idx) => {
+        if (!isPlainObject(rawOp)) {
+          throw new Error(`Operation at index ${idx} must be an object.`)
+        }
+        return rawOp as unknown as BatchPatchOperation
+      })
+      const result = await bridge.batchPatch(artifactId, operations, intent)
+      return {
+        ...(result.ok ? {} : { isError: true }),
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      }
+    },
+  },
+
+  get_computed_bounds: {
+    name: 'get_computed_bounds',
+    description:
+      'Read real computed bounding boxes, scrollWidth/clientWidth, and horizontalOverflow from the live canvas iframe over WebSocket (100ms timeout) with lazy headless fallback.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        artifactId: {
+          type: 'string',
+          description: 'Artifact id without .html extension.',
+        },
+        width: {
+          type: 'number',
+          description: 'Viewport width in CSS pixels for headless fallback (default 1280).',
+        },
+        height: {
+          type: 'number',
+          description: 'Viewport height in CSS pixels for headless fallback (default 800).',
+        },
+      },
+      required: ['artifactId'],
+      additionalProperties: false,
+    },
+    handler: async (args, bridge) => {
+      const artifactId = requireString(args, 'artifactId')
+      const width = optionalNumber(args, 'width')
+      const height = optionalNumber(args, 'height')
+      const result = await bridge.getComputedBounds(
+        artifactId,
+        width !== undefined || height !== undefined
+          ? { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }
+          : undefined,
       )
       return jsonTextResult(result)
     },

@@ -4,6 +4,8 @@ import { nanoid } from 'nanoid'
 import { stringify as yamlStringify } from 'yaml'
 import {
   AiUndoRingBuffer,
+  DEFAULT_UI_DEBOUNCE_MS,
+  DebouncedHashGuardedWriter,
   DesignEngine,
   STARTER_ARTIFACT_HTML,
   applyDomPatch,
@@ -14,9 +16,16 @@ import {
   initializeStarterWorkspace,
   inspectWorkspaceReadiness,
   renderPreviewDocument,
+  type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
-import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../packages/local-contracts/src/index.ts'
+import type {
+  BatchPatchOperation,
+  BatchPatchResult,
+  DesignArtifact,
+  DomPatchOp,
+  DomPatchResult,
+} from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
 import {
   DEFAULT_THEME,
@@ -51,7 +60,10 @@ import {
   type CanvasMeta,
   type CanvasPageInfo,
   type Frame,
+  type MissingTokenReference,
   type ServerMessage,
+  type TokenDiffReport,
+  type TokenGardenReport,
   type WorkspaceInfo,
 } from '../shared/types.ts'
 import { readWorkspaceRegistry, recordRecentWorkspace } from './workspaceRegistry.ts'
@@ -144,6 +156,7 @@ class LocalStore {
   private workspaceChangeListeners = new Set<(workspaceRoot: string) => void>()
   private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
   private aiUndo = new AiUndoRingBuffer(20)
+  private debouncedWriter: DebouncedHashGuardedWriter | null = null
 
   onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
     this.broadcastListeners.add(listener)
@@ -310,9 +323,29 @@ class LocalStore {
     })
 
     engine.startWatch()
+    this.debouncedWriter = new DebouncedHashGuardedWriter({
+      debounceMs: DEFAULT_UI_DEBOUNCE_MS,
+      recordSelfWrite: (absPath, content) => {
+        this.engine?.recordSelfWrite(absPath, content)
+      },
+      onConflict: (detail) => {
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'write:conflict',
+          target: detail.target,
+          id: detail.id,
+          reason: detail.reason,
+          diskHash: detail.diskHash,
+          expectedHash: detail.expectedHash,
+        })
+      },
+    })
   }
 
   close(): void {
+    if (this.debouncedWriter) {
+      this.debouncedWriter.close()
+      this.debouncedWriter = null
+    }
     if (this.engineUnsub) {
       this.engineUnsub()
       this.engineUnsub = null
@@ -344,6 +377,126 @@ class LocalStore {
 
   getEchoSuppressedCount(): number {
     return this.engine ? this.engine.getEchoSuppressedCount() : 0
+  }
+
+  snapshotBaseTokens(): void {
+    this.engine?.snapshotBaseTokens()
+  }
+
+  getTokenDiff(): TokenDiffReport {
+    if (!this.engine) {
+      return {
+        added: [],
+        edited: [],
+        removed: [],
+        unused: [],
+        summary: 'Tokens: +0 new · 0 edited',
+        baselineTokens: [],
+        sessionOverrideCss: '',
+      }
+    }
+    return this.engine.getTokenDiff()
+  }
+
+  setSessionOverrideCss(css: string): { sessionOverrideCss: string; diff: TokenDiffReport } {
+    if (!this.engine) {
+      return {
+        sessionOverrideCss: css,
+        diff: this.getTokenDiff(),
+      }
+    }
+    this.engine.setSessionOverrideCss(css)
+    const diff = this.engine.getTokenDiff()
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (canvas) {
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'tokens',
+        tokens: canvas.tokens ?? [],
+        themes: canvas.tokenThemes ?? [],
+        actor: ENGINE_ACTOR,
+      })
+    }
+    return { sessionOverrideCss: css, diff }
+  }
+
+  findMissingTokens(): MissingTokenReference[] {
+    return this.engine ? this.engine.findMissingTokens() : []
+  }
+
+  gardenTokens(): TokenGardenReport {
+    if (!this.engine) {
+      return { duplicates: [], unused: [], totalTokens: 0 }
+    }
+    return this.engine.gardenTokens()
+  }
+
+  async resolveMissingTokensBulk(
+    replacements: Readonly<Record<string, string>>,
+    intent = 'Resolve missing design tokens',
+  ): Promise<{
+    ok: boolean
+    updatedFiles: string[]
+    changedArtifacts: string[]
+    aiUndo: AiUndoState
+    missing: MissingTokenReference[]
+  }> {
+    if (!this.engine) {
+      return { ok: false, updatedFiles: [], changedArtifacts: [], aiUndo: this.getAiUndoState(), missing: [] }
+    }
+
+    const beforeMap = new Map<string, string | null>()
+    for (const artifact of this.engine.listArtifacts()) {
+      const entry = this.engine.getArtifactEntry(artifact.id)
+      if (entry) {
+        beforeMap.set(path.resolve(artifact.htmlPath), entry.html)
+      }
+    }
+
+    const { updatedFiles, changedArtifacts, flushPromise } = this.engine.resolveMissingTokensBulkImmediate(replacements)
+    if (updatedFiles.length > 0) {
+      const snapshotFiles = new Map<string, string | null>()
+      for (const filePath of updatedFiles) {
+        const resolved = path.resolve(filePath)
+        snapshotFiles.set(resolved, beforeMap.get(resolved) ?? null)
+      }
+      this.aiUndo.push(intent.trim() || 'Resolve missing design tokens', snapshotFiles)
+      this.broadcastAiUndo()
+
+      for (const changed of changedArtifacts) {
+        this.syncFrameInCanvas(changed.artifactId, changed.html)
+      }
+    }
+
+    await flushPromise
+    return {
+      ok: true,
+      updatedFiles,
+      changedArtifacts: changedArtifacts.map((c) => c.artifactId),
+      aiUndo: this.getAiUndoState(),
+      missing: this.engine.findMissingTokens(),
+    }
+  }
+
+  reloadActiveWorkspaceInPlace(): {
+    workspace: WorkspaceInfo
+    canvas: Canvas
+    aiUndo: AiUndoState
+  } {
+    this.init(this.workspaceRoot)
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)!
+    const workspace = this.getWorkspaceInfo()
+    const aiUndo = this.getAiUndoState()
+    const loadedPageIds = canvasPages(canvas).map((page) => page.id)
+
+    this.emitBroadcast(DEFAULT_CANVAS_ID, {
+      type: 'workspace:switched',
+      canvas: withWireComponents(canvas),
+      loadedPageIds,
+      workspace,
+      aiUndo,
+    })
+
+    return { workspace, canvas, aiUndo }
   }
 
   switchWorkspace(targetPath: string): {
@@ -844,6 +997,181 @@ class LocalStore {
     }
 
     return this.patchNode(frameId, op)
+  }
+
+  async batchPatchAsync(
+    frameId: string,
+    operations: readonly BatchPatchOperation[],
+    intent: string,
+  ): Promise<BatchPatchResult> {
+    const entry = this.engine?.getArtifactEntry(frameId)
+    if (!this.engine || !entry) {
+      return {
+        ok: false,
+        disposition: 'REFUSED',
+        appliedCount: 0,
+        failedIndex: 0,
+        reason: `Artifact "${frameId}" not found.`,
+        updatedFiles: [],
+      }
+    }
+
+    const candidatePaths = [
+      entry.artifact.htmlPath,
+      ...findSiblingHtmlFiles(this.engine.artifactsDir, entry.artifact.name),
+      path.join(this.engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+    ]
+    const beforeMap = new Map<string, string | null>()
+    for (const candidatePath of candidatePaths) {
+      const resolved = path.resolve(candidatePath)
+      if (beforeMap.has(resolved)) continue
+      beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+    }
+
+    const { result, flushPromise } = this.engine.batchPatchArtifactImmediate(frameId, operations)
+    if (result.ok) {
+      const cleanIntent = intent.trim()
+      if (cleanIntent) {
+        const updatedSet = new Set(result.updatedFiles.map((f) => path.resolve(f)))
+        const touchedMap = new Map<string, string | null>()
+        for (const resolved of updatedSet) {
+          touchedMap.set(
+            resolved,
+            beforeMap.has(resolved)
+              ? beforeMap.get(resolved)!
+              : existsSync(resolved)
+                ? readFileSync(resolved, 'utf8')
+                : null,
+          )
+        }
+        if (touchedMap.size > 0) {
+          this.aiUndo.push(cleanIntent, touchedMap)
+          this.broadcastAiUndo()
+        }
+      }
+
+      const now = Date.now()
+      const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+      if (canvas) {
+        const broadcastedFrames = new Set<string>()
+        for (const updatedPath of result.updatedFiles) {
+          const resolved = path.resolve(updatedPath)
+          for (const candidate of canvas.frames) {
+            if (broadcastedFrames.has(candidate.id)) continue
+            const candEntry = this.engine.getArtifactEntry(candidate.id)
+            if (candEntry && path.resolve(candEntry.artifact.htmlPath) === resolved) {
+              candidate.html = candEntry.html
+              candidate.updatedAt = now
+              candidate.updatedBy = DEFAULT_ACTOR_NAME
+              canvas.updatedAt = now
+              broadcastedFrames.add(candidate.id)
+              this.emitBroadcast(DEFAULT_CANVAS_ID, {
+                type: 'frame:updated',
+                frame: candidate,
+                actor: ENGINE_ACTOR,
+              })
+            }
+          }
+        }
+      }
+    }
+
+    await flushPromise
+    return result
+  }
+
+  async uiEditFrame(
+    frameId: string,
+    input: UpdateFramePatch & { baseHash?: string | null; flush?: boolean },
+  ): Promise<{ ok: boolean; frame?: Frame; write?: DebouncedWriteResult; error?: string }> {
+    const canvasId = this.frameIndex.get(frameId)
+    if (!canvasId) return { ok: false, error: 'frame not found' }
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return { ok: false, error: 'canvas not found' }
+    const frame = canvas.frames.find((candidate) => candidate.id === frameId)
+    if (!frame) return { ok: false, error: 'frame not found' }
+
+    const now = Date.now()
+    if (input.name !== undefined) frame.name = input.name
+    if (typeof input.x === 'number' && Number.isFinite(input.x)) frame.x = input.x
+    if (typeof input.y === 'number' && Number.isFinite(input.y)) frame.y = input.y
+    if (typeof input.width === 'number' && Number.isFinite(input.width)) frame.width = input.width
+    if (typeof input.height === 'number' && Number.isFinite(input.height)) frame.height = input.height
+    if (input.html !== undefined) {
+      frame.html = input.html
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+        const entry = this.engine.getArtifactEntry(frameId)
+        if (entry) {
+          entry.html = input.html
+          this.engine.getTokenUsageIndex().updateArtifact(frameId, input.html)
+        }
+      }
+    }
+    frame.updatedAt = now
+    frame.updatedBy = DEFAULT_ACTOR_NAME
+    canvas.updatedAt = now
+
+    this.emitBroadcast(canvasId, {
+      type: 'frame:updated',
+      frame,
+      actor: ENGINE_ACTOR,
+    })
+
+    if (input.html !== undefined && canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter) {
+      const entry = this.engine.getArtifactEntry(frameId)
+      if (entry) {
+        const write = await this.debouncedWriter.schedule({
+          key: `frame:${frameId}`,
+          absPath: entry.artifact.htmlPath,
+          content: input.html,
+          baseHash: input.baseHash,
+          target: 'frame',
+          id: frameId,
+          flush: input.flush,
+        })
+        return { ok: write.ok, frame, write }
+      }
+    }
+
+    return { ok: true, frame }
+  }
+
+  async uiEditToken(
+    canvasId: string,
+    input: { name: string; value: string; theme?: string; baseHash?: string | null; flush?: boolean },
+  ): Promise<{ ok: boolean; tokens?: DesignToken[]; write?: DebouncedWriteResult; error?: string }> {
+    const out = this.applySetToken(
+      canvasId,
+      input.name,
+      input.theme ? { themes: { [input.theme]: input.value } } : { value: input.value },
+      false,
+    )
+    if (!out) return { ok: false, error: 'canvas not found' }
+    if (out.result.result === 'error') {
+      return { ok: false, error: out.result.message }
+    }
+    const canvas = this.canvases.get(canvasId)
+    this.emitBroadcast(canvasId, {
+      type: 'tokens',
+      tokens: out.tokens,
+      themes: canvas?.tokenThemes ?? [],
+      actor: ENGINE_ACTOR,
+    })
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter && out.cssChanged) {
+      const write = await this.debouncedWriter.schedule({
+        key: `tokens:${canvasId}`,
+        absPath: this.engine.tokensCssPath,
+        content: this.engine.getTokensCss(),
+        baseHash: input.baseHash,
+        target: 'tokens',
+        id: input.name,
+        flush: input.flush,
+      })
+      return { ok: write.ok, tokens: out.tokens, write }
+    }
+
+    return { ok: true, tokens: out.tokens }
   }
 
   async undoLastAiEdit(): Promise<{

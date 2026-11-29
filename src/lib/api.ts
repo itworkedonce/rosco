@@ -28,6 +28,11 @@ import type {
   GithubImportRunner,
   LibraryPublishPolicy,
   LinkSharingPolicy,
+  MissingTokenReference,
+  PluginSummary,
+  SessionStateInfo,
+  TokenDiffReport,
+  TokenGardenReport,
   WireCanvas,
   WorkspaceDetail,
   WorkspaceInfo,
@@ -155,7 +160,13 @@ import type {
 import type { CanvasSkills, Skill, SkillInput, SkillPatch } from '../../shared/skills'
 import type { AgentRole } from '../../shared/agents'
 import type { DesignToken, DesignTokenInput, ThemeRename, TokenEdit, TokenResult } from '../../shared/designTokens'
-import type { DomPatchOp, DomPatchResult } from '../../packages/local-contracts/src/index'
+import type {
+  BatchPatchOperation,
+  BatchPatchResult,
+  ComputedBoundsResult,
+  DomPatchOp,
+  DomPatchResult,
+} from '../../packages/local-contracts/src/index'
 
 export type HomeActivity = ActivityItem & { canvasId: string; canvasName: string }
 
@@ -742,6 +753,92 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...op, ...(intent ? { intent } : {}) }),
     }),
+  batchPatch: (frameId: string, operations: readonly BatchPatchOperation[], intent: string) =>
+    req<BatchPatchResult>(`/api/frames/${encodeURIComponent(frameId)}/batch-patch`, {
+      method: 'POST',
+      body: JSON.stringify({ operations, intent }),
+    }),
+  debouncedFrameEdit: (frameId: string, patch: Partial<Frame> & { baseHash?: string | null; flush?: boolean }) =>
+    req<{ ok: boolean; frame?: Frame; write?: { ok: boolean; conflict?: boolean; reason?: string } }>(
+      `/api/frames/${encodeURIComponent(frameId)}/ui-edit`,
+      {
+        method: 'POST',
+        body: JSON.stringify(patch),
+      },
+    ),
+  debouncedTokenEdit: (
+    canvasId: string,
+    input: { name: string; value: string; theme?: string; baseHash?: string | null; flush?: boolean },
+  ) =>
+    req<{ ok: boolean; tokens?: DesignToken[]; write?: { ok: boolean; conflict?: boolean; reason?: string } }>(
+      `/api/canvases/${encodeURIComponent(canvasId)}/tokens/ui-edit`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    ),
+  getComputedBounds: (frameId: string, opts?: { width?: number; height?: number; timeoutMs?: number }) =>
+    req<ComputedBoundsResult>(`/api/frames/${encodeURIComponent(frameId)}/computed-bounds`, {
+      method: 'POST',
+      body: JSON.stringify(opts ?? {}),
+    }),
+  getTokenDiff: () => req<TokenDiffReport>('/api/tokens/diff'),
+  setSessionOverrideCss: (css: string) =>
+    req<{ sessionOverrideCss: string; diff: TokenDiffReport }>('/api/tokens/session-override', {
+      method: 'PUT',
+      body: JSON.stringify({ css }),
+    }),
+  getMissingTokens: () => req<{ missing: MissingTokenReference[] }>('/api/tokens/missing'),
+  resolveMissingTokens: (replacements: Readonly<Record<string, string>>, intent?: string) =>
+    req<{
+      ok: boolean
+      updatedFiles: string[]
+      changedArtifacts: string[]
+      aiUndo: AiUndoState
+      missing: MissingTokenReference[]
+    }>('/api/tokens/resolve-missing', {
+      method: 'POST',
+      body: JSON.stringify({ replacements, ...(intent ? { intent } : {}) }),
+    }),
+  gardenTokens: () => req<TokenGardenReport>('/api/tokens/garden'),
+  getSessionState: () => req<SessionStateInfo>('/api/sessions'),
+  createParallelSession: (input: { name: string; useWorktree?: boolean; worktreePath?: string; baseRef?: string }) =>
+    req<{ ok: boolean; session: SessionStateInfo }>('/api/sessions/parallel', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  checkpointSession: (message?: string) =>
+    req<{
+      ok: boolean
+      checkpoint: { committed: boolean; sha: string | null; branch: string | null; message: string }
+      session: SessionStateInfo
+    }>('/api/sessions/checkpoint', {
+      method: 'POST',
+      body: JSON.stringify(message ? { message } : {}),
+    }),
+  createLiveSession: (roomId?: string) =>
+    req<{ ok: boolean; roomId: string; session: SessionStateInfo }>('/api/sessions/live', {
+      method: 'POST',
+      body: JSON.stringify(roomId ? { roomId } : {}),
+    }),
+  switchSession: (input: { branch?: string; worktreePath?: string; roomId?: string | null }) =>
+    req<{ ok: boolean; session: SessionStateInfo }>('/api/sessions/switch', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  listPlugins: () => req<{ plugins: PluginSummary[] }>('/api/plugins'),
+  reloadPlugins: () => req<{ ok: boolean; plugins: PluginSummary[] }>('/api/plugins/reload', { method: 'POST' }),
+  getPluginSource: (id: string) =>
+    req<{
+      id: string
+      name: string
+      sourcePath: string
+      source: string
+      contract: string
+      contractVersion: string
+      ok: boolean
+      error?: string
+    }>(`/api/plugins/${encodeURIComponent(id)}/source`),
   getLocalWorkspace: () => req<WorkspaceInfo & { aiUndo: AiUndoState; echoSuppressedCount: number }>('/api/workspace'),
   switchWorkspace: (targetPath: string) =>
     req<{ ok: boolean; workspace: WorkspaceInfo; canvas: WireCanvas; aiUndo: AiUndoState }>('/api/workspace/switch', {

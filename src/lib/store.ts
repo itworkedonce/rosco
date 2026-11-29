@@ -17,12 +17,17 @@ import type {
   GuidelineDoc,
   MemoryProposal,
   MemoryReference,
+  MissingTokenReference,
   PeerViewport,
+  PluginSummary,
   Presence,
+  SessionStateInfo,
   TaskFeedback,
+  TokenDiffReport,
   WorkspaceInfo,
   WireCanvas,
   WireFrame,
+  WriteConflictNotice,
 } from '../../shared/types'
 import { roleAllows, type CanvasRole } from '../../shared/canvasRole'
 import type { SnapGuide } from './snap'
@@ -257,8 +262,26 @@ export interface State {
   setReferenceLocal(id: string, reference: MemoryReference | null): void
   workspace: WorkspaceInfo | null
   aiUndo: AiUndoState
+  session: SessionStateInfo | null
+  tokenDiff: TokenDiffReport | null
+  missingTokens: MissingTokenReference[]
+  plugins: PluginSummary[]
+  compareBaseline: boolean
+  missingTokenModalOpen: boolean
+  pluginDockOpen: boolean
+  writeConflict: WriteConflictNotice | null
+  tokenTick: number
   setWorkspace(workspace: WorkspaceInfo | null): void
   setAiUndo(aiUndo: AiUndoState): void
+  setSession(session: SessionStateInfo | null): void
+  setTokenDiff(tokenDiff: TokenDiffReport | null): void
+  setMissingTokens(missingTokens: MissingTokenReference[]): void
+  setPlugins(plugins: PluginSummary[]): void
+  setCompareBaseline(v: boolean): void
+  setMissingTokenModalOpen(v: boolean): void
+  setPluginDockOpen(v: boolean): void
+  setWriteConflict(conflict: WriteConflictNotice | null): void
+  bumpTokenTick(): void
   setDecisions(decisions: DesignDecision[]): void
   pushDecision(decision: DesignDecision): void
   setProposals(proposals: MemoryProposal[]): void
@@ -441,6 +464,15 @@ export const useStore = create<State>((set, get) => ({
   streams: {},
   workspace: null,
   aiUndo: { count: 0, latest: null, entries: [] },
+  session: null,
+  tokenDiff: null,
+  missingTokens: [],
+  plugins: [],
+  compareBaseline: false,
+  missingTokenModalOpen: false,
+  pluginDockOpen: false,
+  writeConflict: null,
+  tokenTick: 0,
 
   setCanvas: (wire, loadedPageIds) =>
     set((s) => {
@@ -730,6 +762,15 @@ export const useStore = create<State>((set, get) => ({
   setTeamLocal: (team) => set((s) => (s.canvas ? { canvas: { ...s.canvas, team } } : {})),
   setWorkspace: (workspace) => set({ workspace }),
   setAiUndo: (aiUndo) => set({ aiUndo }),
+  setSession: (session) => set({ session }),
+  setTokenDiff: (tokenDiff) => set({ tokenDiff }),
+  setMissingTokens: (missingTokens) => set({ missingTokens }),
+  setPlugins: (plugins) => set({ plugins }),
+  setCompareBaseline: (compareBaseline) => set({ compareBaseline }),
+  setMissingTokenModalOpen: (missingTokenModalOpen) => set({ missingTokenModalOpen }),
+  setPluginDockOpen: (pluginDockOpen) => set({ pluginDockOpen }),
+  setWriteConflict: (writeConflict) => set({ writeConflict }),
+  bumpTokenTick: () => set((s) => ({ tokenTick: s.tokenTick + 1 })),
   setReferenceLocal: (id, reference) =>
     set((s) => {
       if (!s.canvas) return {}

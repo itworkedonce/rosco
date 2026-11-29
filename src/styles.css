@@ -1,3 +1,5 @@
+@layer studio-reset, base, studio-shell, components, utilities;
+
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';

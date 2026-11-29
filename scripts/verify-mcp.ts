@@ -216,6 +216,11 @@ async function main(): Promise<void> {
       clientInfo: { name: 'verify-mcp', version: '0.1.0' },
     })
     assert.equal(initRes.error, undefined, `initialize failed: ${JSON.stringify(initRes.error)}`)
+    const initResult = initRes.result as { instructions?: string }
+    assert.ok(
+      typeof initResult.instructions === 'string' && initResult.instructions.includes('Pure HTML5'),
+      'Expected initialize.result.instructions to contain DESIGN.md content',
+    )
     client.notify('notifications/initialized')
 
     // 2. tools/list
@@ -383,6 +388,14 @@ async function main(): Promise<void> {
       'write_html (valid scratchpad)',
     )
     assert.notEqual(goodWrite.envelope.isError, true, 'Valid scratchpad write_html failed')
+    const goodWriteData = parseToolJson<{
+      ok: boolean
+      diagnostics?: { tokenDelta?: { summary: string } }
+    }>(goodWrite.envelope)
+    assert.ok(
+      typeof goodWriteData.diagnostics?.tokenDelta?.summary === 'string',
+      'Expected write_html diagnostics.tokenDelta.summary',
+    )
 
     // 9. promote_to_artifact (web + slides + keyed .data.yaml)
     const promoteCall = await callTool('promote_to_artifact', {
@@ -525,6 +538,83 @@ async function main(): Promise<void> {
     assert.equal(patchNonLeafRes.ok, false)
     assert.equal(patchNonLeafRes.disposition, 'REFUSED')
 
+    // 10b. batch_patch (missing intent rejected, index 1 rollback with isError=true, valid multi-op commit)
+    const batchMissingIntent = await callTool(
+      'batch_patch',
+      {
+        artifactId: 'mcp-verify.web',
+        operations: [{ id: 'mvtitle', text: 'Missing intent' }],
+      },
+      'batch_patch (guard: missing intent)',
+    )
+    assert.equal(batchMissingIntent.envelope.isError, true, 'Expected batch_patch missing intent rejection')
+
+    const beforeBatchWebHtml = readFileSync(path.join(artifactsDir, 'mcp-verify.web.html'), 'utf8')
+    const batchRollbackCall = await callTool(
+      'batch_patch',
+      {
+        artifactId: 'mcp-verify.web',
+        operations: [
+          { id: 'mvmain', styles: { 'background-color': '#ff0000' } },
+          { id: 'nonexistent-node-id', text: 'Should fail at index 1' },
+        ],
+        intent: 'Probe atomic rollback',
+      },
+      'batch_patch (rollback at index 1)',
+    )
+    assert.equal(batchRollbackCall.envelope.isError, true, 'Expected failed batch_patch to return isError=true')
+    const batchRollbackRes = parseToolJson<{
+      ok: boolean
+      appliedCount: number
+      failedIndex?: number
+      failedNodeId?: string
+    }>(batchRollbackCall.envelope)
+    assert.equal(batchRollbackRes.ok, false)
+    assert.equal(batchRollbackRes.appliedCount, 0)
+    assert.equal(batchRollbackRes.failedIndex, 1)
+    assert.equal(batchRollbackRes.failedNodeId, 'nonexistent-node-id')
+    assert.equal(
+      readFileSync(path.join(artifactsDir, 'mcp-verify.web.html'), 'utf8'),
+      beforeBatchWebHtml,
+      'Expected disk untouched after batch_patch rollback',
+    )
+
+    const batchCommitCall = await callTool(
+      'batch_patch',
+      {
+        artifactId: 'mcp-verify.web',
+        operations: [
+          { id: 'mvmain', styles: { padding: '16px' } },
+          { id: 'mvtitle', text: 'Batch Pro Plan' },
+        ],
+        intent: 'Batch update card padding and title',
+      },
+      'batch_patch (atomic commit)',
+    )
+    assert.notEqual(batchCommitCall.envelope.isError, true, 'Valid batch_patch failed')
+    const batchCommitRes = parseToolJson<{
+      ok: boolean
+      appliedCount: number
+      diagnostics?: {
+        tokenHints?: Array<{ rawValue: string; suggestedToken: string }>
+        tokenDelta?: { summary: string }
+      }
+    }>(batchCommitCall.envelope)
+    assert.equal(batchCommitRes.ok, true)
+    assert.equal(batchCommitRes.appliedCount, 2)
+    assert.ok(
+      (batchCommitRes.diagnostics?.tokenHints?.length ?? 0) > 0,
+      'Expected tokenHints diagnostic when raw 16px value is written',
+    )
+    assert.ok(
+      typeof batchCommitRes.diagnostics?.tokenDelta?.summary === 'string',
+      'Expected tokenDelta summary in batch_patch response',
+    )
+    assert.ok(
+      readFileSync(path.join(artifactsDir, 'mcp-verify.web.html'), 'utf8').includes('Batch Pro Plan'),
+      'Expected batch_patch text update flushed to disk',
+    )
+
     // 11. update_token (missing intent guard + temporary token)
     const tokenMissingIntent = await callTool(
       'update_token',
@@ -572,6 +662,24 @@ async function main(): Promise<void> {
     assert.ok(inspectData.nodes.length >= 4, 'Expected real rendered nodes with rects')
     const mainNode = inspectData.nodes.find((n) => n.nodeId === 'mvmain')
     assert.ok(mainNode && mainNode.rect.width > 0 && mainNode.rect.height > 0, 'Expected non-zero rect for mvmain')
+
+    // 13b. get_computed_bounds (headless fallback)
+    const boundsCall = await callTool('get_computed_bounds', {
+      artifactId: 'mcp-verify.web',
+      width: 1280,
+      height: 800,
+    })
+    assert.notEqual(boundsCall.envelope.isError, true, 'get_computed_bounds failed')
+    const boundsData = parseToolJson<{
+      artifactId: string
+      source: string
+      horizontalOverflow: boolean
+      nodes: Array<{ nodeId: string; rect: { width: number; height: number } }>
+    }>(boundsCall.envelope)
+    assert.equal(boundsData.artifactId, 'mcp-verify.web')
+    assert.equal(boundsData.source, 'headless-fallback')
+    assert.equal(typeof boundsData.horizontalOverflow, 'boolean')
+    assert.ok(boundsData.nodes.some((n) => n.nodeId === 'mvmain' && n.rect.width > 0))
 
     // 14. capture_screenshot
     const screenshotCall = await callTool('capture_screenshot', {
