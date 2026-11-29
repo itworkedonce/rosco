@@ -1,0 +1,4 @@
+{
+  "name": "semantic-canvas",
+  "description": "Local MCP server for Semantic Canvas design artifacts, tokens, layout inspection, DOM patching, and screenshots."
+}
