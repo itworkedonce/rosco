@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { initializeStarterWorkspace } from '../packages/design-engine/src/index.ts'
 import { LOCAL_MCP_TOOLS } from '../packages/local-contracts/src/index.ts'
 
 interface JsonRpcResponse {
@@ -54,8 +56,8 @@ class StdioMcpClient {
   public stdoutLineCount = 0
   public invalidStdoutLines: string[] = []
 
-  constructor(cwd: string) {
-    this.child = spawn('bun', ['run', 'packages/local-mcp/src/stdio.ts'], {
+  constructor(cwd: string, stdioEntry: string) {
+    this.child = spawn('bun', ['run', stdioEntry], {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -162,12 +164,34 @@ function parseToolJson<T>(envelope: ToolCallEnvelope): T {
 }
 
 async function main(): Promise<void> {
-  const workspaceRoot = process.cwd()
-  const artifactsDir = path.join(workspaceRoot, 'design-system', 'artifacts')
-  const tokensCssPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
-  const originalTokensCss = readFileSync(tokensCssPath, 'utf8')
+  const repoRoot = process.cwd()
+  const stdioEntry = path.resolve(repoRoot, 'packages', 'local-mcp', 'src', 'stdio.ts')
+  const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'sc-mcp-verify-'))
+  initializeStarterWorkspace(workspaceRoot)
 
-  const client = new StdioMcpClient(workspaceRoot)
+  // Spawn and immediately reap a short-lived process to obtain a guaranteed dead PID for stale .doop-runtime.json.
+  const deadProc = spawnSync(process.execPath, ['-e', 'process.exit(0)'])
+  const deadPid = deadProc.pid && deadProc.pid > 0 ? deadProc.pid : 999999
+  writeFileSync(
+    path.join(workspaceRoot, '.doop-runtime.json'),
+    JSON.stringify(
+      {
+        workspaceRoot,
+        port: 4499,
+        wsUrl: 'ws://127.0.0.1:4499/ws',
+        previewBaseUrl: 'http://127.0.0.1:4499/_preview',
+        pid: deadPid,
+        startedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  )
+
+  const artifactsDir = path.join(workspaceRoot, 'design-system', 'artifacts')
+
+  const client = new StdioMcpClient(workspaceRoot, stdioEntry)
   const metrics: ToolMetric[] = []
 
   const callTool = async (
@@ -212,15 +236,32 @@ async function main(): Promise<void> {
     assert.ok(rulesData.content.includes('Pure HTML5'), 'DESIGN.md content should be returned')
     assert.ok(rulesCall.durationMs < 15, `get_design_rules took ${rulesCall.durationMs.toFixed(2)}ms (>= 15ms)`)
 
-    // 4. query_tokens
+    // 4. query_tokens (proves stale .doop-runtime.json does not trigger 400ms HTTP timeout)
     const queryCall = await callTool('query_tokens', { type: 'color' })
     assert.notEqual(queryCall.envelope.isError, true, 'query_tokens returned error')
-    const queryData = parseToolJson<{ count: number; tokens: Array<{ name: string; value: string; type: string }> }>(
-      queryCall.envelope,
-    )
+    const queryData = parseToolJson<{
+      mode: string
+      count: number
+      tokens: Array<{ name: string; value: string; type: string }>
+    }>(queryCall.envelope)
+    assert.equal(queryData.mode, 'headless', 'Expected stale .doop-runtime.json to fall back to headless mode')
     assert.ok(queryData.count > 0 && queryData.tokens.length > 0, 'Expected color tokens from tokens.css')
     const firstColorToken = queryData.tokens[0]!.name
     const secondColorToken = (queryData.tokens[1] ?? queryData.tokens[0])!.name
+
+    // Wait past DISCOVERY_TTL_MS (500ms) so discoverRuntime() runs fresh against stale .doop-runtime.json.
+    await new Promise((resolve) => setTimeout(resolve, 550))
+    const steadyDurations: number[] = []
+    for (let i = 0; i < 5; i += 1) {
+      const steadyCall = await callTool('query_tokens', { type: 'color' }, `query_tokens (steady #${i + 1})`)
+      assert.notEqual(steadyCall.envelope.isError, true, 'steady query_tokens returned error')
+      steadyDurations.push(steadyCall.durationMs)
+    }
+    const maxSteadyMs = Math.max(...steadyDurations)
+    assert.ok(
+      maxSteadyMs < 5,
+      `Expected steady-state query_tokens with stale .doop-runtime.json < 5ms, got max=${maxSteadyMs.toFixed(2)}ms`,
+    )
 
     const allTokensCall = await callTool('query_tokens', {}, 'query_tokens (all)')
     assert.notEqual(allTokensCall.envelope.isError, true, 'query_tokens({}) returned error')
@@ -375,8 +416,34 @@ async function main(): Promise<void> {
       promoteData.lintReports.every((r) => r.ok),
       `Expected clean token lint on promoted artifacts: ${JSON.stringify(promoteData.lintReports)}`,
     )
+    // Verify .data.yaml flushed before projection HTML sync (no stale inline fallback content).
+    const promotedWebHtml = readFileSync(path.join(artifactsDir, 'mcp-verify.web.html'), 'utf8')
+    const promotedSlidesHtml = readFileSync(path.join(artifactsDir, 'mcp-verify.slides.html'), 'utf8')
+    assert.ok(promotedWebHtml.includes('Pro Plan') && promotedWebHtml.includes('$49/mo'), 'Expected synced data in web')
+    assert.ok(
+      promotedSlidesHtml.includes('Pro Plan') && promotedSlidesHtml.includes('$49/mo'),
+      'Expected synced data in slides',
+    )
+
+    const promoteMissingIntent = await callTool(
+      'promote_to_artifact',
+      { name: 'missing-intent-probe', projections: ['web'] },
+      'promote_to_artifact (guard: missing intent)',
+    )
+    assert.equal(promoteMissingIntent.envelope.isError, true, 'Expected promote_to_artifact missing intent rejection')
 
     // 10. patch_node (update_styles, set_position_mode, leaf update_text syncing siblings, non-leaf REFUSED)
+    const patchMissingIntent = await callTool(
+      'patch_node',
+      {
+        artifactId: 'mcp-verify.web',
+        nodeId: 'mvmain',
+        action: 'update_styles',
+        payload: { 'background-color': `var(${secondColorToken})` },
+      },
+      'patch_node (guard: missing intent)',
+    )
+    assert.equal(patchMissingIntent.envelope.isError, true, 'Expected patch_node missing intent rejection')
     const patchStyleCall = await callTool(
       'patch_node',
       {
@@ -458,7 +525,18 @@ async function main(): Promise<void> {
     assert.equal(patchNonLeafRes.ok, false)
     assert.equal(patchNonLeafRes.disposition, 'REFUSED')
 
-    // 11. update_token (temporary token restored in finally)
+    // 11. update_token (missing intent guard + temporary token)
+    const tokenMissingIntent = await callTool(
+      'update_token',
+      {
+        name: '--color-mcp-verify-missing-intent',
+        value: '#10b981',
+        type: 'color',
+      },
+      'update_token (guard: missing intent)',
+    )
+    assert.equal(tokenMissingIntent.envelope.isError, true, 'Expected update_token missing intent rejection')
+
     const updateTokenCall = await callTool('update_token', {
       name: '--color-mcp-verify-temp',
       value: '#10b981',
@@ -538,14 +616,9 @@ async function main(): Promise<void> {
     }
   } finally {
     await client.close().catch(() => {})
-    if (existsSync(artifactsDir)) {
-      for (const name of readdirSync(artifactsDir)) {
-        if (name.startsWith('mcp-verify.')) {
-          rmSync(path.join(artifactsDir, name), { force: true })
-        }
-      }
+    if (existsSync(workspaceRoot)) {
+      rmSync(workspaceRoot, { recursive: true, force: true })
     }
-    writeFileSync(tokensCssPath, originalTokensCss, 'utf8')
   }
 }
 

@@ -594,7 +594,7 @@ class LocalStore {
 
     if (params.data !== undefined) {
       const yamlText = yamlStringify(params.data)
-      flushes.push(this.engine.writeFileImmediate(dataPath, yamlText))
+      await this.engine.writeFileImmediate(dataPath, yamlText)
       updatedFiles.push(dataPath)
       resolvedDataPath = dataPath
     }
@@ -1305,10 +1305,11 @@ class LocalStore {
     return updated
   }
 
-  createTokens(
+  private applyCreateTokens(
     canvasId: string,
     inputs: readonly Partial<DesignTokenInput>[],
-  ): { results: TokenResult[]; tokens: DesignToken[] } | undefined {
+    syncWrite: boolean,
+  ): { results: TokenResult[]; tokens: DesignToken[]; cssChanged: boolean } | undefined {
     const canvas = this.canvases.get(canvasId)
     if (!canvas) return undefined
     const current = [...(canvas.tokens ?? [])]
@@ -1374,20 +1375,34 @@ class LocalStore {
     canvas.tokens = sortTokens(current)
     canvas.tokenThemes = themeOrder
     canvas.updatedAt = now
+    let cssChanged = false
     if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
       for (const r of results) {
         if (r.result !== 'created') continue
         const created = canvas.tokens.find((t) => t.name === r.name)
         if (!created) continue
-        this.engine.updateToken(created.name, created.value)
+        this.engine.stageToken(created.name, created.value)
+        cssChanged = true
         if (created.themes) {
           for (const [themeName, themeVal] of Object.entries(created.themes)) {
-            this.engine.updateToken(created.name, themeVal, themeName)
+            this.engine.stageToken(created.name, themeVal, themeName)
           }
         }
       }
+      if (cssChanged && syncWrite) {
+        this.engine.writeFileSafe(this.engine.tokensCssPath, this.engine.getTokensCss())
+      }
     }
-    return { results, tokens: canvas.tokens }
+    return { results, tokens: canvas.tokens, cssChanged }
+  }
+
+  createTokens(
+    canvasId: string,
+    inputs: readonly Partial<DesignTokenInput>[],
+  ): { results: TokenResult[]; tokens: DesignToken[] } | undefined {
+    const out = this.applyCreateTokens(canvasId, inputs, true)
+    if (!out) return undefined
+    return { results: out.results, tokens: out.tokens }
   }
 
   async createTokensAsync(
@@ -1401,25 +1416,25 @@ class LocalStore {
           ? readFileSync(this.engine.tokensCssPath, 'utf8')
           : null
         : null
-    const out = this.createTokens(canvasId, inputs)
+    const out = this.applyCreateTokens(canvasId, inputs, false)
     if (!out) return undefined
-    if (canvasId === DEFAULT_CANVAS_ID && this.engine && intent && intent.trim()) {
-      const anyCreated = out.results.some((r) => r.result === 'created')
-      if (anyCreated) {
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.cssChanged) {
+      if (intent && intent.trim()) {
         const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
         this.aiUndo.push(intent, snapshotMap)
         this.broadcastAiUndo()
-        await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
       }
+      await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
     }
-    return out
+    return { results: out.results, tokens: out.tokens }
   }
 
-  setToken(
+  private applySetToken(
     canvasId: string,
     nameInput: string,
     edit: Omit<TokenEdit, 'name'>,
-  ): { result: TokenResult; tokens: DesignToken[] } | undefined {
+    syncWrite: boolean,
+  ): { result: TokenResult; tokens: DesignToken[]; cssChanged: boolean } | undefined {
     const canvas = this.canvases.get(canvasId)
     if (!canvas) return undefined
     const tokens = [...(canvas.tokens ?? [])]
@@ -1427,7 +1442,11 @@ class LocalStore {
     const name = normalizeTokenName(nameInput)
     const idx = tokens.findIndex((t) => t.name === name)
     if (idx === -1) {
-      return { result: { name: name || '?', result: 'error', message: `no token named “${name}”` }, tokens }
+      return {
+        result: { name: name || '?', result: 'error', message: `no token named “${name}”` },
+        tokens,
+        cssChanged: false,
+      }
     }
     const existing = tokens[idx]!
     const now = Date.now()
@@ -1440,30 +1459,39 @@ class LocalStore {
         return {
           result: { name, result: 'error', message: `${dependant.name} aliases it` },
           tokens,
+          cssChanged: false,
         }
       }
       tokens.splice(idx, 1)
       canvas.tokens = sortTokens(tokens)
       canvas.updatedAt = now
-      return { result: { name, result: 'deleted' }, tokens: canvas.tokens }
+      return { result: { name, result: 'deleted' }, tokens: canvas.tokens, cssChanged: false }
     }
 
     const type = edit.type === undefined ? existing.type : edit.type
     if (!isTokenType(type)) {
-      return { result: { name, result: 'error', message: `unknown token type “${String(edit.type)}”` }, tokens }
+      return {
+        result: { name, result: 'error', message: `unknown token type “${String(edit.type)}”` },
+        tokens,
+        cssChanged: false,
+      }
     }
     const value = edit.value === undefined ? existing.value : normalizeTokenValue(edit.value)
     if (value === null) {
-      return { result: { name, result: 'error', message: 'invalid value' }, tokens }
+      return { result: { name, result: 'error', message: 'invalid value' }, tokens, cssChanged: false }
     }
     let nextName = name
     if (edit.newName !== undefined && normalizeTokenName(edit.newName) !== name) {
       nextName = normalizeTokenName(edit.newName)
       if (!isTokenName(nextName)) {
-        return { result: { name, result: 'error', message: `invalid name “${nextName}”` }, tokens }
+        return { result: { name, result: 'error', message: `invalid name “${nextName}”` }, tokens, cssChanged: false }
       }
       if (tokens.some((t) => t.name === nextName)) {
-        return { result: { name, result: 'error', message: `a token named ${nextName} already exists` }, tokens }
+        return {
+          result: { name, result: 'error', message: `a token named ${nextName} already exists` },
+          tokens,
+          cssChanged: false,
+        }
       }
     }
 
@@ -1519,15 +1547,30 @@ class LocalStore {
     canvas.tokens = sortTokens(tokens)
     canvas.tokenThemes = themeOrder
     canvas.updatedAt = now
+    let cssChanged = false
     if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
-      this.engine.updateToken(updated.name, updated.value)
+      this.engine.stageToken(updated.name, updated.value)
+      cssChanged = true
       if (updated.themes) {
         for (const [themeName, themeVal] of Object.entries(updated.themes)) {
-          this.engine.updateToken(updated.name, themeVal, themeName)
+          this.engine.stageToken(updated.name, themeVal, themeName)
         }
       }
+      if (syncWrite) {
+        this.engine.writeFileSafe(this.engine.tokensCssPath, this.engine.getTokensCss())
+      }
     }
-    return { result: { name: nextName, result: 'updated' }, tokens: canvas.tokens }
+    return { result: { name: nextName, result: 'updated' }, tokens: canvas.tokens, cssChanged }
+  }
+
+  setToken(
+    canvasId: string,
+    nameInput: string,
+    edit: Omit<TokenEdit, 'name'>,
+  ): { result: TokenResult; tokens: DesignToken[] } | undefined {
+    const out = this.applySetToken(canvasId, nameInput, edit, true)
+    if (!out) return undefined
+    return { result: out.result, tokens: out.tokens }
   }
 
   async setTokenAsync(
@@ -1542,15 +1585,17 @@ class LocalStore {
           ? readFileSync(this.engine.tokensCssPath, 'utf8')
           : null
         : null
-    const out = this.setToken(canvasId, nameInput, edit)
+    const out = this.applySetToken(canvasId, nameInput, edit, false)
     if (!out) return undefined
-    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.result.result === 'updated' && intent && intent.trim()) {
-      const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
-      this.aiUndo.push(intent, snapshotMap)
-      this.broadcastAiUndo()
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.cssChanged && out.result.result === 'updated') {
+      if (intent && intent.trim()) {
+        const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
+        this.aiUndo.push(intent, snapshotMap)
+        this.broadcastAiUndo()
+      }
       await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
     }
-    return out
+    return { result: out.result, tokens: out.tokens }
   }
 
   setTokenThemes(

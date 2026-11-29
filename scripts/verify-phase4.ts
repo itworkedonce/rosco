@@ -403,6 +403,97 @@ async function main(): Promise<void> {
       'ai:undo-state broadcast after AI undo',
     )
 
+    // 5. Live promote (.data.yaml flush ordering) & single-write token async mutations
+    const promoteHtml = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Promote Check</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body>
+    <main data-doop-id="pmain">
+      <h1 data-doop-id="ptitle" data-field="hero.title">Stale Fallback</h1>
+    </main>
+  </body>
+</html>
+`
+    const livePromoteRes = await fetchJson<{
+      name: string
+      dataPath?: string
+      artifacts: Array<{ id: string }>
+      aiUndo: AiUndoState
+    }>(`${baseUrl}/api/artifacts/promote`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'p4-promote',
+        projections: ['web', 'slides'],
+        data: { hero: { title: 'Live Promoted Title' } },
+        htmlByProjection: { web: promoteHtml, slides: promoteHtml },
+        intent: 'Promote p4-promote with data',
+      }),
+    })
+    assert.equal(livePromoteRes.status, 200)
+    assert.ok(
+      readFileSync(path.join(wsB, 'design-system', 'artifacts', 'p4-promote.web.html'), 'utf8').includes(
+        'Live Promoted Title',
+      ),
+      'Expected p4-promote.web.html to sync .data.yaml deterministically',
+    )
+    assert.ok(
+      readFileSync(path.join(wsB, 'design-system', 'artifacts', 'p4-promote.slides.html'), 'utf8').includes(
+        'Live Promoted Title',
+      ),
+      'Expected p4-promote.slides.html to sync .data.yaml deterministically',
+    )
+
+    const tokenEchoCheckpoint = wsMessages.length
+    const createTokenRes = await fetchJson<{
+      results: Array<{ name: string; result: string }>
+      tokens: Array<{ name: string; value: string }>
+    }>(`${baseUrl}/api/canvases/default/tokens`, {
+      method: 'POST',
+      body: JSON.stringify({
+        tokens: [{ name: '--color-p4-temp', type: 'color', value: '#0ea5e9', themes: { dark: '#38bdf8' } }],
+        intent: 'Create temp phase4 token',
+      }),
+    })
+    assert.equal(createTokenRes.status, 200)
+    assert.equal(createTokenRes.data.results[0]?.result, 'created')
+    const tokensCssB = path.join(wsB, 'design-system', 'tokens.css')
+    assert.ok(readFileSync(tokensCssB, 'utf8').includes('--color-p4-temp: #0ea5e9;'))
+
+    const updateTokenRes = await fetchJson<{
+      result: { name: string; result: string }
+    }>(`${baseUrl}/api/canvases/default/tokens/--color-p4-temp`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        value: '#0284c7',
+        themes: { dark: '#7dd3fc' },
+        intent: 'Update temp phase4 token',
+      }),
+    })
+    assert.equal(updateTokenRes.status, 200)
+    assert.equal(updateTokenRes.data.result.result, 'updated')
+    assert.ok(readFileSync(tokensCssB, 'utf8').includes('--color-p4-temp: #0284c7;'))
+    await sleep(150)
+    const tokenBroadcasts = wsMessages.slice(tokenEchoCheckpoint).filter((m) => m.type === 'tokens')
+    assert.equal(
+      tokenBroadcasts.length,
+      2,
+      `Expected exactly 2 token broadcasts (create + update, zero watcher echo), got ${tokenBroadcasts.length}`,
+    )
+
+    const undoTokenRes = await fetchJson<{ ok: boolean; durationMs: number; revertedIntent?: string }>(
+      `${baseUrl}/api/undo-ai`,
+      { method: 'POST' },
+    )
+    assert.equal(undoTokenRes.status, 200)
+    assert.equal(undoTokenRes.data.ok, true)
+    assert.equal(undoTokenRes.data.revertedIntent, 'Update temp phase4 token')
+    assert.ok(undoTokenRes.data.durationMs < 1, `Expected token undo < 1ms, got ${undoTokenRes.data.durationMs}ms`)
+    assert.ok(readFileSync(tokensCssB, 'utf8').includes('--color-p4-temp: #0ea5e9;'))
+
     console.log('\n=== Phase 4 End-to-End Verification Results ===')
     console.log(`  - Direct Bun.write probe:           ${fastFlushMs.toFixed(3)} ms (< 3 ms)`)
     console.log(`  - Workspace switch ws-a -> ws-b:    0 leaked watcher events`)

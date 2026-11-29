@@ -646,14 +646,24 @@ export class DesignEngine {
     return checkTokens(artifact, html, this.tokensCss)
   }
 
-  updateToken(name: string, value: string, theme?: string): { tokens: DesignToken[]; tokenThemes: string[] } {
+  /** Patch a token declaration in memory without writing to disk yet. */
+  stageToken(
+    name: string,
+    value: string,
+    theme?: string,
+  ): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string } {
     const nextCss = patchTokenInCss(this.tokensCss, name, value, theme)
     this.tokensCss = nextCss
-    this.writeFileSafe(this.tokensCssPath, nextCss)
     const parsed = parseTokensCss(nextCss)
     this.tokens = parsed.tokens
     this.tokenThemes = parsed.tokenThemes
-    return { tokens: this.tokens, tokenThemes: this.tokenThemes }
+    return { tokens: this.tokens, tokenThemes: this.tokenThemes, tokensCss: nextCss }
+  }
+
+  updateToken(name: string, value: string, theme?: string): { tokens: DesignToken[]; tokenThemes: string[] } {
+    const staged = this.stageToken(name, value, theme)
+    this.writeFileSafe(this.tokensCssPath, staged.tokensCss)
+    return { tokens: staged.tokens, tokenThemes: staged.tokenThemes }
   }
 
   updateTokenImmediate(
@@ -661,13 +671,9 @@ export class DesignEngine {
     value: string,
     theme?: string,
   ): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string; flushPromise: Promise<void> } {
-    const nextCss = patchTokenInCss(this.tokensCss, name, value, theme)
-    this.tokensCss = nextCss
-    const parsed = parseTokensCss(nextCss)
-    this.tokens = parsed.tokens
-    this.tokenThemes = parsed.tokenThemes
-    const flushPromise = this.writeFileImmediate(this.tokensCssPath, nextCss)
-    return { tokens: this.tokens, tokenThemes: this.tokenThemes, tokensCss: nextCss, flushPromise }
+    const staged = this.stageToken(name, value, theme)
+    const flushPromise = this.writeFileImmediate(this.tokensCssPath, staged.tokensCss)
+    return { tokens: staged.tokens, tokenThemes: staged.tokenThemes, tokensCss: staged.tokensCss, flushPromise }
   }
 
   startWatch(): void {
@@ -678,7 +684,7 @@ export class DesignEngine {
       if (!existsSync(dir)) return
       try {
         const watcher = watch(dir, (_eventType, filename) => {
-          if (this.closed || !filename) return
+          if (this.closed || typeof filename !== 'string' || !filename) return
           const key = path.resolve(dir, filename)
           const existingTimer = this.debounceTimers.get(key)
           if (existingTimer) clearTimeout(existingTimer)

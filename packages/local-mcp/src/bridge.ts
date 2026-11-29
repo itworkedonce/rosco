@@ -230,6 +230,16 @@ function parseRuntimeInfo(raw: unknown): DoopRuntimeInfo | null {
   }
 }
 
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err: unknown) {
+    return typeof err === 'object' && err !== null && 'code' in err && err.code === 'EPERM'
+  }
+}
+
 export async function discoverRuntime(startDir?: string): Promise<RuntimeDiscovery> {
   const fallbackRoot = findWorkspaceRoot(startDir)
   const runtimePath = findRuntimeFile(startDir)
@@ -244,7 +254,7 @@ export async function discoverRuntime(startDir?: string): Promise<RuntimeDiscove
   } catch {
     parsed = null
   }
-  if (!parsed) {
+  if (!parsed || !isPidAlive(parsed.pid)) {
     return { mode: 'headless', workspaceRoot: fallbackRoot, runtime: null }
   }
 
@@ -257,9 +267,7 @@ export async function discoverRuntime(startDir?: string): Promise<RuntimeDiscove
       if (isPlainObject(data) && data.ok === true) {
         return {
           mode: 'live',
-          workspaceRoot: existsSync(path.join(parsed.workspaceRoot, 'design-system'))
-            ? parsed.workspaceRoot
-            : fallbackRoot,
+          workspaceRoot: existsSync(parsed.workspaceRoot) ? parsed.workspaceRoot : fallbackRoot,
           runtime: parsed,
         }
       }
@@ -768,7 +776,7 @@ export class LocalMcpBridge {
 
     if (params.data !== undefined) {
       const yamlText = yamlStringify(params.data)
-      flushes.push(engine.writeFileImmediate(dataPath, yamlText))
+      await engine.writeFileImmediate(dataPath, yamlText)
       updatedFiles.push(dataPath)
       resolvedDataPath = dataPath
     }
