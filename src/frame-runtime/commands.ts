@@ -245,6 +245,163 @@ function locate(d: Command): void {
   )
 }
 
+function readComputedBoundsSnapshot(): {
+  viewport: { width: number; height: number }
+  horizontalOverflow: boolean
+  nodes: Array<{
+    nodeId: string
+    tag: string
+    field?: string
+    rect: { x: number; y: number; width: number; height: number }
+    scrollWidth: number
+    clientWidth: number
+    scrollHeight: number
+    clientHeight: number
+    horizontalOverflow: boolean
+    computedStyles: {
+      display: string
+      position: string
+      color: string
+      backgroundColor: string
+      fontSize: string
+      fontFamily: string
+      overflowX: string
+      overflowY: string
+    }
+  }>
+  issues: Array<{
+    nodeId: string
+    kind: 'text_overflow' | 'horizontal_scroll' | 'zero_size' | 'offscreen'
+    detail: string
+  }>
+} {
+  const docEl = document.documentElement
+  const vpWidth = Math.max(docEl.clientWidth || 0, window.innerWidth || 0)
+  const vpHeight = Math.max(docEl.clientHeight || 0, window.innerHeight || 0)
+  const docScrollWidth = docEl.scrollWidth
+  const horizontalOverflow = docScrollWidth > vpWidth + 1
+  const issues: Array<{
+    nodeId: string
+    kind: 'text_overflow' | 'horizontal_scroll' | 'zero_size' | 'offscreen'
+    detail: string
+  }> = []
+
+  if (horizontalOverflow) {
+    issues.push({
+      nodeId: 'document',
+      kind: 'horizontal_scroll',
+      detail: `Document scrollWidth (${docScrollWidth}px) exceeds viewport width (${vpWidth}px).`,
+    })
+  }
+
+  const nodes: Array<{
+    nodeId: string
+    tag: string
+    field?: string
+    rect: { x: number; y: number; width: number; height: number }
+    scrollWidth: number
+    clientWidth: number
+    scrollHeight: number
+    clientHeight: number
+    horizontalOverflow: boolean
+    computedStyles: {
+      display: string
+      position: string
+      color: string
+      backgroundColor: string
+      fontSize: string
+      fontFamily: string
+      overflowX: string
+      overflowY: string
+    }
+  }> = []
+
+  const elements = document.querySelectorAll('[data-doop-id]')
+  for (const el of elements) {
+    const nodeId = el.getAttribute('data-doop-id') ?? ''
+    if (!nodeId) continue
+    const tag = el.tagName.toLowerCase()
+    const field = el.getAttribute('data-field') ?? undefined
+    const r = el.getBoundingClientRect()
+    const rect = {
+      x: Math.round(r.x * 100) / 100,
+      y: Math.round(r.y * 100) / 100,
+      width: Math.round(r.width * 100) / 100,
+      height: Math.round(r.height * 100) / 100,
+    }
+    const cs = getComputedStyle(el)
+    const scrollWidth = el.scrollWidth
+    const clientWidth = el.clientWidth
+    const scrollHeight = el.scrollHeight
+    const clientHeight = el.clientHeight
+    const nodeOverflowX = clientWidth > 0 && scrollWidth > clientWidth + 1
+
+    nodes.push({
+      nodeId,
+      tag,
+      ...(field ? { field } : {}),
+      rect,
+      scrollWidth,
+      clientWidth,
+      scrollHeight,
+      clientHeight,
+      horizontalOverflow: nodeOverflowX,
+      computedStyles: {
+        display: cs.display,
+        position: cs.position,
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        fontSize: cs.fontSize,
+        fontFamily: cs.fontFamily,
+        overflowX: cs.overflowX,
+        overflowY: cs.overflowY,
+      },
+    })
+
+    if ((r.width <= 0 || r.height <= 0) && cs.display !== 'none' && tag !== 'br' && tag !== 'wbr') {
+      issues.push({
+        nodeId,
+        kind: 'zero_size',
+        detail: `<${tag}> rendered with ${rect.width}x${rect.height} bounding box.`,
+      })
+      continue
+    }
+
+    if (r.right <= 0 || r.bottom <= 0 || r.left >= vpWidth) {
+      issues.push({
+        nodeId,
+        kind: 'offscreen',
+        detail: `<${tag}> is outside viewport bounds (${rect.x}, ${rect.y}, ${rect.width}x${rect.height} vs ${vpWidth}x${vpHeight}).`,
+      })
+    }
+
+    if (nodeOverflowX) {
+      issues.push({
+        nodeId,
+        kind: 'text_overflow',
+        detail: `<${tag}> horizontal content (${scrollWidth}px) overflows clientWidth (${clientWidth}px).`,
+      })
+    } else if (
+      clientHeight > 0 &&
+      (cs.overflowY === 'hidden' || cs.overflowY === 'clip') &&
+      scrollHeight > clientHeight + 1
+    ) {
+      issues.push({
+        nodeId,
+        kind: 'text_overflow',
+        detail: `<${tag}> vertical content (${scrollHeight}px) overflows clientHeight (${clientHeight}px).`,
+      })
+    }
+  }
+
+  return {
+    viewport: { width: vpWidth, height: vpHeight },
+    horizontalOverflow,
+    nodes,
+    issues,
+  }
+}
+
 function answer(type: string, reqId: unknown, fields: Record<string, unknown>): void {
   parent.postMessage({ type, reqId, ...fields }, '*')
 }
@@ -409,6 +566,9 @@ function handle(d: Command, ev: MessageEvent): void {
     }
   }
   if (d.type === 'doop:locate') locate(d)
+  if (d.type === 'doop:computed-bounds') {
+    answer('doop:computed-bounds-result', d.reqId, { bounds: readComputedBoundsSnapshot() })
+  }
 }
 
 export function installCommands(): void {

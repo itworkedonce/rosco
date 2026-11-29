@@ -492,6 +492,45 @@ export async function computedStyles(
   return reply && reply.values && typeof reply.values === 'object' ? (reply.values as Record<string, string>) : null
 }
 
+export interface LiveComputedBounds {
+  viewport: { width: number; height: number }
+  horizontalOverflow: boolean
+  nodes: Array<{
+    nodeId: string
+    tag: string
+    field?: string
+    rect: { x: number; y: number; width: number; height: number }
+    scrollWidth: number
+    clientWidth: number
+    scrollHeight: number
+    clientHeight: number
+    horizontalOverflow: boolean
+    computedStyles?: {
+      display: string
+      position: string
+      color: string
+      backgroundColor: string
+      fontSize: string
+      fontFamily: string
+      overflowX: string
+      overflowY: string
+    }
+  }>
+  issues: Array<{
+    nodeId: string
+    kind: 'text_overflow' | 'horizontal_scroll' | 'zero_size' | 'offscreen'
+    detail: string
+  }>
+}
+
+/** Read real computed bounding boxes and horizontal overflow from the mounted iframe. */
+export async function readComputedBounds(frameId: string, timeoutMs = 80): Promise<LiveComputedBounds | null> {
+  const reply = await requestFrame(frameId, 'doop:computed-bounds', {}, timeoutMs)
+  return reply && typeof reply.bounds === 'object' && reply.bounds !== null
+    ? (reply.bounds as LiveComputedBounds)
+    : null
+}
+
 /** ⌘Y: draw every mounted frame (and any frame mounted later, through
  *  `outlinesOn`) as outlines. Nothing is saved. */
 export function setOutlines(on: boolean) {

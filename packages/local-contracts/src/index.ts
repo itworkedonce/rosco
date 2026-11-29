@@ -31,6 +31,51 @@ export interface DomPatchResult {
   disposition: WriteBackDisposition
   reason?: string
   updatedFiles: string[]
+  diagnostics?: MutationDiagnostics
+}
+
+export interface BatchPatchOperation {
+  id: string
+  styles?: Record<string, string | number | null>
+  attrs?: Record<string, string | null>
+  html?: string
+  text?: string
+  delete?: boolean
+  positionMode?: { mode: 'flow' | 'pinned'; x?: number; y?: number }
+}
+
+export interface TokenHint {
+  property?: string
+  rawValue: string
+  suggestedToken: string
+  tokenValue: string
+  reason: string
+}
+
+export interface TokenDeltaSummary {
+  added: string[]
+  edited: string[]
+  removed: string[]
+  unused: string[]
+  summary: string
+}
+
+export interface MutationDiagnostics {
+  tokenHints?: TokenHint[]
+  tokenDelta?: TokenDeltaSummary
+  lintIssueCount?: number
+  warnings?: string[]
+}
+
+export interface BatchPatchResult {
+  ok: boolean
+  disposition: WriteBackDisposition
+  appliedCount: number
+  failedIndex?: number
+  failedNodeId?: string
+  reason?: string
+  updatedFiles: string[]
+  diagnostics?: MutationDiagnostics
 }
 
 export interface LayoutIssue {
@@ -41,6 +86,8 @@ export interface LayoutIssue {
 
 export interface LayoutInspectionReport {
   artifactId: string
+  source?: 'live-iframe' | 'headless-fallback'
+  liveTimedOut?: boolean
   viewport: {
     width: number
     height: number
@@ -59,6 +106,46 @@ export interface LayoutInspectionReport {
   }>
 }
 
+export interface ComputedBoundsNode {
+  nodeId: string
+  tag: string
+  field?: string
+  rect: {
+    x: number
+    y: number
+    width: number
+    height: number
+  }
+  scrollWidth: number
+  clientWidth: number
+  scrollHeight: number
+  clientHeight: number
+  horizontalOverflow: boolean
+  computedStyles?: {
+    display: string
+    position: string
+    color: string
+    backgroundColor: string
+    fontSize: string
+    fontFamily: string
+    overflowX: string
+    overflowY: string
+  }
+}
+
+export interface ComputedBoundsResult {
+  artifactId: string
+  source: 'live-iframe' | 'headless-fallback'
+  liveTimedOut?: boolean
+  viewport: {
+    width: number
+    height: number
+  }
+  horizontalOverflow: boolean
+  nodes: ComputedBoundsNode[]
+  issues: LayoutIssue[]
+}
+
 export const LOCAL_MCP_TOOLS = [
   'list_artifacts',
   'read_artifact',
@@ -69,7 +156,9 @@ export const LOCAL_MCP_TOOLS = [
   'get_design_rules',
   'check_tokens',
   'patch_node',
+  'batch_patch',
   'inspect_layout',
+  'get_computed_bounds',
   'get_selection',
   'capture_screenshot',
 ] as const

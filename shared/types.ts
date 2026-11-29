@@ -678,6 +678,18 @@ export type ClientMessage =
   | { type: 'viewport'; viewport: PeerViewport }
   | { type: 'editing'; frameId: string | null }
   | { type: 'frame:drag'; frameId: string; x: number; y: number; width: number; height: number; rotation?: number }
+  | { type: 'frame:rpc-response'; requestId: string; frameId: string; ok: boolean; result?: unknown; error?: string }
+  | { type: 'session:join'; roomId: string; clientId?: string }
+  | { type: 'session:yjs-update'; roomId: string; iv: string; ciphertext: string; senderId: string; seq?: number }
+  | {
+      type: 'session:ephemeral'
+      roomId: string
+      iv?: string
+      ciphertext?: string
+      cursor?: { x: number; y: number }
+      selection?: { frameId: string | null; nodeIds?: string[] }
+      senderId: string
+    }
 
 export type ServerMessage =
   | {
@@ -768,6 +780,39 @@ export type ServerMessage =
       aiUndo: AiUndoState
     }
   | { type: 'ai:undo-state'; aiUndo: AiUndoState }
+  | {
+      type: 'write:conflict'
+      target: 'frame' | 'tokens'
+      id: string
+      reason: string
+      diskHash: string
+      expectedHash: string | null
+    }
+  | {
+      type: 'frame:rpc-request'
+      requestId: string
+      frameId: string
+      method: 'computed-bounds'
+      params?: { width?: number; height?: number }
+    }
+  | {
+      type: 'session:joined'
+      roomId: string
+      peers: string[]
+      bufferedUpdates: Array<{ iv: string; ciphertext: string; senderId: string; seq?: number }>
+    }
+  | { type: 'session:peer-joined'; roomId: string; clientId: string }
+  | { type: 'session:yjs-update'; roomId: string; iv: string; ciphertext: string; senderId: string; seq?: number }
+  | {
+      type: 'session:ephemeral'
+      roomId: string
+      iv?: string
+      ciphertext?: string
+      cursor?: { x: number; y: number }
+      selection?: { frameId: string | null; nodeIds?: string[] }
+      senderId: string
+    }
+  | { type: 'session:updated'; session: SessionStateInfo }
 
 export interface RecentWorkspaceEntry {
   path: string
@@ -804,6 +849,64 @@ export interface AiUndoState {
   count: number
   latest: AiUndoEntrySummary | null
   entries: AiUndoEntrySummary[]
+}
+
+export interface TokenDiffReport {
+  added: Array<{ name: string; value: string }>
+  edited: Array<{ name: string; baseValue: string; currentValue: string }>
+  removed: Array<{ name: string; baseValue: string }>
+  unused: string[]
+  summary: string
+  baselineTokens: DesignToken[]
+  sessionOverrideCss: string
+}
+
+export interface MissingTokenReference {
+  tokenName: string
+  artifactIds: string[]
+  occurrences: number
+  suggestions: Array<{ name: string; value: string; score: number }>
+}
+
+export interface TokenGardenReport {
+  duplicates: Array<{ value: string; tokens: string[] }>
+  unused: string[]
+  totalTokens: number
+}
+
+export interface SessionStateInfo {
+  mode: 'local' | 'parallel' | 'live'
+  isGitRepo: boolean
+  branch: string | null
+  worktreePath: string | null
+  branches: string[]
+  roomId: string | null
+  peerCount: number
+  pendingCommits: number
+  lastCheckpointAt: number | null
+  lastCommitSha: string | null
+}
+
+export interface PluginSummary {
+  id: string
+  name: string
+  title: string
+  description: string
+  version: string
+  contractVersion: string
+  sourcePath: string
+  scope: 'workspace' | 'home'
+  ok: boolean
+  error?: string
+}
+
+export interface WriteConflictNotice {
+  target: 'frame' | 'tokens'
+  id: string
+  reason: string
+  diskHash: string
+  expectedHash: string | null
+  at: number
 }
 
 export const CURSOR_PALETTE = [

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { WorkspaceReadiness } from '../../../shared/types.ts'
+import { STARTER_PLUGIN_FILES } from './starterPlugins.ts'
 import { artifactBaseName } from './sync.ts'
 
 export const STARTER_TOKENS_CSS = `:root {
@@ -202,10 +203,12 @@ export function initializeStarterWorkspace(workspaceRoot: string): {
   const designDir = path.join(resolved, 'design-system')
   const componentsDir = path.join(designDir, 'components')
   const artifactsDir = path.join(designDir, 'artifacts')
+  const pluginsDir = path.join(resolved, '.canvas', 'plugins')
 
   mkdirSync(designDir, { recursive: true })
   mkdirSync(componentsDir, { recursive: true })
   mkdirSync(artifactsDir, { recursive: true })
+  mkdirSync(pluginsDir, { recursive: true })
 
   const createdFiles: string[] = []
   const writeIfMissing = (filePath: string, content: string): void => {
@@ -217,6 +220,10 @@ export function initializeStarterWorkspace(workspaceRoot: string): {
   writeIfMissing(path.join(designDir, 'tokens.css'), STARTER_TOKENS_CSS)
   writeIfMissing(path.join(designDir, 'DESIGN.md'), STARTER_DESIGN_MD)
   writeIfMissing(path.join(componentsDir, 'ds-card.html'), STARTER_CARD_COMPONENT)
+
+  for (const pluginFile of STARTER_PLUGIN_FILES) {
+    writeIfMissing(path.join(pluginsDir, pluginFile.filename), pluginFile.content)
+  }
 
   const preCheck = inspectWorkspaceReadiness(resolved)
   if (preCheck.artifactCount === 0) {

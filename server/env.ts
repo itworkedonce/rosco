@@ -7,6 +7,7 @@ function loadEnv() {
     HOST: str({ default: '127.0.0.1' }),
     WORKSPACE_ROOT: str({ default: process.cwd() }),
     WORKSPACE_REGISTRY_PATH: str({ default: '' }),
+    PLUGINS_HOME_DIR: str({ default: '' }),
   })
 }
 

@@ -1,7 +1,30 @@
 export { AiUndoRingBuffer, DEFAULT_AI_UNDO_CAPACITY, type AiUndoSnapshot } from './aiUndo.ts'
+export {
+  DEFAULT_UI_DEBOUNCE_MS,
+  DebouncedHashGuardedWriter,
+  type DebouncedHashGuardedWriterOptions,
+  type DebouncedWriteRequest,
+  type DebouncedWriteResult,
+  type WriteConflictDetail,
+} from './debouncedWriter.ts'
 export { fastContentHash, flushFileToDisk, isBunFastPath } from './fastIo.ts'
 export { checkTokens, type TokenLintIssue, type TokenLintResult } from './linter.ts'
-export { applyDomPatch, type ApplyDomPatchOptions } from './patcher.ts'
+export {
+  applyBatchDomPatch,
+  applyDomPatch,
+  type ApplyBatchDomPatchOptions,
+  type ApplyDomPatchOptions,
+} from './patcher.ts'
+export {
+  TokenUsageIndex,
+  diffSessionTokens,
+  extractVarReferences,
+  findMissingTokens,
+  gardenTokens,
+  replaceMissingTokenRefsInHtml,
+  suggestTokenHints,
+  toTokenDeltaSummary,
+} from './tokenAwareness.ts'
 export {
   expandFlatComponents,
   indexElementsByDoopId,

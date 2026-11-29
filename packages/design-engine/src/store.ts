@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import path from 'node:path'
-import type { DesignArtifact, DomPatchOp, DomPatchResult } from '../../local-contracts/src/index.ts'
+import type {
+  BatchPatchOperation,
+  BatchPatchResult,
+  DesignArtifact,
+  DomPatchOp,
+  DomPatchResult,
+} from '../../local-contracts/src/index.ts'
+import type { MissingTokenReference, TokenDiffReport, TokenGardenReport } from '../../../shared/types.ts'
 import {
   TOKEN_TYPES,
   isTokenName,
@@ -13,8 +20,15 @@ import {
 } from '../../../shared/designTokens.ts'
 import { fastContentHash, flushFileToDisk } from './fastIo.ts'
 import { checkTokens, type TokenLintResult } from './linter.ts'
-import { applyDomPatch } from './patcher.ts'
+import { applyBatchDomPatch, applyDomPatch } from './patcher.ts'
 import { renderPreviewDocument } from './renderer.ts'
+import {
+  TokenUsageIndex,
+  diffSessionTokens,
+  findMissingTokens,
+  gardenTokens,
+  replaceMissingTokenRefsInHtml,
+} from './tokenAwareness.ts'
 import {
   artifactBaseName,
   dataYamlBaseName,
@@ -171,10 +185,13 @@ export class DesignEngine {
 
   private tokensCss = ''
   private tokens: DesignToken[] = []
+  private baseTokens: DesignToken[] = []
+  private sessionOverrideCss = ''
   private tokenThemes: string[] = []
   private designRules = ''
   private components = new Map<string, string>()
   private artifacts = new Map<string, StoredArtifactEntry>()
+  private tokenUsageIndex = new TokenUsageIndex()
   private lastWrittenHash = new Map<string, string>()
   private deletedPaths = new Set<string>()
   private echoSuppressedCount = 0
@@ -269,6 +286,7 @@ export class DesignEngine {
 
   loadAll(): void {
     this.loadTokens()
+    this.snapshotBaseTokens()
     this.loadDesignRules()
     this.loadComponents()
 
@@ -277,6 +295,45 @@ export class DesignEngine {
       this.emit({ type: 'warning', message: warning })
     }
     this.loadArtifactsFromDisk()
+  }
+
+  snapshotBaseTokens(): void {
+    this.baseTokens = this.tokens.map((t) => ({
+      ...t,
+      ...(t.themes ? { themes: { ...t.themes } } : {}),
+    }))
+  }
+
+  getBaseTokens(): DesignToken[] {
+    return this.baseTokens
+  }
+
+  getSessionOverrideCss(): string {
+    return this.sessionOverrideCss
+  }
+
+  setSessionOverrideCss(css: string): void {
+    this.sessionOverrideCss = css
+  }
+
+  getTokenUsageIndex(): TokenUsageIndex {
+    return this.tokenUsageIndex
+  }
+
+  getTokenDiff(): TokenDiffReport {
+    return diffSessionTokens(this.baseTokens, this.tokens, this.tokenUsageIndex, this.sessionOverrideCss)
+  }
+
+  findMissingTokens(): MissingTokenReference[] {
+    const list: Array<{ id: string; html: string }> = []
+    for (const entry of this.artifacts.values()) {
+      list.push({ id: entry.artifact.id, html: entry.html })
+    }
+    return findMissingTokens(list, this.tokens)
+  }
+
+  gardenTokens(): TokenGardenReport {
+    return gardenTokens(this.tokens, this.tokenUsageIndex)
   }
 
   ensureLoaded(): void {
@@ -365,6 +422,7 @@ export class DesignEngine {
 
     const entry: StoredArtifactEntry = { artifact, html, ...(dataObj ? { data: dataObj } : {}) }
     this.artifacts.set(artifact.id, entry)
+    this.tokenUsageIndex.updateArtifact(artifact.id, html)
     return entry
   }
 
@@ -408,6 +466,7 @@ export class DesignEngine {
       frameId,
       html,
       tokensCss: this.tokensCss,
+      ...(this.sessionOverrideCss ? { sessionOverrideCss: this.sessionOverrideCss } : {}),
       components: this.components,
       includeRuntime: true,
       includeLiveWs: true,
@@ -421,6 +480,7 @@ export class DesignEngine {
     this.writeFileSafe(entry.artifact.htmlPath, nextHtml)
     entry.html = nextHtml
     entry.artifact = { ...entry.artifact, sha256: sha256(nextHtml) }
+    this.tokenUsageIndex.updateArtifact(artifactId, nextHtml)
     return entry.artifact
   }
 
@@ -470,6 +530,7 @@ export class DesignEngine {
     }
     const entry: StoredArtifactEntry = { artifact, html: finalHtml, ...(dataObj ? { data: dataObj } : {}) }
     this.artifacts.set(artifact.id, entry)
+    this.tokenUsageIndex.updateArtifact(artifact.id, finalHtml)
     const flushPromise = this.writeFileImmediate(htmlPath, finalHtml)
     return { entry, flushPromise }
   }
@@ -552,6 +613,79 @@ export class DesignEngine {
     return { result, flushPromise }
   }
 
+  batchPatchArtifactImmediate(
+    artifactId: string,
+    operations: readonly BatchPatchOperation[],
+  ): { result: BatchPatchResult; flushPromise: Promise<void> } {
+    const entry = this.artifacts.get(artifactId)
+    if (!entry) {
+      return {
+        result: {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: 0,
+          reason: `Artifact "${artifactId}" not found.`,
+          updatedFiles: [],
+        },
+        flushPromise: Promise.resolve(),
+      }
+    }
+
+    const pendingWrites: Array<{ absPath: string; content: string }> = []
+    const result = applyBatchDomPatch({
+      artifact: entry.artifact,
+      html: entry.html,
+      operations,
+      artifactsDir: this.artifactsDir,
+      writeFile: (absPath, content) => {
+        const resolved = path.resolve(absPath)
+        this.recordSelfWrite(resolved, content)
+        pendingWrites.push({ absPath: resolved, content })
+      },
+    })
+
+    if (result.ok) {
+      for (const written of pendingWrites) {
+        this.reloadFromDiskFile(written.absPath, written.content)
+      }
+    }
+
+    const flushPromise = Promise.all(
+      pendingWrites.map((written) => flushFileToDisk(written.absPath, written.content)),
+    ).then(() => undefined)
+    return { result, flushPromise }
+  }
+
+  resolveMissingTokensBulkImmediate(replacements: Readonly<Record<string, string>>): {
+    updatedFiles: string[]
+    changedArtifacts: Array<{ artifactId: string; html: string }>
+    flushPromise: Promise<void>
+  } {
+    const pendingWrites: Array<{ absPath: string; content: string }> = []
+    const changedArtifacts: Array<{ artifactId: string; html: string }> = []
+    const updatedFiles: string[] = []
+
+    for (const entry of this.artifacts.values()) {
+      const replaced = replaceMissingTokenRefsInHtml(entry.html, replacements)
+      if (!replaced.changed) continue
+      const resolved = path.resolve(entry.artifact.htmlPath)
+      this.recordSelfWrite(resolved, replaced.html)
+      entry.html = replaced.html
+      entry.artifact = { ...entry.artifact, sha256: sha256(replaced.html) }
+      this.tokenUsageIndex.updateArtifact(entry.artifact.id, replaced.html)
+      pendingWrites.push({ absPath: resolved, content: replaced.html })
+      changedArtifacts.push({ artifactId: entry.artifact.id, html: replaced.html })
+      updatedFiles.push(resolved)
+    }
+
+    const flushPromise = Promise.all(
+      pendingWrites.map((written) => flushFileToDisk(written.absPath, written.content)),
+    ).then(() => undefined)
+
+    return { updatedFiles, changedArtifacts, flushPromise }
+  }
+
   reloadFromDiskFile(
     absPath: string,
     content: string | null,
@@ -610,6 +744,7 @@ export class DesignEngine {
       if (info) {
         if (content === null) {
           this.artifacts.delete(info.id)
+          this.tokenUsageIndex.deleteArtifact(info.id)
           return { kind: 'artifact', artifactId: info.id, deleted: true }
         }
         const dataPath = path.join(this.artifactsDir, `${info.baseName}.data.yaml`)
@@ -627,6 +762,7 @@ export class DesignEngine {
           html: content,
           ...(existingData ? { data: existingData } : {}),
         })
+        this.tokenUsageIndex.updateArtifact(artifact.id, content)
         return { kind: 'artifact', artifactId: info.id }
       }
     }
@@ -832,6 +968,7 @@ export class DesignEngine {
     if (!existsSync(htmlPath)) {
       if (this.isSelfDelete(htmlPath)) return
       if (this.artifacts.delete(artifactId)) {
+        this.tokenUsageIndex.deleteArtifact(artifactId)
         this.emit({ type: 'artifact:deleted', artifactId })
       }
       return
@@ -864,8 +1001,11 @@ export class DesignEngine {
     this.lastWrittenHash.clear()
     this.deletedPaths.clear()
     this.artifacts.clear()
+    this.tokenUsageIndex.clear()
     this.components.clear()
     this.tokens = []
+    this.baseTokens = []
+    this.sessionOverrideCss = ''
     this.tokenThemes = []
     this.tokensCss = ''
     this.designRules = ''

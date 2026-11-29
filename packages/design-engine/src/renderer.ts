@@ -11,6 +11,7 @@ export interface RenderPreviewOptions {
   frameId: string
   html: string
   tokensCss: string
+  sessionOverrideCss?: string
   components: ReadonlyMap<string, string> | Readonly<Record<string, string>>
   includeRuntime?: boolean
   includeLiveWs?: boolean
@@ -484,8 +485,63 @@ function buildLiveWsScript(frameId: string): string {
 `.trim()
 }
 
+function injectOrReplaceSessionOverrideStyle(head: DefaultTreeAdapterTypes.Element, sessionOverrideCss?: string): void {
+  const trimmed = sessionOverrideCss?.trim() ?? ''
+  for (let i = head.childNodes.length - 1; i >= 0; i--) {
+    const child = head.childNodes[i]!
+    if (
+      isElementNode(child) &&
+      child.tagName.toLowerCase() === 'style' &&
+      getAttr(child, 'data-doop-session-overrides') !== null
+    ) {
+      if (!trimmed) {
+        head.childNodes.splice(i, 1)
+        return
+      }
+      const wrapped = `\n@layer session-overrides {\n${trimmed}\n}\n`
+      child.childNodes = [{ nodeName: '#text', value: wrapped, parentNode: child }]
+      return
+    }
+  }
+  if (!trimmed) return
+
+  const styleEl: DefaultTreeAdapterTypes.Element = {
+    nodeName: 'style',
+    tagName: 'style',
+    attrs: [
+      { name: 'id', value: 'doop-session-overrides' },
+      { name: 'data-doop-session-overrides', value: '' },
+    ],
+    namespaceURI: parse5.html.NS.HTML,
+    parentNode: head,
+    childNodes: [],
+  }
+  styleEl.childNodes.push({
+    nodeName: '#text',
+    value: `\n@layer session-overrides {\n${trimmed}\n}\n`,
+    parentNode: styleEl,
+  })
+
+  const tokenIdx = head.childNodes.findIndex(
+    (c) => isElementNode(c) && c.tagName.toLowerCase() === 'style' && getAttr(c, 'data-doop-tokens') !== null,
+  )
+  if (tokenIdx !== -1) {
+    head.childNodes.splice(tokenIdx + 1, 0, styleEl)
+  } else {
+    head.childNodes.push(styleEl)
+  }
+}
+
 export function renderPreviewDocument(options: RenderPreviewOptions): string {
-  const { frameId, html, tokensCss, components, includeRuntime = true, includeLiveWs = true } = options
+  const {
+    frameId,
+    html,
+    tokensCss,
+    sessionOverrideCss,
+    components,
+    includeRuntime = true,
+    includeLiveWs = true,
+  } = options
   const doc = parse5.parse(html)
   const head = findOrCreateHead(doc)
   const body = findBody(doc)
@@ -497,6 +553,7 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
   stampDeterministicIds(doc)
 
   injectOrReplaceTokensStyle(head, tokensCss)
+  injectOrReplaceSessionOverrideStyle(head, sessionOverrideCss)
 
   const targetBody = body ?? head
   if (includeRuntime) {

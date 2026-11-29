@@ -15,6 +15,10 @@ console.warn = redirectToStderr
 
 async function main(): Promise<void> {
   const bridge = new LocalMcpBridge()
+  const rules = bridge.getDesignRules()
+  const instructions = rules.content.trim()
+    ? `Design System Rules (${rules.path}):\n\n${rules.content.trim()}`
+    : undefined
   const server = new Server(
     {
       name: 'semantic-canvas-local-mcp',
@@ -24,6 +28,7 @@ async function main(): Promise<void> {
       capabilities: {
         tools: {},
       },
+      ...(instructions ? { instructions } : {}),
     },
   )
 

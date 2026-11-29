@@ -89,6 +89,9 @@ import { createCenteredFrame } from '../lib/framePlacement'
 import { inspectElement } from '../lib/frameBridge'
 import { RULER_PX } from '../components/Rulers'
 import { AiUndoButton, EmptyWorkspaceStarter, WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
+import { SessionHeaderControls } from '../components/SessionHeaderControls'
+import { MissingTokenModal } from '../components/MissingTokenModal'
+import { PluginDock } from '../components/PluginDock'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
 import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
 import { loadCanvasFonts } from '../lib/customFonts'
@@ -203,6 +206,7 @@ export function CanvasPage({
   const canvas = useStore((s) => s.canvas)
   const workspace = useStore((s) => s.workspace)
   const aiUndo = useStore((s) => s.aiUndo)
+  const missingTokenModalOpen = useStore((s) => s.missingTokenModalOpen)
   const connected = useStore((s) => s.connected)
   const presences = useStore((s) => s.presences)
   const selectedId = useStore((s) => s.selectedId)
@@ -906,6 +910,11 @@ export function CanvasPage({
               <WorkspaceSwitcher onNotice={showToast} />
             </BarPill>
           )}
+          {!guest && (
+            <BarPill className="max-md:hidden">
+              <SessionHeaderControls onNotice={showToast} />
+            </BarPill>
+          )}
         </div>
         {/* the presence pill takes the bar's true centre from 1180px; below
             that the actions need it, so the pill sits in the room between the
@@ -1253,6 +1262,10 @@ export function CanvasPage({
       {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {linkOpen && <LinkDialog onClose={() => setLinkOpen(false)} />}
       {historyFrame && <FrameHistoryModal frame={historyFrame} onClose={() => setHistoryFrame(null)} />}
+      {!guest && missingTokenModalOpen && (
+        <MissingTokenModal onClose={() => useStore.getState().setMissingTokenModalOpen(false)} onNotice={showToast} />
+      )}
+      {!guest && !uiHidden && <PluginDock canvasId={canvasId} onNotice={showToast} />}
       <Input
         ref={placeImageRef}
         type="file"

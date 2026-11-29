@@ -3,6 +3,7 @@ import { isPeerViewport } from '../../shared/viewport'
 import { roleAllows } from '../../shared/canvasRole'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { getIdentity } from './identity'
+import { readComputedBounds } from './frameBridge'
 import { pageReady } from './pages'
 import { useStore } from './store'
 import { noteTheirSave } from './theirSaves'
@@ -390,11 +391,13 @@ function handle(msg: ServerMessage) {
       break
     case 'frame:created':
       s.upsertFrame(msg.frame)
+      s.bumpTokenTick()
       if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
       if (msg.actor.clientId !== me) s.flash(msg.frame.id, msg.actor.color)
       break
     case 'frame:updated':
       s.upsertFrame(msg.frame)
+      s.bumpTokenTick()
       if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
       /* during a live stream the marching border replaces per-chunk flashes */
       if (msg.actor.clientId !== me && !s.streams[msg.frame.id]) s.flash(msg.frame.id, msg.actor.color)
@@ -428,6 +431,7 @@ function handle(msg: ServerMessage) {
       break
     case 'tokens':
       s.setTokensLocal(msg.tokens, msg.themes)
+      s.bumpTokenTick()
       break
     case 'team':
       s.setTeamLocal(msg.team)
@@ -452,11 +456,39 @@ function handle(msg: ServerMessage) {
       s.setCanvas(msg.canvas, msg.loadedPageIds)
       s.setWorkspace(msg.workspace)
       s.setAiUndo(msg.aiUndo)
+      s.bumpTokenTick()
       s.select(null)
       s.pickElement(null)
       break
     case 'ai:undo-state':
       s.setAiUndo(msg.aiUndo)
+      break
+    case 'write:conflict':
+      s.setWriteConflict({
+        target: msg.target,
+        id: msg.id,
+        reason: msg.reason,
+        diskHash: msg.diskHash,
+        expectedHash: msg.expectedHash,
+        at: Date.now(),
+      })
+      s.pushNotice(msg.reason)
+      break
+    case 'frame:rpc-request':
+      if (msg.method === 'computed-bounds') {
+        void readComputedBounds(msg.frameId, 80).then((bounds) => {
+          sendWs({
+            type: 'frame:rpc-response',
+            requestId: msg.requestId,
+            frameId: msg.frameId,
+            ok: bounds !== null,
+            ...(bounds ? { result: bounds } : { error: 'Frame not mounted or timed out' }),
+          })
+        })
+      }
+      break
+    case 'session:updated':
+      s.setSession(msg.session)
       break
   }
 }
