@@ -375,22 +375,32 @@ async function main(): Promise<void> {
       'Expected undo to restore .canvas/layout.json without cloned artboard entry',
     )
 
-    // 4. Plugins config (6 enabled, 2 disabled) + toggle + gitStatus gating + RAM compile guard
+    // 4. Plugins config (7 enabled, 2 disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
     const pluginsInitial = await requestJson<{
       config: { enabled: string[]; disabled: string[] }
-      plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string }>
+      plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string; zone: string }>
     }>(srv1.baseUrl, '/api/plugins')
-    assert.equal(pluginsInitial.data.plugins.length, 8, 'Expected 8 Phase 6 plugins')
+    assert.equal(pluginsInitial.data.plugins.length, 9, 'Expected 9 Doop UI plugins')
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => p.enabled).length,
-      6,
-      'Expected 6 Studio Tools enabled by default',
+      7,
+      'Expected 7 Studio Tools enabled by default',
     )
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => !p.enabled).length,
       2,
       'Expected 2 Developer plugins disabled by default',
     )
+    const zoneById = new Map(pluginsInitial.data.plugins.map((p) => [p.id, p.zone]))
+    assert.equal(zoneById.get('file-explorer'), 'left')
+    assert.equal(zoneById.get('layers'), 'left')
+    assert.equal(zoneById.get('node-inspector'), 'right')
+    assert.equal(zoneById.get('token-inspector'), 'right')
+    assert.equal(zoneById.get('ai-copilot'), 'right')
+    assert.equal(zoneById.get('responsive-viewport'), 'top-bar')
+    assert.equal(zoneById.get('a11y-layout-lens'), 'top-bar')
+    assert.equal(zoneById.get('git-sync'), 'top-bar')
+    assert.equal(zoneById.get('studio-buddy'), 'floating')
 
     const filesBeforeGit = await requestJson<{
       files: Array<{ path: string; gitStatus?: string }>
@@ -608,7 +618,131 @@ async function main(): Promise<void> {
     assert.equal(typeof starterArt?.width, 'number')
     assert.equal(typeof starterArt?.height, 'number')
 
-    // 9. Phase 6 hardening: ActiveTabContextGate postMessage gating
+    // 8b. Doop UI restoration checks: extractDomTree, reorder_node / duplicate_node + undo, TokenUsageIndex & token CRUD
+    const domTreesRes = await requestJson<{
+      domTree: Record<string, Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }>>
+    }>(srv2.baseUrl, '/api/dom-trees')
+    assert.equal(domTreesRes.status, 200)
+    const starterTree = domTreesRes.data.domTree.starter ?? []
+    assert.ok(starterTree.length > 0, 'Expected starter DOM tree extracted')
+
+    function collectTreeIds(
+      nodes: Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }>,
+    ): Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }> {
+      const flat: Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }> = []
+      for (const n of nodes) {
+        flat.push(n)
+        if (n.children) flat.push(...collectTreeIds(n.children))
+      }
+      return flat
+    }
+    const parentWithTwoChildren = collectTreeIds(starterTree).find((n) => (n.children?.length ?? 0) >= 2)
+    if (parentWithTwoChildren?.children && parentWithTwoChildren.children.length >= 2) {
+      const child0 = parentWithTwoChildren.children[0]!
+      const child1 = parentWithTwoChildren.children[1]!
+      const starterBeforePath = path.join(workspaceRoot, 'design-system', 'artifacts', 'starter.html')
+      const htmlBefore = readFileSync(starterBeforePath, 'utf8')
+
+      const dupRes = await requestJson<{ ok: boolean }>(srv2.baseUrl, '/api/frames/starter/batch-patch', {
+        method: 'POST',
+        body: JSON.stringify({
+          operations: [{ op: 'duplicate_node', id: child0.id, place: 'after' }],
+          intent: 'Duplicate first child',
+        }),
+      })
+      assert.equal(dupRes.status, 200)
+      assert.equal(dupRes.data.ok, true)
+
+      const reorderRes = await requestJson<{ ok: boolean }>(srv2.baseUrl, '/api/frames/starter/batch-patch', {
+        method: 'POST',
+        body: JSON.stringify({
+          operations: [{ op: 'reorder_node', id: child1.id, targetId: child0.id, place: 'before' }],
+          intent: 'Reorder second child before first',
+        }),
+      })
+      assert.equal(reorderRes.status, 200)
+      assert.equal(reorderRes.data.ok, true)
+
+      const badReorderRes = await requestJson<{ ok: boolean }>(srv2.baseUrl, '/api/frames/starter/batch-patch', {
+        method: 'POST',
+        body: JSON.stringify({
+          operations: [{ op: 'reorder_node', id: child0.id, targetId: 'missing-node-id-999', place: 'before' }],
+          intent: 'Invalid target rollback check',
+        }),
+      })
+      assert.equal(badReorderRes.data.ok, false, 'Expected invalid reorder_node target to return ok: false')
+
+      const undoT0 = performance.now()
+      const u1 = await requestJson<{ ok: boolean; durationMs: number }>(srv2.baseUrl, '/api/undo-ai', {
+        method: 'POST',
+        body: '{}',
+      })
+      const u2 = await requestJson<{ ok: boolean; durationMs: number }>(srv2.baseUrl, '/api/undo-ai', {
+        method: 'POST',
+        body: '{}',
+      })
+      assert.equal(u1.data.ok, true)
+      assert.equal(u2.data.ok, true)
+      assert.ok(u1.data.durationMs < 1, `Expected AiUndoRingBuffer rollback < 1ms, got ${u1.data.durationMs}ms`)
+      assert.ok(u2.data.durationMs < 1, `Expected AiUndoRingBuffer rollback < 1ms, got ${u2.data.durationMs}ms`)
+      const twoUndosMs = performance.now() - undoT0
+      assert.ok(twoUndosMs < 200, `Expected fast ai-undo recovery, got ${twoUndosMs.toFixed(2)}ms`)
+      assert.equal(
+        readFileSync(starterBeforePath, 'utf8'),
+        htmlBefore,
+        'Expected ai-undo to restore starter.html byte-for-byte',
+      )
+    }
+
+    const tokenDiffUsage = await requestJson<{ usage?: Record<string, { count: number; targets: unknown[] }> }>(
+      srv2.baseUrl,
+      '/api/tokens/diff',
+    )
+    assert.equal(tokenDiffUsage.status, 200)
+    assert.ok(
+      tokenDiffUsage.data.usage && typeof tokenDiffUsage.data.usage === 'object',
+      'Expected .usage on GET /api/tokens/diff',
+    )
+
+    const tokenUsageEndpoint = await requestJson<{ usage: Record<string, { count: number; targets: unknown[] }> }>(
+      srv2.baseUrl,
+      '/api/tokens/usage',
+    )
+    assert.equal(tokenUsageEndpoint.status, 200)
+    assert.ok(tokenUsageEndpoint.data.usage && typeof tokenUsageEndpoint.data.usage === 'object')
+
+    const tokensCssPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
+    await requestJson(srv2.baseUrl, '/api/canvases/default/tokens', {
+      method: 'POST',
+      body: JSON.stringify({
+        tokens: [{ name: 'verify-color', type: 'color', value: '#123456' }],
+        intent: 'Create verify token',
+      }),
+    })
+    assert.ok(readFileSync(tokensCssPath, 'utf8').includes('--verify-color'), 'Expected --verify-color in tokens.css')
+
+    await requestJson(srv2.baseUrl, '/api/canvases/default/tokens/verify-color', {
+      method: 'PUT',
+      body: JSON.stringify({ newName: 'verify-renamed', intent: 'Rename verify token' }),
+    })
+    const renamedCss = readFileSync(tokensCssPath, 'utf8')
+    assert.ok(renamedCss.includes('--verify-renamed'), 'Expected --verify-renamed in tokens.css')
+    assert.equal(
+      renamedCss.includes('--verify-color:'),
+      false,
+      'Old --verify-color name should be removed from tokens.css',
+    )
+
+    await requestJson(srv2.baseUrl, '/api/canvases/default/tokens/verify-renamed', {
+      method: 'DELETE',
+    })
+    assert.equal(
+      readFileSync(tokensCssPath, 'utf8').includes('--verify-renamed'),
+      false,
+      'Deleted --verify-renamed must be removed from tokens.css',
+    )
+
+    // 9. Phase 6 hardening: ActiveTabContextGate per-zone + legacy postMessage gating
     const gate = new ActiveTabContextGate<{ tick: number }>()
     const sentByPlugin = new Map<string, Array<{ tick: number }>>()
     const recordSend = (pluginId: string, ctx: { tick: number }) => {
@@ -635,6 +769,28 @@ async function main(): Promise<void> {
     assert.equal(redundantA, false, 'Returning to up-to-date tab A must send 0 redundant messages')
     assert.equal(sentByPlugin.get('A')?.length, 10)
 
+    const zoneGate = new ActiveTabContextGate<{ tick: number }>()
+    const zoneSent = new Map<string, number[]>()
+    const zoneSend = (pluginId: string, ctx: { tick: number }) => {
+      const list = zoneSent.get(pluginId) ?? []
+      list.push(ctx.tick)
+      zoneSent.set(pluginId, list)
+    }
+    zoneGate.registerPluginZone('L1', 'left')
+    zoneGate.registerPluginZone('R1', 'right')
+    zoneGate.markLoaded('L1')
+    zoneGate.markLoaded('R1')
+    zoneGate.setZoneOpen('left', true, zoneSend)
+    zoneGate.setZoneOpen('right', false, zoneSend)
+    zoneGate.onZoneTabActivated('left', 'L1', zoneSend)
+    zoneGate.onZoneTabActivated('right', 'R1', zoneSend)
+    zoneGate.onContextChange({ tick: 1 }, zoneSend)
+    zoneGate.onContextChange({ tick: 2 }, zoneSend)
+    assert.deepEqual(zoneSent.get('L1'), [1, 2], 'Open left zone active tab receives ticks')
+    assert.equal(zoneSent.get('R1')?.length ?? 0, 0, 'Closed right zone must receive 0 ticks')
+    zoneGate.setZoneOpen('right', true, zoneSend)
+    assert.deepEqual(zoneSent.get('R1'), [2], 'Opening right zone flushes single latest snapshot')
+
     // 10. Phase 6 hardening: PluginHost content-hash compile cache across workspaces
     const workspaceRoot2 = path.join(tempRoot, 'workspace-2')
     mkdirSync(path.join(workspaceRoot2, '.canvas'), { recursive: true })
@@ -652,13 +808,13 @@ async function main(): Promise<void> {
       host1.clearCompileCache()
       await host1.reload(workspaceRoot)
       const afterFirst = host1.getCompileCacheStats()
-      assert.ok(afterFirst.misses >= 8, `Expected >= 8 initial compile misses, got ${afterFirst.misses}`)
+      assert.ok(afterFirst.misses >= 9, `Expected >= 9 initial compile misses, got ${afterFirst.misses}`)
 
       const reload2T0 = performance.now()
       await host2.reload(workspaceRoot2)
       const reload2Ms = performance.now() - reload2T0
       const afterSecond = host2.getCompileCacheStats()
-      assert.ok(afterSecond.hits >= 8, `Expected >= 8 compile cache hits across workspace 2, got ${afterSecond.hits}`)
+      assert.ok(afterSecond.hits >= 9, `Expected >= 9 compile cache hits across workspace 2, got ${afterSecond.hits}`)
 
       // Measure cached compilePluginCodeInMemory lookup speed (< 0.1 ms average)
       const sampleSource = readFileSync(path.join(workspaceRoot, '.canvas', 'plugins', 'ai-copilot.ts'), 'utf8')

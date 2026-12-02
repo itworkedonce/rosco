@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import * as parse5 from 'parse5'
@@ -10,6 +11,7 @@ import type {
   DomPatchOp,
   DomPatchResult,
 } from '../../local-contracts/src/index.ts'
+import type { PluginDomNode } from '../../plugin-contract/plugin-contract.d.ts'
 import { indexElementsByDoopId } from './renderer.ts'
 import {
   findSiblingHtmlFiles,
@@ -24,6 +26,145 @@ import {
 } from './sync.ts'
 
 const FORBIDDEN_ATTRS = new Set(['data-bind', 'data-loop', 'shadowrootmode'])
+const VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+])
+const CLONE_ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+function findBodyElement(doc: DefaultTreeAdapterTypes.Document): DefaultTreeAdapterTypes.Element | null {
+  for (const child of doc.childNodes) {
+    if (!isElementNode(child)) continue
+    if (child.tagName.toLowerCase() === 'body') return child
+    if (child.tagName.toLowerCase() === 'html') {
+      for (const inner of child.childNodes) {
+        if (isElementNode(inner) && inner.tagName.toLowerCase() === 'body') return inner
+      }
+    }
+  }
+  return null
+}
+
+function directNodeText(el: DefaultTreeAdapterTypes.Element): string | undefined {
+  let out = ''
+  for (const child of el.childNodes) {
+    if (isTextNode(child)) out += child.value
+  }
+  const trimmed = out.replace(/\s+/g, ' ').trim()
+  if (!trimmed) return undefined
+  return trimmed.length > 80 ? trimmed.slice(0, 77) + '...' : trimmed
+}
+
+/**
+ * Parse body elements from HTML and return an immutable `data-doop-id` node hierarchy.
+ */
+export function extractDomTree(html: string): PluginDomNode[] {
+  const doc = parse5.parse(html)
+  const idMap = indexElementsByDoopId(doc)
+  const reverseMap = new Map<DefaultTreeAdapterTypes.Element, string>()
+  for (const [id, el] of idMap) {
+    reverseMap.set(el, id)
+  }
+
+  const root: DefaultTreeAdapterTypes.ParentNode = findBodyElement(doc) ?? doc
+
+  const buildList = (parent: DefaultTreeAdapterTypes.ParentNode): PluginDomNode[] => {
+    const nodes: PluginDomNode[] = []
+    for (const child of parent.childNodes) {
+      if (!isElementNode(child)) continue
+      const tag = child.tagName.toLowerCase()
+      if (tag === 'script' || tag === 'style') continue
+      const id = reverseMap.get(child) ?? getAttr(child, 'data-doop-id') ?? ''
+      const nameAttr = getAttr(child, 'data-doop-name')
+      const idAttr = getAttr(child, 'id')
+      const name = nameAttr ?? (idAttr ? `#${idAttr}` : undefined)
+      const rawClass = getAttr(child, 'class') ?? ''
+      const classes = rawClass.trim().split(/\s+/).filter(Boolean)
+      const field = getAttr(child, 'data-field') ?? undefined
+      const text = directNodeText(child)
+      const children = buildList(child)
+      nodes.push({
+        id,
+        tag,
+        ...(name ? { name } : {}),
+        ...(classes.length > 0 ? { classes } : {}),
+        ...(field ? { field } : {}),
+        ...(text ? { text } : {}),
+        ...(children.length > 0 ? { children } : {}),
+      })
+    }
+    return nodes
+  }
+
+  return buildList(root)
+}
+
+function generateUniqueDoopId(usedIds: Set<string>): string {
+  while (true) {
+    const bytes = randomBytes(6)
+    let id = ''
+    for (let i = 0; i < 6; i++) {
+      id += CLONE_ID_ALPHABET[bytes[i]! % CLONE_ID_ALPHABET.length]!
+    }
+    if (!usedIds.has(id)) {
+      usedIds.add(id)
+      return id
+    }
+  }
+}
+
+function cloneAstSubtreeWithFreshIds(
+  source: DefaultTreeAdapterTypes.Element,
+  parentNode: DefaultTreeAdapterTypes.ParentNode | null,
+  usedIds: Set<string>,
+): DefaultTreeAdapterTypes.Element {
+  const cloned: DefaultTreeAdapterTypes.Element = {
+    nodeName: source.nodeName,
+    tagName: source.tagName,
+    attrs: source.attrs.map((a) => ({ name: a.name, value: a.value })),
+    namespaceURI: source.namespaceURI,
+    parentNode,
+    childNodes: [],
+  }
+  const tag = cloned.tagName.toLowerCase()
+  if (tag !== 'script' && tag !== 'style') {
+    setAttr(cloned, 'data-doop-id', generateUniqueDoopId(usedIds))
+  }
+  cloned.childNodes = source.childNodes.map((child) => {
+    if (isElementNode(child)) {
+      return cloneAstSubtreeWithFreshIds(child, cloned, usedIds)
+    }
+    if (isTextNode(child)) {
+      return { nodeName: '#text', value: child.value, parentNode: cloned }
+    }
+    return { ...child, parentNode: cloned } as DefaultTreeAdapterTypes.ChildNode
+  })
+  return cloned
+}
+
+function isDescendantElement(
+  ancestor: DefaultTreeAdapterTypes.Element,
+  candidate: DefaultTreeAdapterTypes.Node,
+): boolean {
+  let cur: DefaultTreeAdapterTypes.ParentNode | null = 'parentNode' in candidate ? candidate.parentNode : null
+  while (cur) {
+    if (cur === ancestor) return true
+    cur = 'parentNode' in cur ? cur.parentNode : null
+  }
+  return false
+}
 
 export interface ApplyDomPatchOptions {
   artifact: DesignArtifact
@@ -288,6 +429,68 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
     const el = idMap.get(nodeId)
     if (!el) {
       return batchRefused(`Element with data-doop-id="${nodeId}" not found in artifact "${artifact.id}".`, i, nodeId)
+    }
+
+    if (op.op === 'reorder_node') {
+      const tag = el.tagName.toLowerCase()
+      if (tag === 'html' || tag === 'head' || tag === 'body' || !el.parentNode) {
+        return batchRefused(`Cannot reorder <${tag}> element.`, i, nodeId)
+      }
+      const targetId = typeof op.targetId === 'string' ? op.targetId.trim() : ''
+      if (!targetId) {
+        return batchRefused(`reorder_node at index ${i} requires a non-empty targetId.`, i, nodeId)
+      }
+      const place = op.place ?? 'after'
+      if (place !== 'before' && place !== 'after' && place !== 'inside') {
+        return batchRefused(`reorder_node place must be "before", "after", or "inside".`, i, nodeId)
+      }
+      const targetEl = targetId === 'body' && place === 'inside' ? findBodyElement(doc) : idMap.get(targetId)
+      if (!targetEl) {
+        return batchRefused(
+          `Target element with data-doop-id="${targetId}" not found in artifact "${artifact.id}".`,
+          i,
+          targetId,
+        )
+      }
+      if (el === targetEl || isDescendantElement(el, targetEl)) {
+        return batchRefused(`Cannot move node "${nodeId}" into itself or its own descendant.`, i, nodeId)
+      }
+      if (place === 'inside') {
+        const targetTag = targetEl.tagName.toLowerCase()
+        if (VOID_TAGS.has(targetTag)) {
+          return batchRefused(`Cannot move node "${nodeId}" inside void element <${targetTag}>.`, i, targetId)
+        }
+        el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
+        el.parentNode = targetEl
+        targetEl.childNodes.push(el)
+      } else {
+        const targetTag = targetEl.tagName.toLowerCase()
+        if (targetTag === 'html' || targetTag === 'head' || targetTag === 'body' || !targetEl.parentNode) {
+          return batchRefused(`Cannot place node "${place}" <${targetTag}>.`, i, targetId)
+        }
+        el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
+        const targetParent = targetEl.parentNode
+        const targetIndex = targetParent.childNodes.indexOf(targetEl)
+        const insertIndex = place === 'before' ? targetIndex : targetIndex + 1
+        el.parentNode = targetParent
+        targetParent.childNodes.splice(insertIndex, 0, el)
+      }
+      idMap = indexElementsByDoopId(doc)
+      continue
+    }
+
+    if (op.op === 'duplicate_node') {
+      const tag = el.tagName.toLowerCase()
+      if (tag === 'html' || tag === 'head' || tag === 'body' || !el.parentNode) {
+        return batchRefused(`Cannot duplicate <${tag}> element.`, i, nodeId)
+      }
+      const usedIds = new Set(idMap.keys())
+      const cloned = cloneAstSubtreeWithFreshIds(el, el.parentNode, usedIds)
+      const siblings = el.parentNode.childNodes
+      const idx = siblings.indexOf(el)
+      siblings.splice(idx + 1, 0, cloned)
+      idMap = indexElementsByDoopId(doc)
+      continue
     }
 
     const hasMutation =

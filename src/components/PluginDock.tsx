@@ -1,31 +1,132 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Plug, RefreshCw, Settings2, Wrench, X } from 'lucide-react'
-import type { PluginContext, PluginPatch, PluginWorkspaceFile } from '../../packages/plugin-contract/plugin-contract'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  AlertTriangle,
+  Bot,
+  FolderTree,
+  GitBranch,
+  Layers,
+  Monitor,
+  PanelLeftOpen,
+  Plug,
+  RefreshCw,
+  ScanEye,
+  Settings2,
+  Sliders,
+  Sparkles,
+  Tag,
+  Wrench,
+} from 'lucide-react'
+import type {
+  PluginContext,
+  PluginDomNode,
+  PluginPatch,
+  PluginSelectedNode,
+  PluginWorkspaceFile,
+} from '../../packages/plugin-contract/plugin-contract'
 import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
+import type { PluginSummary, PluginZone, TokenUsageEntry } from '../../shared/types'
 import { api, errorMessage } from '../lib/api'
+import { buildFallbackDomTree, buildFrameDomIndex, type FrameDomIndex } from '../lib/domTreeResolver'
+import { computedStyles, inspectElement } from '../lib/frameBridge'
 import { ActiveTabContextGate } from '../lib/pluginMessageGate'
+import { PLUGIN_SHELL_CSS } from '../lib/pluginShellCss'
 import { useStore } from '../lib/store'
+import { useTheme } from '../lib/theme'
 import { cn } from '@/lib/utils'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { MarkdownBlock, Modal, ModalActions, ModalLede, ModalTitle } from './ui/modal'
+import { Panel, PanelClose, PanelHeader, PanelIconTab, PanelTabs, PanelTabsRoot } from './ui/panel'
+import { Toolbar, ToolbarControl, ToolbarDivider } from './ui/toolbar'
+import { Tooltip } from './ui/tooltip'
 
-function buildSandboxSrcDoc(pluginId: string): string {
-  const safeId = JSON.stringify(pluginId)
-  return `<!doctype html>
-<html>
+const ZONE_LIST: readonly PluginZone[] = ['left', 'right', 'top-bar', 'floating']
+
+const DEFAULT_ARTBOARD_HTML = `<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 12px; font-family: system-ui, -apple-system, sans-serif; font-size: 12px; color: #18181b; background: transparent; line-height: 1.45; }
-  button { font: inherit; color: inherit; }
-  input, select, textarea { font: inherit; color: inherit; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--color-surface, #ffffff);
+    color: var(--color-text, #111111);
+  }
 </style>
 </head>
 <body>
-<div id="plugin-root">Loading plugin…</div>
+  <section data-doop-id="root" style="display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--color-border,#e5e7eb);border-radius:12px">
+    <h1 data-doop-id="title" style="font-size:24px;font-weight:600">New Artboard</h1>
+    <p data-doop-id="copy" style="font-size:14px;color:var(--color-text-muted,#5f5e5b)">Edit styles in Design or ask AI Copilot.</p>
+  </section>
+</body>
+</html>`
+
+function pluginDisplayLabel(plugin: PluginSummary): string {
+  switch (plugin.id) {
+    case 'file-explorer':
+      return 'Files'
+    case 'layers':
+      return 'Layers'
+    case 'node-inspector':
+      return 'Design'
+    case 'token-inspector':
+      return 'Tokens'
+    case 'ai-copilot':
+      return 'AI'
+    case 'responsive-viewport':
+      return 'Viewport'
+    case 'a11y-layout-lens':
+      return 'Lens'
+    case 'git-sync':
+      return 'Git'
+    case 'studio-buddy':
+      return 'Buddy'
+    default:
+      return plugin.name
+  }
+}
+
+function PluginIcon({ pluginId }: { pluginId: string }) {
+  switch (pluginId) {
+    case 'file-explorer':
+      return <FolderTree className="size-3.5" />
+    case 'layers':
+      return <Layers className="size-3.5" />
+    case 'node-inspector':
+      return <Sliders className="size-3.5" />
+    case 'token-inspector':
+      return <Tag className="size-3.5" />
+    case 'ai-copilot':
+      return <Sparkles className="size-3.5" />
+    case 'responsive-viewport':
+      return <Monitor className="size-3.5" />
+    case 'a11y-layout-lens':
+      return <ScanEye className="size-3.5" />
+    case 'git-sync':
+      return <GitBranch className="size-3.5" />
+    case 'studio-buddy':
+      return <Bot className="size-3.5" />
+    default:
+      return <Plug className="size-3.5" />
+  }
+}
+
+function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
+  const safeId = JSON.stringify(pluginId)
+  return `<!doctype html>
+<html class="${isDark ? 'dark' : ''}">
+<head>
+<meta charset="utf-8" />
+<style>${PLUGIN_SHELL_CSS}</style>
+</head>
+<body>
+<div id="plugin-root"><div class="doop-muted">Loading…</div></div>
 <script type="module">
   const pluginId = ${safeId};
   let loadedPlugin = null;
@@ -47,10 +148,20 @@ function buildSandboxSrcDoc(pluginId: string): string {
       callHost('applyBatchPatch', { artifactId, operations, intent, position }),
     updateToken: (name, value, theme) =>
       callHost('updateToken', { name, value, theme }),
+    createToken: (input) =>
+      callHost('createToken', input),
+    renameToken: (oldName, newName, intent) =>
+      callHost('renameToken', { oldName, newName, intent }),
+    deleteToken: (name, intent) =>
+      callHost('deleteToken', { name, intent }),
     setArtboardPosition: (frameId, x, y) =>
       callHost('setArtboardPosition', { frameId, x, y }),
     focusArtifact: (artifactId) =>
       callHost('focusArtifact', { artifactId }),
+    selectNode: (frameId, nodeId) =>
+      callHost('selectNode', { frameId, nodeId: nodeId ?? null }),
+    hoverNode: (frameId, nodeId) =>
+      callHost('hoverNode', { frameId: frameId ?? null, nodeId: nodeId ?? null }),
     renderStageOverlay: (svg) =>
       callHost('renderStageOverlay', { svg }),
     uploadAsset: (filename, mimeType, base64) =>
@@ -64,6 +175,40 @@ function buildSandboxSrcDoc(pluginId: string): string {
     sendPatch: (patch) =>
       parent.postMessage({ source: 'sc-plugin-host', pluginId, type: 'patch', patch }, '*'),
   };
+
+  // Generic [data-scrub] horizontal drag-scrubber for numeric inputs
+  document.addEventListener('pointerdown', (ev) => {
+    const label = ev.target instanceof Element ? ev.target.closest('[data-scrub]') : null;
+    if (!label) return;
+    const targetId = label.getAttribute('data-scrub');
+    const fieldWrap = label.closest('.doop-field');
+    const input = targetId ? document.getElementById(targetId) : fieldWrap?.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) return;
+    ev.preventDefault();
+    const startX = ev.clientX;
+    const rawStart = parseFloat(input.value);
+    const startVal = Number.isFinite(rawStart) ? rawStart : 0;
+    const step = parseFloat(label.getAttribute('data-scrub-step') || '1') || 1;
+    let moved = false;
+    const onMove = (me) => {
+      const dx = me.clientX - startX;
+      if (Math.abs(dx) > 2) moved = true;
+      if (!moved) return;
+      const mult = me.shiftKey ? 5 : 1;
+      const next = Math.round((startVal + dx * step * mult) * 100) / 100;
+      input.value = String(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (moved) {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
 
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof Element ? ev.target.closest('[data-patch]') : null;
@@ -81,6 +226,10 @@ function buildSandboxSrcDoc(pluginId: string): string {
   window.addEventListener('message', async (ev) => {
     const msg = ev.data;
     if (!msg || msg.target !== 'sc-plugin-frame' || msg.pluginId !== pluginId) return;
+    if (msg.type === 'theme') {
+      document.documentElement.classList.toggle('dark', Boolean(msg.dark));
+      return;
+    }
     if (msg.type === 'bridge-result' && typeof msg.callId === 'string') {
       const entry = pendingCalls.get(msg.callId);
       if (!entry) return;
@@ -109,7 +258,7 @@ function buildSandboxSrcDoc(pluginId: string): string {
       }
     } catch (err) {
       const message = err instanceof Error ? err.stack || err.message : String(err);
-      root.innerHTML = '<pre style="color:#d0341f;white-space:pre-wrap;font-size:11px">' + message.replace(/</g, '&lt;') + '</pre>';
+      root.innerHTML = '<pre style="color:var(--accent-ink);white-space:pre-wrap;font-size:11px">' + message.replace(/</g, '&lt;') + '</pre>';
       parent.postMessage({ source: 'sc-plugin-host', pluginId, type: 'error', error: message }, '*');
     }
   });
@@ -123,9 +272,33 @@ function sanitizeOverlaySvg(raw: string | null): string | null {
   return raw.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 }
 
-export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?: (text: string) => void }) {
-  const open = useStore((s) => s.pluginDockOpen)
-  const setOpen = useStore((s) => s.setPluginDockOpen)
+function slugifyArtifactName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug || `artboard-${Date.now().toString(36)}`
+}
+
+export function PluginDock({
+  canvasId,
+  docked = false,
+  rulerInset = 0,
+  onNotice,
+}: {
+  canvasId: string
+  docked?: boolean
+  rulerInset?: number
+  onNotice?: (text: string) => void
+}) {
+  const { resolved: resolvedTheme } = useTheme()
+  const isDark = resolvedTheme === 'dark'
+
+  const leftOpen = useStore((s) => s.layersOpen)
+  const setLeftOpen = useStore((s) => s.setLayersOpen)
+  const rightOpen = useStore((s) => s.pluginDockOpen)
+  const setRightOpen = useStore((s) => s.setPluginDockOpen)
   const setPluginSettingsOpen = useStore((s) => s.setPluginSettingsOpen)
   const plugins = useStore((s) => s.plugins)
   const setPlugins = useStore((s) => s.setPlugins)
@@ -135,6 +308,7 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElement = useStore((s) => s.selectedElement)
   const selectedElements = useStore((s) => s.selectedElements)
+  const hoveredLayer = useStore((s) => s.hoveredLayer)
   const tokenDiff = useStore((s) => s.tokenDiff)
   const missingTokens = useStore((s) => s.missingTokens)
   const session = useStore((s) => s.session)
@@ -144,10 +318,22 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   const workspaceRoot = useStore((s) => s.workspace?.workspaceRoot ?? '')
   const tokenTick = useStore((s) => s.tokenTick)
   const pluginsTick = useStore((s) => s.pluginsTick)
+  const composerFocusAt = useStore((s) => s.composerFocusAt)
   const setMissingTokenModalOpen = useStore((s) => s.setMissingTokenModalOpen)
 
-  const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null)
+  const [activeByZone, setActiveByZone] = useState<Record<PluginZone, string | null>>({
+    left: 'file-explorer',
+    right: 'node-inspector',
+    'top-bar': 'responsive-viewport',
+    floating: 'studio-buddy',
+  })
+  const [topBarOpen, setTopBarOpen] = useState(false)
+  const [floatingOpen, setFloatingOpen] = useState(true)
   const [workspaceFiles, setWorkspaceFiles] = useState<PluginWorkspaceFile[]>([])
+  const [serverDomTrees, setServerDomTrees] = useState<Record<string, PluginDomNode[]>>({})
+  const [tokenUsage, setTokenUsage] = useState<Record<string, TokenUsageEntry>>({})
+  const [richSelectedNode, setRichSelectedNode] = useState<PluginSelectedNode | null>(null)
+  const [hoveredNodeState, setHoveredNodeState] = useState<{ frameId: string; nodeId: string } | null>(null)
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({})
   const [bundleEpoch, setBundleEpoch] = useState(0)
   const [repairContext, setRepairContext] = useState<{
@@ -161,6 +347,8 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   const bundleCacheRef = useRef<Map<string, string>>(new Map())
   const gateRef = useRef<ActiveTabContextGate<PluginContext> | null>(null)
   const latestCtxRef = useRef<PluginContext | null>(null)
+  const lastComposerFocusRef = useRef(composerFocusAt)
+  const [initialDark] = useState(isDark)
 
   const getGate = useCallback((): ActiveTabContextGate<PluginContext> => {
     if (!gateRef.current) {
@@ -173,6 +361,21 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     iframeRefs.current
       .get(pluginId)
       ?.contentWindow?.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'render', ctx }, '*')
+  }, [])
+
+  const refreshEngineState = useCallback(async (): Promise<void> => {
+    try {
+      const [treesRes, usageRes, filesRes] = await Promise.all([
+        api.getDomTrees().catch(() => null),
+        api.getTokenUsage().catch(() => null),
+        api.getWorkspaceFiles().catch(() => null),
+      ])
+      if (treesRes) setServerDomTrees(treesRes.domTree)
+      if (usageRes) setTokenUsage(usageRes.usage)
+      if (filesRes) setWorkspaceFiles(filesRes.files)
+    } catch {
+      /* ignore background refresh errors */
+    }
   }, [])
 
   useEffect(() => {
@@ -190,32 +393,230 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     return () => {
       cancelled = true
     }
-  }, [open, workspaceRoot, setPluginConfig, setPlugins])
+  }, [workspaceRoot, pluginsTick, setPluginConfig, setPlugins])
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
-    void api
-      .getWorkspaceFiles()
-      .then((res) => {
-        if (cancelled) return
-        setWorkspaceFiles(res.files)
-      })
-      .catch(() => {
-        /* ignore workspace files poll error */
-      })
+    void Promise.all([
+      api.getWorkspaceFiles().catch(() => null),
+      api.getDomTrees().catch(() => null),
+      api.getTokenUsage().catch(() => null),
+    ]).then(([filesRes, treesRes, usageRes]) => {
+      if (cancelled) return
+      if (filesRes) setWorkspaceFiles(filesRes.files)
+      if (treesRes) setServerDomTrees(treesRes.domTree)
+      if (usageRes) setTokenUsage(usageRes.usage)
+    })
     return () => {
       cancelled = true
     }
-  }, [open, workspaceRoot, tokenTick, plugins])
+  }, [workspaceRoot, tokenTick, plugins, canvas?.frames])
+
+  // Sync light/dark theme to all mounted plugin iframes
+  useEffect(() => {
+    for (const [pluginId, frameEl] of iframeRefs.current) {
+      frameEl.contentWindow?.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'theme', dark: isDark }, '*')
+    }
+  }, [isDark])
+
+  // Open right zone onto ai-copilot when Command/Ctrl+/ requests composer focus
+  useEffect(() => {
+    if (composerFocusAt > 0 && composerFocusAt !== lastComposerFocusRef.current) {
+      lastComposerFocusRef.current = composerFocusAt
+      setRightOpen(true)
+      setActiveByZone((prev) => ({ ...prev, right: 'ai-copilot' }))
+    }
+  }, [composerFocusAt, setRightOpen])
 
   const enabledPlugins = useMemo(() => plugins.filter((p) => p.enabled), [plugins])
 
-  const activePlugin = useMemo(() => {
-    if (enabledPlugins.length === 0) return null
-    return enabledPlugins.find((p) => p.id === selectedPluginId) ?? enabledPlugins[0]!
-  }, [enabledPlugins, selectedPluginId])
-  const activePluginId = activePlugin?.id ?? null
+  const pluginsByZone = useMemo(() => {
+    const grouped: Record<PluginZone, PluginSummary[]> = {
+      left: [],
+      right: [],
+      'top-bar': [],
+      floating: [],
+    }
+    for (const p of enabledPlugins) {
+      const zone: PluginZone = p.zone ?? 'right'
+      grouped[zone].push(p)
+    }
+    return grouped
+  }, [enabledPlugins])
+
+  const resolvedActiveByZone = useMemo(() => {
+    const out: Record<PluginZone, string | null> = {
+      left: null,
+      right: null,
+      'top-bar': null,
+      floating: null,
+    }
+    for (const zone of ZONE_LIST) {
+      const list = pluginsByZone[zone]
+      if (list.length === 0) {
+        out[zone] = null
+        continue
+      }
+      const wanted = activeByZone[zone]
+      out[zone] = (wanted && list.find((p) => p.id === wanted)?.id) ?? list[0]!.id
+    }
+    return out
+  }, [activeByZone, pluginsByZone])
+
+  const domTreeByFrame = useMemo(() => {
+    const out: Record<string, PluginDomNode[]> = {}
+    for (const frame of canvas?.frames ?? []) {
+      out[frame.id] = serverDomTrees[frame.id] ?? buildFallbackDomTree(frame.html)
+    }
+    return out
+  }, [canvas?.frames, serverDomTrees])
+
+  const domIndexByFrame = useMemo(() => {
+    const map = new Map<string, FrameDomIndex>()
+    for (const frame of canvas?.frames ?? []) {
+      map.set(frame.id, buildFrameDomIndex(frame.html, domTreeByFrame[frame.id]))
+    }
+    return map
+  }, [canvas?.frames, domTreeByFrame])
+
+  // Hydrate rich selectedNode asynchronously via frameBridge when selection changes
+  useEffect(() => {
+    if (!selectedElement) return
+    let cancelled = false
+    const { frameId, selector } = selectedElement
+    const domIndex = domIndexByFrame.get(frameId)
+    const meta = domIndex?.selectorToMeta.get(selector)
+
+    void Promise.all([
+      inspectElement(frameId, selector).catch(() => null),
+      computedStyles(frameId, selector, [
+        'display',
+        'position',
+        'flex-direction',
+        'flex-wrap',
+        'justify-content',
+        'align-items',
+        'width',
+        'height',
+        'padding-top',
+        'padding-right',
+        'padding-bottom',
+        'padding-left',
+        'margin-top',
+        'margin-right',
+        'margin-bottom',
+        'margin-left',
+        'gap',
+        'row-gap',
+        'column-gap',
+        'color',
+        'background-color',
+        'font-size',
+        'font-weight',
+        'font-family',
+        'line-height',
+        'letter-spacing',
+        'text-align',
+        'opacity',
+        'border-width',
+        'border-style',
+        'border-color',
+        'border-radius',
+        'box-shadow',
+        'overflow',
+      ]).catch(() => null),
+    ]).then(([info, cs]) => {
+      if (cancelled) return
+      const nodeId = info?.doopId ?? meta?.nodeId ?? (selector.startsWith('doop:') ? selector.slice(5) : undefined)
+      const computedMap: Record<string, string> = { ...(cs ?? {}) }
+      if (info) {
+        computedMap.display = info.display
+        computedMap.position = info.position
+        computedMap['flex-direction'] = info.flexDirection
+        computedMap['flex-wrap'] = info.flexWrap
+        computedMap['justify-content'] = info.justifyContent
+        computedMap['align-items'] = info.alignItems
+        computedMap.width = info.width !== null ? `${Math.round(info.width)}px` : info.widthValue
+        computedMap.height = info.height !== null ? `${Math.round(info.height)}px` : info.heightValue
+        computedMap['x-pos'] = info.geometry.x !== null ? `${Math.round(info.geometry.x)}px` : '0px'
+        computedMap['y-pos'] = info.geometry.y !== null ? `${Math.round(info.geometry.y)}px` : '0px'
+        computedMap.rotation = info.geometry.rotation !== null ? `${Math.round(info.geometry.rotation)}deg` : '0deg'
+        computedMap.color = info.color
+        computedMap['background-color'] = info.backgroundColor
+        computedMap['font-size'] = info.fontSize !== null ? `${info.fontSize}px` : (computedMap['font-size'] ?? '')
+        computedMap['font-weight'] = info.fontWeight
+        computedMap['font-family'] = info.fontFamily
+        computedMap['text-align'] = info.textAlign
+        computedMap.opacity = info.opacity !== null ? String(info.opacity) : '1'
+        computedMap['border-radius'] = info.borderRadius !== null ? `${info.borderRadius}px` : '0px'
+        computedMap['border-style'] = info.borderStyle
+        computedMap['border-color'] = info.borderColor
+        computedMap['border-width'] = `${info.borderWidths[0] ?? 0}px`
+        if (info.rowGap !== null) computedMap['row-gap'] = `${info.rowGap}px`
+        if (info.columnGap !== null) computedMap['column-gap'] = `${info.columnGap}px`
+      }
+
+      const hydrated: PluginSelectedNode = {
+        frameId,
+        selector,
+        ...(nodeId ? { nodeId } : {}),
+        ...(info?.tag ? { tag: info.tag } : meta?.breadcrumb.at(-1)?.tag ? { tag: meta.breadcrumb.at(-1)!.tag } : {}),
+        ...(info?.id ? { idAttr: info.id } : meta?.idAttr ? { idAttr: meta.idAttr } : {}),
+        classes: info?.classes ?? meta?.classes ?? [],
+        ...(meta?.field ? { field: meta.field } : {}),
+        ...(meta?.text !== undefined ? { text: meta.text } : {}),
+        ...(meta?.attrs ? { attrs: meta.attrs } : {}),
+        ...(info?.inline ? { inlineStyles: info.inline } : {}),
+        computedStyles: computedMap,
+        ...(meta?.breadcrumb ? { breadcrumb: meta.breadcrumb } : {}),
+      }
+      setRichSelectedNode(hydrated)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedElement, domIndexByFrame, canvas?.frames])
+
+  const effectiveSelectedNode: PluginSelectedNode | null = useMemo(() => {
+    if (!selectedElement) return null
+    if (
+      richSelectedNode &&
+      richSelectedNode.frameId === selectedElement.frameId &&
+      richSelectedNode.selector === selectedElement.selector
+    ) {
+      return richSelectedNode
+    }
+    const meta = domIndexByFrame.get(selectedElement.frameId)?.selectorToMeta.get(selectedElement.selector)
+    const fallbackNodeId =
+      meta?.nodeId ?? (selectedElement.selector.startsWith('doop:') ? selectedElement.selector.slice(5) : undefined)
+    return {
+      frameId: selectedElement.frameId,
+      selector: selectedElement.selector,
+      ...(fallbackNodeId ? { nodeId: fallbackNodeId } : {}),
+      ...(meta?.breadcrumb.at(-1)?.tag ? { tag: meta.breadcrumb.at(-1)!.tag } : {}),
+      ...(meta?.idAttr ? { idAttr: meta.idAttr } : {}),
+      ...(meta?.classes ? { classes: meta.classes } : {}),
+      ...(meta?.field ? { field: meta.field } : {}),
+      ...(meta?.text ? { text: meta.text } : {}),
+      ...(meta?.attrs ? { attrs: meta.attrs } : {}),
+      ...(meta?.breadcrumb ? { breadcrumb: meta.breadcrumb } : {}),
+    }
+  }, [selectedElement, richSelectedNode, domIndexByFrame])
+
+  const effectiveHoveredNode = useMemo(() => {
+    if (hoveredNodeState) return hoveredNodeState
+    if (!hoveredLayer) return null
+    const meta = domIndexByFrame.get(hoveredLayer.frameId)?.selectorToMeta.get(hoveredLayer.selector)
+    if (!meta) return null
+    return { frameId: hoveredLayer.frameId, nodeId: meta.nodeId }
+  }, [hoveredNodeState, hoveredLayer, domIndexByFrame])
+
+  const effectiveTokenUsage = useMemo(() => {
+    if (Object.keys(tokenUsage).length > 0) return tokenUsage
+    if (tokenDiff?.usage) return tokenDiff.usage
+    return {}
+  }, [tokenUsage, tokenDiff])
 
   const pluginContext: PluginContext = useMemo(
     () => ({
@@ -235,13 +636,9 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
         width: f.width,
         height: f.height,
       })),
-      selectedNode: selectedElement
-        ? {
-            frameId: selectedElement.frameId,
-            selector: selectedElement.selector,
-            ...(selectedElement.selector.startsWith('doop:') ? { nodeId: selectedElement.selector.slice(5) } : {}),
-          }
-        : null,
+      domTree: domTreeByFrame,
+      selectedNode: effectiveSelectedNode,
+      hoveredNode: effectiveHoveredNode,
       selection: {
         frameId: selectedId,
         frameIds: selectedIds,
@@ -262,6 +659,7 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
             summary: tokenDiff.summary,
           }
         : { added: [], edited: [], removed: [], unused: [], summary: 'Tokens: +0 new · 0 edited' },
+      tokenUsage: effectiveTokenUsage,
       missingTokens,
       workspaceFiles,
       activePlugins: enabledPlugins.map((p) => p.id),
@@ -277,10 +675,13 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     [
       canvas?.frames,
       canvas?.tokens,
+      domTreeByFrame,
+      effectiveHoveredNode,
+      effectiveSelectedNode,
+      effectiveTokenUsage,
       enabledPlugins,
       lastTelemetry,
       missingTokens,
-      selectedElement,
       selectedElements,
       selectedId,
       selectedIds,
@@ -291,20 +692,11 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   )
 
   useEffect(() => {
-    if (!open) {
-      getGate().reset()
-      iframeRefs.current.clear()
-      latestCtxRef.current = null
-    }
-  }, [open, getGate])
-
-  useEffect(() => {
     bundleCacheRef.current.clear()
     getGate().reset()
   }, [pluginsTick, bundleEpoch, workspaceRoot, getGate])
 
   useEffect(() => {
-    if (!open) return
     const gate = getGate()
     const activeOkIds = new Set(enabledPlugins.filter((p) => p.ok).map((p) => p.id))
     for (const id of gate.getStats().loadedPlugins) {
@@ -313,18 +705,30 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
         bundleCacheRef.current.delete(id)
       }
     }
-  }, [enabledPlugins, open, getGate])
+    for (const p of enabledPlugins) {
+      gate.registerPluginZone(p.id, p.zone ?? 'right')
+    }
+  }, [enabledPlugins, getGate])
 
   useEffect(() => {
-    if (!open) return
-    getGate().onTabActivated(activePluginId, sendRenderToFrame)
-  }, [activePluginId, open, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
+    const gate = getGate()
+    gate.setZoneOpen('left', leftOpen && pluginsByZone.left.length > 0, sendRenderToFrame)
+    gate.setZoneOpen('right', rightOpen && pluginsByZone.right.length > 0, sendRenderToFrame)
+    gate.setZoneOpen('top-bar', topBarOpen && pluginsByZone['top-bar'].length > 0, sendRenderToFrame)
+    gate.setZoneOpen('floating', floatingOpen && pluginsByZone.floating.length > 0, sendRenderToFrame)
+  }, [leftOpen, rightOpen, topBarOpen, floatingOpen, pluginsByZone, getGate, sendRenderToFrame])
+
+  useEffect(() => {
+    const gate = getGate()
+    for (const zone of ZONE_LIST) {
+      gate.onZoneTabActivated(zone, resolvedActiveByZone[zone], sendRenderToFrame)
+    }
+  }, [resolvedActiveByZone, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
 
   useEffect(() => {
     latestCtxRef.current = pluginContext
-    if (!open) return
     getGate().onContextChange(pluginContext, sendRenderToFrame)
-  }, [pluginContext, open, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
+  }, [pluginContext, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
 
   const loadFrameBundle = useCallback(
     async (pluginId: string): Promise<void> => {
@@ -345,13 +749,22 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
         const gate = getGate()
         const stats = gate.getStats()
         const ctx = latestCtxRef.current
-        if (stats.activePluginId === pluginId && ctx !== null) {
+        if (gate.isActiveInOpenZone(pluginId) && ctx !== null) {
           win.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'load', code, ctx }, '*')
           gate.markLoaded(pluginId, stats.contextVersion)
         } else {
           win.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'load', code }, '*')
           gate.markLoaded(pluginId)
         }
+        win.postMessage(
+          {
+            target: 'sc-plugin-frame',
+            pluginId,
+            type: 'theme',
+            dark: document.documentElement.classList.contains('dark'),
+          },
+          '*',
+        )
       } catch (err: unknown) {
         setRuntimeErrors((prev) => ({
           ...prev,
@@ -363,7 +776,11 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   )
 
   useEffect(() => {
-    if (!open) return
+    const resolveSelectorForNode = (frameId: string, nodeId?: string | null): string | null => {
+      if (!nodeId) return null
+      const domIdx = domIndexByFrame.get(frameId)
+      return domIdx?.nodeIdToSelector.get(nodeId) ?? `[data-doop-id="${nodeId}"]`
+    }
 
     const executeBridgeAction = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
       switch (action) {
@@ -381,6 +798,7 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
             lastEditedPath: `design-system/artifacts/${artifactId}.html`,
             lastEditedAt: Date.now(),
           })
+          void refreshEngineState()
           return result
         }
         case 'updateToken': {
@@ -388,10 +806,35 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
           const value = String(payload.value ?? '')
           const theme = typeof payload.theme === 'string' ? payload.theme : undefined
           const res = await api.setToken(canvasId, name, theme ? { themes: { [theme]: value } } : { value })
-          setLastTelemetry({
-            lastEditedPath: 'design-system/tokens.css',
-            lastEditedAt: Date.now(),
-          })
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          return res
+        }
+        case 'createToken': {
+          const name = String(payload.name ?? '')
+          const type = String(payload.type ?? 'color') as Parameters<typeof api.createTokens>[1][number]['type']
+          const value = String(payload.value ?? '')
+          const intent = typeof payload.intent === 'string' ? payload.intent : `Create token ${name}`
+          const res = await api.createTokens(canvasId, [{ name, type, value }], intent)
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          return res
+        }
+        case 'renameToken': {
+          const oldName = String(payload.oldName ?? '')
+          const newName = String(payload.newName ?? '')
+          const intent = typeof payload.intent === 'string' ? payload.intent : `Rename ${oldName} to ${newName}`
+          const res = await api.setToken(canvasId, oldName, { newName, intent })
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          return res
+        }
+        case 'deleteToken': {
+          const name = String(payload.name ?? '')
+          const intent = typeof payload.intent === 'string' ? payload.intent : `Delete token ${name}`
+          const res = await api.deleteToken(canvasId, name, intent)
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
           return res
         }
         case 'setArtboardPosition': {
@@ -407,6 +850,36 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
           if (artifactId) {
             useStore.getState().select(artifactId)
             useStore.getState().requestFlyTo(artifactId)
+          }
+          return { ok: true }
+        }
+        case 'selectNode': {
+          const frameId = String(payload.frameId ?? '')
+          const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : null
+          if (frameId) {
+            const store = useStore.getState()
+            if (store.selectedId !== frameId) {
+              store.select(frameId)
+            }
+            const selector = resolveSelectorForNode(frameId, nodeId)
+            if (selector) {
+              store.pickElement({ frameId, selector })
+            } else {
+              store.pickElement(null)
+            }
+          }
+          return { ok: true }
+        }
+        case 'hoverNode': {
+          const frameId = typeof payload.frameId === 'string' ? payload.frameId : null
+          const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : null
+          if (frameId && nodeId) {
+            setHoveredNodeState({ frameId, nodeId })
+            const selector = resolveSelectorForNode(frameId, nodeId)
+            useStore.getState().setHoveredLayer(selector ? { frameId, selector } : null)
+          } else {
+            setHoveredNodeState(null)
+            useStore.getState().setHoveredLayer(null)
           }
           return { ok: true }
         }
@@ -430,8 +903,10 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
           return uploaded
         }
         case 'fetchLocal': {
+          const rawUrl = String(payload.url ?? '')
+          const resolvedUrl = rawUrl.startsWith('/') ? `${window.location.origin}${rawUrl}` : rawUrl
           return api.pluginFetch({
-            url: String(payload.url ?? ''),
+            url: resolvedUrl,
             ...(typeof payload.method === 'string' ? { method: payload.method } : {}),
             ...(typeof payload.headers === 'object' && payload.headers !== null
               ? { headers: payload.headers as Record<string, string> }
@@ -452,9 +927,42 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
         case 'update-token':
           await api.setToken(canvasId, patch.name, {
             ...(patch.theme ? { themes: { [patch.theme]: patch.value } } : { value: patch.value }),
+            ...(patch.intent ? { intent: patch.intent } : {}),
           })
+          useStore.getState().bumpTokenTick()
           setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
           onNotice?.(`Updated token ${patch.name}`)
+          break
+        case 'create-token':
+          await api.createTokens(
+            canvasId,
+            [
+              {
+                name: patch.name,
+                type: patch.tokenType as Parameters<typeof api.createTokens>[1][number]['type'],
+                value: patch.value,
+              },
+            ],
+            patch.intent,
+          )
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          onNotice?.(`Created token ${patch.name}`)
+          break
+        case 'rename-token':
+          await api.setToken(canvasId, patch.oldName, {
+            newName: patch.newName,
+            ...(patch.intent ? { intent: patch.intent } : {}),
+          })
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          onNotice?.(`Renamed ${patch.oldName} to ${patch.newName}`)
+          break
+        case 'delete-token':
+          await api.deleteToken(canvasId, patch.name, patch.intent)
+          useStore.getState().bumpTokenTick()
+          setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
+          onNotice?.(`Deleted token ${patch.name}`)
           break
         case 'batch-patch': {
           const t0 = performance.now()
@@ -471,6 +979,7 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
             lastEditedPath: `design-system/artifacts/${patch.artifactId}.html`,
             lastEditedAt: Date.now(),
           })
+          void refreshEngineState()
           onNotice?.(`Applied plugin batch patch on ${patch.artifactId}`)
           break
         }
@@ -479,10 +988,53 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
           useStore.getState().patchLayoutLocal(res.frames)
           break
         }
+        case 'create-frame': {
+          const slug = slugifyArtifactName(patch.name ?? `artboard-${Date.now().toString(36)}`)
+          await api.upsertArtifact(slug, patch.html ?? DEFAULT_ARTBOARD_HTML, `Create artboard ${slug}`)
+          if (typeof patch.width === 'number' && typeof patch.height === 'number') {
+            await api.updateFrame(slug, { width: patch.width, height: patch.height }).catch(() => {})
+          }
+          const nextCanvas = await api.getCanvas(canvasId).catch(() => null)
+          if (nextCanvas) useStore.getState().setCanvas(nextCanvas)
+          useStore.getState().select(slug)
+          useStore.getState().requestFlyTo(slug)
+          void refreshEngineState()
+          onNotice?.(`Created artboard ${slug}`)
+          break
+        }
+        case 'delete-frame': {
+          await api.deleteFrame(patch.frameId)
+          useStore.getState().removeFrame(patch.frameId)
+          if (useStore.getState().selectedId === patch.frameId) {
+            useStore.getState().select(null)
+          }
+          void refreshEngineState()
+          onNotice?.(`Deleted artboard ${patch.frameId}`)
+          break
+        }
         case 'focus-artifact':
           useStore.getState().select(patch.artifactId)
           useStore.getState().requestFlyTo(patch.artifactId)
           break
+        case 'select-node': {
+          const store = useStore.getState()
+          if (store.selectedId !== patch.frameId) store.select(patch.frameId)
+          const selector = resolveSelectorForNode(patch.frameId, patch.nodeId)
+          if (selector) store.pickElement({ frameId: patch.frameId, selector })
+          else store.pickElement(null)
+          break
+        }
+        case 'hover-node': {
+          if (patch.frameId && patch.nodeId) {
+            setHoveredNodeState({ frameId: patch.frameId, nodeId: patch.nodeId })
+            const selector = resolveSelectorForNode(patch.frameId, patch.nodeId)
+            useStore.getState().setHoveredLayer(selector ? { frameId: patch.frameId, selector } : null)
+          } else {
+            setHoveredNodeState(null)
+            useStore.getState().setHoveredLayer(null)
+          }
+          break
+        }
         case 'render-stage-overlay':
           setStageOverlaySvg(sanitizeOverlaySvg(patch.svg))
           break
@@ -498,9 +1050,11 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
           onNotice?.(`Uploaded ${uploaded.path}`)
           break
         }
-        case 'fetch-local':
-          await api.pluginFetch({ url: patch.url, ...(patch.method ? { method: patch.method } : {}) })
+        case 'fetch-local': {
+          const resolvedUrl = patch.url.startsWith('/') ? `${window.location.origin}${patch.url}` : patch.url
+          await api.pluginFetch({ url: resolvedUrl, ...(patch.method ? { method: patch.method } : {}) })
           break
+        }
         case 'bundle-module':
           await api.pluginBundle(patch.entryPath)
           break
@@ -606,7 +1160,15 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
 
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [canvasId, onNotice, open, setLastTelemetry, setMissingTokenModalOpen, setStageOverlaySvg])
+  }, [
+    canvasId,
+    domIndexByFrame,
+    onNotice,
+    refreshEngineState,
+    setLastTelemetry,
+    setMissingTokenModalOpen,
+    setStageOverlaySvg,
+  ])
 
   async function handleReloadPlugins(): Promise<void> {
     bundleCacheRef.current.clear()
@@ -645,132 +1207,306 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     }
   }
 
-  if (!open) return null
+  const renderPluginFrames = (zonePlugins: PluginSummary[], activeId: string | null) => {
+    const active = zonePlugins.find((p) => p.id === activeId) ?? zonePlugins[0] ?? null
+    if (!active) {
+      return (
+        <div className="grid flex-1 place-items-center p-4 text-center text-body text-ink-faint">
+          No plugins enabled in this zone.
+        </div>
+      )
+    }
+    const activeError = active.ok ? runtimeErrors[active.id] : (active.error ?? 'Build failed')
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {activeError && (
+          <div className="mx-2 mt-2 flex items-center justify-between gap-2 rounded-control border border-line-soft bg-sub px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Badge tone="admin" shape="tag">
+                Error
+              </Badge>
+              <span className="truncate font-mono text-caption text-accent-ink">{activeError}</span>
+            </div>
+            <Button
+              variant="default"
+              size="sm"
+              className="shrink-0 gap-1"
+              onClick={() => void handleRepairWithAgent(active.id)}
+            >
+              <Wrench className="size-3" />
+              Repair
+            </Button>
+          </div>
+        )}
+        {zonePlugins.map((p) =>
+          p.ok ? (
+            <iframe
+              key={`${p.id}:${pluginsTick}:${bundleEpoch}`}
+              ref={(el) => {
+                if (el) iframeRefs.current.set(p.id, el)
+                else iframeRefs.current.delete(p.id)
+              }}
+              title={p.name}
+              sandbox="allow-scripts"
+              srcDoc={buildSandboxSrcDoc(p.id, initialDark)}
+              className={cn('min-h-0 w-full flex-1 border-0 bg-transparent', active.id !== p.id && 'hidden')}
+              onLoad={() => {
+                void loadFrameBundle(p.id)
+              }}
+            />
+          ) : null,
+        )}
+      </div>
+    )
+  }
 
-  const activeError = activePlugin
-    ? activePlugin.ok
-      ? runtimeErrors[activePlugin.id]
-      : (activePlugin.error ?? 'Build failed')
-    : undefined
+  const leftPlugins = pluginsByZone.left
+  const rightPlugins = pluginsByZone.right
+  const topBarPlugins = pluginsByZone['top-bar']
+  const floatingPlugins = pluginsByZone.floating
+
+  const leftActive = resolvedActiveByZone.left
+  const rightActive = resolvedActiveByZone.right
+  const topBarActive = resolvedActiveByZone['top-bar']
+  const floatingActive = resolvedActiveByZone.floating
+
+  const panelSurface = docked ? 'docked' : 'floating'
+  const rightRailStyle: CSSProperties = docked
+    ? { right: rightOpen && rightPlugins.length > 0 ? 280 : 0 }
+    : { right: rightOpen && rightPlugins.length > 0 ? 14 + 280 + 10 : 14 }
+  const leftEdgeStyle: CSSProperties = { left: docked ? 0 : 14 + rulerInset }
 
   return (
     <>
-      <aside
-        data-plugin-dock="right-sidebar"
-        className="pointer-events-auto fixed top-14 right-3 bottom-3 z-30 flex w-84 max-w-[calc(100vw-24px)] flex-col rounded-panel border border-line-soft bg-surface shadow-pop"
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 top-[var(--chrome-top,50px)] max-md:hidden"
+        style={rulerInset ? { left: rulerInset } : undefined}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-line-soft px-3 py-2">
-          <div className="flex items-center gap-1.5">
-            <Plug className="size-3.5 shrink-0 text-ink-soft" />
-            <span className="text-caption font-semibold text-ink">Studio Dock</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant="bare"
-              size="icon-sm"
-              title="Plugin settings"
-              aria-label="Plugin settings"
-              onClick={() => setPluginSettingsOpen(true)}
+        {/* LEFT ZONE: 264px drawer (Files & Pages, Layers) or 40px collapsed rail */}
+        {leftPlugins.length > 0 &&
+          (leftOpen ? (
+            <Panel
+              data-plugin-dock="left-sidebar"
+              surface={panelSurface}
+              className={cn('w-66', docked ? 'border-r' : 'top-2.5 bottom-3.5')}
+              style={leftEdgeStyle}
             >
-              <Settings2 className="size-3.5" />
-            </Button>
-            <Button
-              variant="bare"
-              size="icon-sm"
-              title="Reload plugins"
-              aria-label="Reload plugins"
-              onClick={() => void handleReloadPlugins()}
+              <PanelTabsRoot
+                value={leftActive ?? ''}
+                onValueChange={(nextId) => setActiveByZone((prev) => ({ ...prev, left: nextId }))}
+              >
+                <PanelHeader className="pl-2 pr-2">
+                  <PanelTabs aria-label="Left workspace panels">
+                    {leftPlugins.map((p) => (
+                      <PanelIconTab key={p.id} value={p.id} icon={<PluginIcon pluginId={p.id} />} title={p.name}>
+                        {pluginDisplayLabel(p)}
+                      </PanelIconTab>
+                    ))}
+                  </PanelTabs>
+                  <PanelClose label="Collapse left rail" onClick={() => setLeftOpen(false)} />
+                </PanelHeader>
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {renderPluginFrames(leftPlugins, leftActive)}
+                </div>
+              </PanelTabsRoot>
+            </Panel>
+          ) : (
+            <Toolbar
+              aria-label="Left workspace panels"
+              orientation="vertical"
+              className={cn(
+                'pointer-events-auto absolute z-30',
+                docked ? 'inset-y-0 rounded-none border-r border-line-soft bg-surface shadow-none' : 'top-2.5',
+              )}
+              style={leftEdgeStyle}
             >
-              <RefreshCw className="size-3.5" />
-            </Button>
-            <Button
-              variant="bare"
-              size="icon-sm"
-              title="Close plugin dock"
-              aria-label="Close plugin dock"
-              onClick={() => setOpen(false)}
-            >
-              <X className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+              <ToolbarControl label="Expand left panel" side="right" onClick={() => setLeftOpen(true)}>
+                <PanelLeftOpen className="size-3.5" />
+              </ToolbarControl>
+              {leftPlugins.map((p) => (
+                <ToolbarControl
+                  key={p.id}
+                  label={p.name}
+                  side="right"
+                  onClick={() => {
+                    setActiveByZone((prev) => ({ ...prev, left: p.id }))
+                    setLeftOpen(true)
+                  }}
+                >
+                  <PluginIcon pluginId={p.id} />
+                </ToolbarControl>
+              ))}
+            </Toolbar>
+          ))}
 
-        <div className="flex flex-wrap gap-1 border-b border-line-soft px-2.5 py-2">
-          {enabledPlugins.map((p) => {
-            const selected = activePlugin?.id === p.id
-            const hasErr = !p.ok || Boolean(runtimeErrors[p.id])
+        {/* TOP-BAR ZONE: compact strip hosting responsive-viewport, a11y-layout-lens, git-sync */}
+        {topBarPlugins.length > 0 && (
+          <div
+            data-plugin-dock="top-bar"
+            className="pointer-events-none absolute top-2.5 left-[var(--chrome-left)] z-30 flex flex-col items-start gap-1.5"
+          >
+            <Toolbar className="pointer-events-auto">
+              {topBarPlugins.map((p) => {
+                const isSelected = topBarOpen && topBarActive === p.id
+                const hasErr = !p.ok || Boolean(runtimeErrors[p.id])
+                return (
+                  <Tooltip key={p.id} label={p.name} side="bottom">
+                    <Button
+                      variant={isSelected ? 'primary' : 'bare'}
+                      size="sm"
+                      className={cn(
+                        'h-7 gap-1.5 rounded-row px-2 text-caption',
+                        !isSelected && hasErr && 'text-accent-ink',
+                      )}
+                      onClick={() => {
+                        if (isSelected) {
+                          setTopBarOpen(false)
+                        } else {
+                          setActiveByZone((prev) => ({ ...prev, 'top-bar': p.id }))
+                          setTopBarOpen(true)
+                        }
+                      }}
+                    >
+                      <PluginIcon pluginId={p.id} />
+                      <span>{pluginDisplayLabel(p)}</span>
+                      {hasErr && <AlertTriangle className="size-3 text-accent-ink" />}
+                    </Button>
+                  </Tooltip>
+                )
+              })}
+            </Toolbar>
+
+            {topBarOpen && (
+              <Panel surface="floating" className="static w-84 max-w-full">
+                <PanelHeader className="pl-3 pr-2">
+                  <span className="truncate text-label font-medium text-ink">
+                    {topBarPlugins.find((p) => p.id === topBarActive)?.name ?? 'Studio Tool'}
+                  </span>
+                  <PanelClose label="Close tool popover" onClick={() => setTopBarOpen(false)} />
+                </PanelHeader>
+                <div className="flex h-72 min-h-0 flex-col overflow-hidden">
+                  {renderPluginFrames(topBarPlugins, topBarActive)}
+                </div>
+              </Panel>
+            )}
+          </div>
+        )}
+
+        {/* RIGHT ZONE: 280px drawer (Design, Tokens, AI Copilot) */}
+        {rightPlugins.length > 0 && rightOpen && (
+          <Panel
+            data-plugin-dock="right-sidebar"
+            surface={panelSurface}
+            className={cn('w-70', docked ? 'right-0 border-l' : 'top-2.5 right-3.5 bottom-3.5')}
+          >
+            <PanelTabsRoot
+              value={rightActive ?? ''}
+              onValueChange={(nextId) => setActiveByZone((prev) => ({ ...prev, right: nextId }))}
+            >
+              <PanelHeader className="pl-2 pr-2">
+                <PanelTabs aria-label="Right inspector panels">
+                  {rightPlugins.map((p) => (
+                    <PanelIconTab key={p.id} value={p.id} icon={<PluginIcon pluginId={p.id} />} title={p.name}>
+                      {pluginDisplayLabel(p)}
+                    </PanelIconTab>
+                  ))}
+                </PanelTabs>
+                <PanelClose label="Collapse right panel" onClick={() => setRightOpen(false)} />
+              </PanelHeader>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {renderPluginFrames(rightPlugins, rightActive)}
+              </div>
+            </PanelTabsRoot>
+          </Panel>
+        )}
+
+        {/* RIGHT 40px VERTICAL RAIL (Original SideRail pattern) */}
+        <Toolbar
+          aria-label="Inspector rail"
+          orientation="vertical"
+          className={cn(
+            'pointer-events-auto absolute z-30 transition-[right] duration-150',
+            docked ? 'inset-y-0 rounded-none border-l border-line-soft bg-surface pb-3 shadow-none' : 'top-2.5',
+          )}
+          style={rightRailStyle}
+        >
+          {rightPlugins.map((p) => {
+            const active = rightOpen && rightActive === p.id
             return (
-              <Button
+              <ToolbarControl
                 key={p.id}
-                variant={selected ? 'primary' : 'bare'}
-                size="sm"
-                className={cn('h-7 shrink-0 gap-1 px-2 text-caption', !selected && hasErr && 'text-accent-ink')}
+                label={p.name}
+                side="left"
+                aria-pressed={active}
+                className={cn(active && 'bg-paper-deep text-ink')}
                 onClick={() => {
-                  setSelectedPluginId(p.id)
+                  if (active) {
+                    setRightOpen(false)
+                  } else {
+                    setActiveByZone((prev) => ({ ...prev, right: p.id }))
+                    setRightOpen(true)
+                  }
                 }}
               >
-                <span>{p.name}</span>
-                {hasErr && <AlertTriangle className="size-3 text-accent-ink" />}
-              </Button>
+                <PluginIcon pluginId={p.id} />
+              </ToolbarControl>
             )
           })}
-        </div>
+          <ToolbarDivider className="mx-0 my-0.5 h-px w-5" />
+          <ToolbarControl label="Reload plugins" side="left" onClick={() => void handleReloadPlugins()}>
+            <RefreshCw className="size-3.5" />
+          </ToolbarControl>
+          <ToolbarControl label="Plugin settings" side="left" onClick={() => setPluginSettingsOpen(true)}>
+            <Settings2 className="size-3.5" />
+          </ToolbarControl>
+        </Toolbar>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
-          {!activePlugin ? (
-            <div className="grid flex-1 place-items-center p-4 text-center text-body text-ink-faint">
-              No active plugins enabled. Click the gear icon to enable Studio Tools.
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              {activeError && (
-                <div className="flex items-center justify-between gap-2 rounded-control border border-line-soft bg-sub px-3 py-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Badge tone="admin" shape="tag">
-                      Error
-                    </Badge>
-                    <span className="truncate font-mono text-caption text-accent-ink">{activeError}</span>
+        {/* FLOATING ZONE: stage companion slot (studio-buddy when enabled) */}
+        {floatingPlugins.length > 0 && (
+          <div
+            data-plugin-dock="floating-companion"
+            className="pointer-events-none absolute right-[var(--chrome-right)] bottom-14 z-30 flex flex-col items-end gap-2"
+          >
+            {floatingOpen && (
+              <Panel surface="floating" className="static w-72">
+                <PanelHeader className="pl-3 pr-2">
+                  <div className="flex items-center gap-1.5">
+                    <Bot className="size-3.5 text-brand" />
+                    <span className="truncate text-label font-medium text-ink">
+                      {floatingPlugins.find((p) => p.id === floatingActive)?.name ?? 'Studio Companion'}
+                    </span>
                   </div>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="shrink-0 gap-1.5"
-                    onClick={() => void handleRepairWithAgent(activePlugin.id)}
-                  >
-                    <Wrench className="size-3.5" />
-                    Repair
-                  </Button>
+                  <PanelClose label="Minimize companion" onClick={() => setFloatingOpen(false)} />
+                </PanelHeader>
+                <div className="flex h-60 min-h-0 flex-col overflow-hidden">
+                  {renderPluginFrames(floatingPlugins, floatingActive)}
                 </div>
-              )}
-
-              {enabledPlugins.map((p) =>
-                p.ok ? (
-                  <iframe
-                    key={`${p.id}:${pluginsTick}:${bundleEpoch}`}
-                    ref={(el) => {
-                      if (el) {
-                        iframeRefs.current.set(p.id, el)
-                      } else {
-                        iframeRefs.current.delete(p.id)
-                      }
-                    }}
-                    title={p.name}
-                    sandbox="allow-scripts"
-                    srcDoc={buildSandboxSrcDoc(p.id)}
-                    className={cn(
-                      'min-h-0 w-full flex-1 rounded-control border border-line-soft bg-paper',
-                      activePlugin.id !== p.id && 'hidden',
-                    )}
-                    onLoad={() => {
-                      void loadFrameBundle(p.id)
-                    }}
-                  />
-                ) : null,
-              )}
-            </div>
-          )}
-        </div>
-      </aside>
+              </Panel>
+            )}
+            <Toolbar className="pointer-events-auto">
+              {floatingPlugins.map((p) => (
+                <Button
+                  key={p.id}
+                  variant={floatingOpen && floatingActive === p.id ? 'primary' : 'bare'}
+                  size="sm"
+                  className="h-7 gap-1.5 rounded-row px-2 text-caption"
+                  onClick={() => {
+                    if (floatingOpen && floatingActive === p.id) {
+                      setFloatingOpen(false)
+                    } else {
+                      setActiveByZone((prev) => ({ ...prev, floating: p.id }))
+                      setFloatingOpen(true)
+                    }
+                  }}
+                >
+                  <PluginIcon pluginId={p.id} />
+                  <span>{p.name}</span>
+                </Button>
+              ))}
+            </Toolbar>
+          </div>
+        )}
+      </div>
 
       {repairContext && (
         <Modal size="xl" onClose={() => setRepairContext(null)}>

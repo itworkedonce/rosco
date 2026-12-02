@@ -639,12 +639,12 @@ export const api = {
       body: JSON.stringify({ markdown, ...(title !== undefined ? { title } : {}) }),
     }),
   /* design tokens */
-  createTokens: (canvasId: string, tokens: DesignTokenInput[]) =>
+  createTokens: (canvasId: string, tokens: DesignTokenInput[], intent?: string) =>
     req<{ results: TokenResult[]; tokens: DesignToken[] }>(`/api/canvases/${canvasId}/tokens`, {
       method: 'POST',
-      body: JSON.stringify({ tokens }),
+      body: JSON.stringify({ tokens, ...(intent ? { intent } : {}) }),
     }),
-  setToken: (canvasId: string, name: string, edit: Omit<TokenEdit, 'name'>) =>
+  setToken: (canvasId: string, name: string, edit: Omit<TokenEdit, 'name'> & { intent?: string }) =>
     req<{ result: TokenResult; tokens: DesignToken[] }>(
       `/api/canvases/${canvasId}/tokens/${encodeURIComponent(name)}`,
       {
@@ -657,9 +657,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ themes, ...(renames.length ? { renames } : {}) }),
     }),
-  deleteToken: (canvasId: string, name: string) =>
+  deleteToken: (canvasId: string, name: string, intent?: string) =>
     req<{ ok: boolean; tokens: DesignToken[] }>(`/api/canvases/${canvasId}/tokens/${encodeURIComponent(name)}`, {
       method: 'DELETE',
+      ...(intent ? { body: JSON.stringify({ intent }) } : {}),
     }),
   /* design memory */
   pinReference: (canvasId: string, frameId: string) =>
@@ -789,6 +790,20 @@ export const api = {
       body: JSON.stringify(opts ?? {}),
     }),
   getTokenDiff: () => req<TokenDiffReport>('/api/tokens/diff'),
+  getTokenUsage: () =>
+    req<{ usage: Record<string, import('../../shared/types').TokenUsageEntry> }>('/api/tokens/usage'),
+  getDomTrees: () =>
+    req<{ domTree: Record<string, import('../../packages/plugin-contract/plugin-contract').PluginDomNode[]> }>(
+      '/api/dom-trees',
+    ),
+  upsertArtifact: (id: string, html: string, intent?: string) =>
+    req<{ ok: boolean; artifact: import('../../packages/local-contracts/src/index').DesignArtifact }>(
+      `/api/artifacts/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ html, ...(intent ? { intent } : {}) }),
+      },
+    ),
   setSessionOverrideCss: (css: string) =>
     req<{ sessionOverrideCss: string; diff: TokenDiffReport }>('/api/tokens/session-override', {
       method: 'PUT',

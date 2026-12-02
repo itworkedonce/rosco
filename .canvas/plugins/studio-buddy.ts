@@ -26,9 +26,10 @@ function esc(value: string): string {
 const plugin = {
   id: 'studio-buddy',
   name: 'Studio Buddy',
-  version: '1.0.0',
+  version: '1.1.0',
   contractVersion: '1.0' as const,
   category: 'developer' as const,
+  zone: 'floating' as const,
   description: 'Experimental proactive studio companion reacting to edit telemetry with 1-click fixes.',
   commands: [
     {
@@ -53,8 +54,7 @@ const plugin = {
       suggestions.push({
         title: `${ctx.missingTokens.length} unresolved var(--*) token(s)`,
         detail: `First missing: ${ctx.missingTokens[0]?.tokenName ?? ''}`,
-        actionHtml:
-          '<button type="button" data-patch=\'{"type":"open-missing-token-modal"}\' style="padding:3px 7px;border:none;border-radius:5px;background:#18181b;color:#fff;cursor:pointer;font-size:10px">Fix</button>',
+        actionHtml: `<button type="button" class="doop-btn doop-btn-primary doop-btn-sm" data-patch='{"type":"open-missing-token-modal"}'>Fix</button>`,
       })
     }
 
@@ -62,8 +62,7 @@ const plugin = {
       suggestions.push({
         title: `${offGrid.length} off-grid artboard(s)`,
         detail: offGrid.map((a) => `${a.id}(${a.x},${a.y})`).join(', '),
-        actionHtml:
-          '<button id="sb-fix-grid" type="button" style="padding:3px 7px;border:none;border-radius:5px;background:#18181b;color:#fff;cursor:pointer;font-size:10px">Fix</button>',
+        actionHtml: `<button id="sb-fix-grid" type="button" class="doop-btn doop-btn-primary doop-btn-sm">Snap 8px</button>`,
       })
     }
 
@@ -71,8 +70,7 @@ const plugin = {
       suggestions.push({
         title: `${ctx.tokenDiff.unused.length} unused token(s) in tokens.css`,
         detail: ctx.tokenDiff.unused.slice(0, 4).join(', '),
-        actionHtml:
-          '<button type="button" data-patch=\'{"type":"notify","message":"Open Token Inspector to inspect unused tokens."}\' style="padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:5px;background:transparent;cursor:pointer;font-size:10px">Review</button>',
+        actionHtml: `<button type="button" class="doop-btn doop-btn-sm" data-patch='{"type":"notify","message":"Open Tokens inspector to review unused tokens."}'>Review</button>`,
       })
     }
 
@@ -81,37 +79,33 @@ const plugin = {
         ? suggestions
             .map(
               (s) =>
-                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px;border:1px solid rgba(113,113,122,.22);border-radius:8px">' +
-                '<div style="min-width:0">' +
-                '<div style="font-weight:600;font-size:11px">' +
-                esc(s.title) +
-                '</div>' +
-                '<div style="font-size:10px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-                esc(s.detail) +
-                '</div>' +
-                '</div>' +
+                `<div class="doop-section" style="gap:6px">` +
+                `<div class="doop-row-between">` +
+                `<div style="min-width:0"><div style="font-weight:600;font-size:11px">${esc(s.title)}</div>` +
+                `<div class="doop-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.detail)}</div></div>` +
                 s.actionHtml +
-                '</div>',
+                `</div>` +
+                `</div>`,
             )
             .join('')
-        : '<div style="padding:8px;border:1px solid rgba(16,185,129,.3);border-radius:8px;font-size:11px;color:#0f7a45">All artboards aligned on 8px grid and tokens resolved.</div>'
+        : `<div class="doop-section"><span class="doop-badge doop-badge-success">All artboards aligned on 8px grid & tokens resolved.</span></div>`
 
     return {
       title: 'Studio Buddy',
       html:
-        '<div style="display:flex;flex-direction:column;gap:8px">' +
-        '<div style="padding:7px;border-radius:8px;background:rgba(113,113,122,.08);font-size:11px">' +
-        '<strong>Telemetry:</strong> ' +
-        (duration !== undefined ? `Last batch_patch ${duration.toFixed(2)}ms` : 'Waiting for batch_patch telemetry') +
-        (ctx.lastTelemetry?.lastEditedPath ? ` · ${esc(ctx.lastTelemetry.lastEditedPath)}` : '') +
-        '</div>' +
+        `<div class="doop-stack">` +
+        `<div class="doop-section">` +
+        `<div class="doop-row-between"><span class="doop-section-title">Telemetry</span><span class="doop-badge">${
+          duration !== undefined ? `${duration.toFixed(2)}ms` : 'idle'
+        }</span></div>` +
+        `<span class="doop-muted">${ctx.lastTelemetry?.lastEditedPath ? esc(ctx.lastTelemetry.lastEditedPath) : 'Waiting for batch_patch telemetry'}</span>` +
+        `</div>` +
         itemsHtml +
-        '</div>',
+        `</div>`,
     }
   },
   hydrate(root: HTMLElement, ctx: BuddyContext, bridge: BuddyBridge) {
-    const fixGrid = root.querySelector('#sb-fix-grid') as HTMLButtonElement | null
-    fixGrid?.addEventListener('click', () => {
+    root.querySelector('#sb-fix-grid')?.addEventListener('click', () => {
       const offGrid = ctx.artifacts.filter((a) => a.x % 8 !== 0 || a.y % 8 !== 0)
       void Promise.all(
         offGrid.map((a) => bridge.setArtboardPosition(a.id, Math.round(a.x / 8) * 8, Math.round(a.y / 8) * 8)),

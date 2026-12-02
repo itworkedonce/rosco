@@ -1,5 +1,9 @@
+import type { PluginZone } from '../../shared/types'
+
 export interface ActiveTabGateStats {
   activePluginId: string | null
+  activeByZone: Record<PluginZone, string | null>
+  openZones: Record<PluginZone, boolean>
   contextVersion: number
   loadedCount: number
   loadedPlugins: string[]
@@ -9,48 +13,93 @@ export interface ActiveTabGateStats {
 
 export type PluginRenderSender<TCtx> = (pluginId: string, ctx: TCtx) => void
 
+const ZONES: readonly PluginZone[] = ['left', 'right', 'top-bar', 'floating']
+
 /**
- * Pure TypeScript coordinator that routes PluginContext updates strictly to the
- * active plugin tab and flushes a single stale-on-demand snapshot when the user
- * activates a previously loaded background tab.
+ * Pure TypeScript coordinator that routes PluginContext updates strictly to each
+ * open zone's active plugin tab and flushes a single stale-on-demand snapshot when
+ * the user activates a previously loaded background tab or opens a hidden zone.
  */
 export class ActiveTabContextGate<TCtx> {
-  private activePluginId: string | null = null
+  private activePluginByZone = new Map<PluginZone, string | null>()
+  private zoneOpen = new Map<PluginZone, boolean>(ZONES.map((z) => [z, true]))
+  private pluginZoneById = new Map<string, PluginZone>()
   private latestCtx: TCtx | null = null
   private contextVersion = 0
   private loadedPlugins = new Set<string>()
   private deliveredVersionByPlugin = new Map<string, number>()
   private renderCalls = 0
 
-  onContextChange(ctx: TCtx, sendRender: PluginRenderSender<TCtx>): boolean {
-    this.latestCtx = ctx
-    this.contextVersion += 1
+  registerPluginZone(pluginId: string, zone: PluginZone): void {
+    this.pluginZoneById.set(pluginId, zone)
+  }
 
-    const activeId = this.activePluginId
-    if (!activeId || !this.loadedPlugins.has(activeId)) {
+  isZoneOpen(zone: PluginZone): boolean {
+    return this.zoneOpen.get(zone) ?? true
+  }
+
+  setZoneOpen(zone: PluginZone, open: boolean, sendRender: PluginRenderSender<TCtx>): boolean {
+    this.zoneOpen.set(zone, open)
+    if (!open) return false
+    const activeId = this.activePluginByZone.get(zone) ?? null
+    return this.flushIfStale(activeId, sendRender)
+  }
+
+  private flushIfStale(pluginId: string | null, sendRender: PluginRenderSender<TCtx>): boolean {
+    if (!pluginId || !this.loadedPlugins.has(pluginId) || this.latestCtx === null) {
       return false
     }
-
-    sendRender(activeId, ctx)
-    this.deliveredVersionByPlugin.set(activeId, this.contextVersion)
+    if (this.deliveredVersionByPlugin.get(pluginId) === this.contextVersion) {
+      return false
+    }
+    sendRender(pluginId, this.latestCtx)
+    this.deliveredVersionByPlugin.set(pluginId, this.contextVersion)
     this.renderCalls += 1
     return true
   }
 
+  onContextChange(ctx: TCtx, sendRender: PluginRenderSender<TCtx>): boolean {
+    this.latestCtx = ctx
+    this.contextVersion += 1
+
+    let deliveredAny = false
+    const sentThisTick = new Set<string>()
+    for (const zone of ZONES) {
+      if (!this.isZoneOpen(zone)) continue
+      const activeId = this.activePluginByZone.get(zone)
+      if (!activeId || sentThisTick.has(activeId) || !this.loadedPlugins.has(activeId)) continue
+      sentThisTick.add(activeId)
+      sendRender(activeId, ctx)
+      this.deliveredVersionByPlugin.set(activeId, this.contextVersion)
+      this.renderCalls += 1
+      deliveredAny = true
+    }
+
+    return deliveredAny
+  }
+
+  onZoneTabActivated(zone: PluginZone, nextPluginId: string | null, sendRender: PluginRenderSender<TCtx>): boolean {
+    this.activePluginByZone.set(zone, nextPluginId)
+    if (nextPluginId) {
+      this.pluginZoneById.set(nextPluginId, zone)
+    }
+    if (!this.isZoneOpen(zone)) {
+      return false
+    }
+    return this.flushIfStale(nextPluginId, sendRender)
+  }
+
   onTabActivated(nextPluginId: string | null, sendRender: PluginRenderSender<TCtx>): boolean {
-    this.activePluginId = nextPluginId
-    if (!nextPluginId || !this.loadedPlugins.has(nextPluginId) || this.latestCtx === null) {
-      return false
-    }
+    const zone = nextPluginId ? (this.pluginZoneById.get(nextPluginId) ?? 'right') : 'right'
+    return this.onZoneTabActivated(zone, nextPluginId, sendRender)
+  }
 
-    if (this.deliveredVersionByPlugin.get(nextPluginId) === this.contextVersion) {
-      return false
+  isActiveInOpenZone(pluginId: string): boolean {
+    for (const zone of ZONES) {
+      if (!this.isZoneOpen(zone)) continue
+      if (this.activePluginByZone.get(zone) === pluginId) return true
     }
-
-    sendRender(nextPluginId, this.latestCtx)
-    this.deliveredVersionByPlugin.set(nextPluginId, this.contextVersion)
-    this.renderCalls += 1
-    return true
+    return false
   }
 
   markLoaded(pluginId: string, deliveredVersion?: number): void {
@@ -67,13 +116,18 @@ export class ActiveTabContextGate<TCtx> {
   removePlugin(pluginId: string): void {
     this.loadedPlugins.delete(pluginId)
     this.deliveredVersionByPlugin.delete(pluginId)
-    if (this.activePluginId === pluginId) {
-      this.activePluginId = null
+    this.pluginZoneById.delete(pluginId)
+    for (const zone of ZONES) {
+      if (this.activePluginByZone.get(zone) === pluginId) {
+        this.activePluginByZone.set(zone, null)
+      }
     }
   }
 
   reset(): void {
-    this.activePluginId = null
+    this.activePluginByZone.clear()
+    this.zoneOpen = new Map<PluginZone, boolean>(ZONES.map((z) => [z, true]))
+    this.pluginZoneById.clear()
     this.latestCtx = null
     this.contextVersion = 0
     this.loadedPlugins.clear()
@@ -83,7 +137,19 @@ export class ActiveTabContextGate<TCtx> {
 
   getStats(): ActiveTabGateStats {
     return {
-      activePluginId: this.activePluginId,
+      activePluginId: this.activePluginByZone.get('right') ?? null,
+      activeByZone: {
+        left: this.activePluginByZone.get('left') ?? null,
+        right: this.activePluginByZone.get('right') ?? null,
+        'top-bar': this.activePluginByZone.get('top-bar') ?? null,
+        floating: this.activePluginByZone.get('floating') ?? null,
+      },
+      openZones: {
+        left: this.isZoneOpen('left'),
+        right: this.isZoneOpen('right'),
+        'top-bar': this.isZoneOpen('top-bar'),
+        floating: this.isZoneOpen('floating'),
+      },
       contextVersion: this.contextVersion,
       loadedCount: this.loadedPlugins.size,
       loadedPlugins: [...this.loadedPlugins],

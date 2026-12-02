@@ -861,6 +861,11 @@ export interface AiUndoState {
   entries: AiUndoEntrySummary[]
 }
 
+export interface TokenUsageEntry {
+  count: number
+  targets: Array<{ artifactId: string; nodeId?: string; selector?: string }>
+}
+
 export interface TokenDiffReport {
   added: Array<{ name: string; value: string }>
   edited: Array<{ name: string; baseValue: string; currentValue: string }>
@@ -869,6 +874,7 @@ export interface TokenDiffReport {
   summary: string
   baselineTokens: DesignToken[]
   sessionOverrideCss: string
+  usage?: Record<string, TokenUsageEntry>
 }
 
 export interface MissingTokenReference {
@@ -898,6 +904,7 @@ export interface SessionStateInfo {
 }
 
 export type PluginCategory = 'studio' | 'developer'
+export type PluginZone = 'left' | 'right' | 'top-bar' | 'floating'
 
 export interface PluginConfig {
   enabled: string[]
@@ -920,6 +927,7 @@ export interface PluginSummary {
   sourcePath: string
   scope: 'workspace' | 'home'
   category: PluginCategory
+  zone: PluginZone
   enabled: boolean
   compileStatus: 'ok' | 'error'
   ok: boolean

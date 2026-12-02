@@ -40,9 +40,11 @@ export interface DomPatchResult {
 
 export interface BatchPatchOperation {
   id?: string
-  op?: 'patch' | 'clone_artboard'
+  op?: 'patch' | 'clone_artboard' | 'reorder_node' | 'duplicate_node'
   source?: string
   target?: string
+  targetId?: string
+  place?: 'before' | 'after' | 'inside'
   position?: { x: number; y: number }
   styles?: Record<string, string | number | null>
   attrs?: Record<string, string | null>

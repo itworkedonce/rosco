@@ -34,6 +34,9 @@ let draftEndpoint = 'http://127.0.0.1:11434/api/chat'
 let draftModel = 'llama3.2'
 let draftPrompt = ''
 let busy = false
+let showRules = false
+let designRulesText = ''
+let rulesLoading = false
 
 function esc(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -42,10 +45,11 @@ function esc(value: string): string {
 const plugin = {
   id: 'ai-copilot',
   name: 'AI Copilot',
-  version: '1.0.0',
+  version: '1.1.0',
   contractVersion: '1.0' as const,
   category: 'studio' as const,
-  description: 'Local LLM studio assistant connected over loopback endpoints.',
+  zone: 'right' as const,
+  description: 'Local LLM studio assistant connected over loopback endpoints + DESIGN.md rule viewer & variations.',
   commands: [
     {
       id: 'summarize-canvas-context',
@@ -59,165 +63,173 @@ const plugin = {
     },
   ],
   panel(ctx: CopilotContext) {
-    const selectedLabel = ctx.selectedNode
-      ? `${ctx.selectedNode.frameId} / ${ctx.selectedNode.nodeId ?? ctx.selectedNode.selector ?? 'node'}`
-      : (ctx.artifacts[0]?.name ?? 'No artboard')
+    const selectedFrame = ctx.artifacts.find((a) => a.id === ctx.selectedNode?.frameId) ?? ctx.artifacts[0]
 
-    const messagesHtml =
-      history.length === 0
-        ? '<div style="padding:8px;border:1px dashed rgba(120,120,130,.35);border-radius:8px;opacity:.75">Send a prompt to your local Ollama / LM Studio loopback server, or use a quick studio action below.</div>'
-        : history
-            .slice(-10)
-            .map(
-              (entry) =>
-                '<div style="padding:6px 8px;border-radius:8px;margin-bottom:6px;background:' +
-                (entry.role === 'user' ? 'rgba(37,99,235,.08)' : 'rgba(113,113,122,.10)') +
-                '">' +
-                '<div style="font-size:10px;font-weight:600;opacity:.65;margin-bottom:2px">' +
-                (entry.role === 'user' ? 'YOU' : 'COPILOT') +
-                '</div>' +
-                '<div style="white-space:pre-wrap">' +
-                esc(entry.text) +
-                '</div>' +
-                '</div>',
-            )
-            .join('')
+    const messagesHtml = history
+      .slice(-8)
+      .map(
+        (m) =>
+          `<div style="padding:7px 9px;border-radius:var(--doop-r-md);font-size:11px;line-height:1.4;white-space:pre-wrap;background:${
+            m.role === 'user' ? 'color-mix(in srgb,var(--doop-brand) 12%,var(--doop-card))' : 'var(--doop-surface-alt)'
+          };border:1px solid var(--doop-border)">` +
+          `<div class="doop-section-title" style="margin-bottom:3px">${m.role === 'user' ? 'You' : 'Local AI'}</div>` +
+          `${esc(m.text)}</div>`,
+      )
+      .join('')
+
+    const rulesHtml = showRules
+      ? `<div class="doop-section">` +
+        `<div class="doop-section-hd"><span class="doop-section-title">DESIGN.md Guidelines</span><button type="button" id="ai-refresh-rules" class="doop-btn doop-btn-sm">Refresh</button></div>` +
+        `<pre style="margin:0;max-height:180px;overflow:auto;font-family:var(--doop-mono);font-size:10px;line-height:1.45;white-space:pre-wrap;color:var(--doop-muted)">${esc(
+          rulesLoading ? 'Loading DESIGN.md…' : designRulesText || 'No DESIGN.md rules found.',
+        )}</pre>` +
+        `</div>`
+      : ''
 
     return {
       title: 'AI Copilot',
       html:
-        '<div style="display:flex;flex-direction:column;gap:8px">' +
-        '<div style="padding:6px 8px;border-radius:8px;background:rgba(113,113,122,.08);font-size:11px">' +
-        '<div><strong>Focus:</strong> ' +
-        esc(selectedLabel) +
-        '</div>' +
-        '<div style="opacity:.75">' +
-        esc(ctx.tokenDiff.summary) +
-        ' · ' +
-        String(ctx.artifacts.length) +
-        ' artboards</div>' +
-        '</div>' +
-        '<div style="display:grid;grid-template-columns:1fr 96px;gap:6px">' +
-        '<input id="copilot-endpoint" type="text" value="' +
-        esc(draftEndpoint) +
-        '" placeholder="http://127.0.0.1:11434/api/chat" style="padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px" />' +
-        '<input id="copilot-model" type="text" value="' +
-        esc(draftModel) +
-        '" placeholder="llama3.2" style="padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px" />' +
-        '</div>' +
-        '<div id="copilot-history" style="max-height:220px;overflow:auto">' +
-        messagesHtml +
-        '</div>' +
-        '<div style="display:flex;gap:4px;flex-wrap:wrap">' +
-        '<button type="button" data-quick="Audit artboard spacing and contrast." style="padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:999px;background:transparent;cursor:pointer;font-size:10px">Audit spacing</button>' +
-        '<button type="button" data-quick="Suggest CSS token improvements from tokens.css." style="padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:999px;background:transparent;cursor:pointer;font-size:10px">Suggest tokens</button>' +
-        '</div>' +
-        '<div style="display:flex;gap:6px">' +
-        '<input id="copilot-prompt" type="text" value="' +
-        esc(draftPrompt) +
-        '" placeholder="Ask local copilot about selected frame..." style="flex:1;padding:6px 8px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px" />' +
-        '<button id="copilot-send" type="button" style="padding:6px 10px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px">' +
-        (busy ? 'Sending…' : 'Send') +
-        '</button>' +
-        '</div>' +
-        '</div>',
+        `<div class="doop-stack">` +
+        `<div class="doop-section">` +
+        `<div class="doop-section-hd">` +
+        `<span class="doop-section-title">Local Loopback Model</span>` +
+        `<button type="button" id="ai-toggle-rules" class="doop-btn doop-btn-sm">${showRules ? 'Hide Rules' : 'DESIGN.md'}</button>` +
+        `</div>` +
+        `<input id="ai-endpoint" class="doop-input" value="${esc(draftEndpoint)}" placeholder="http://127.0.0.1:11434/api/chat" />` +
+        `<div class="doop-row">` +
+        `<input id="ai-model" class="doop-input" value="${esc(draftModel)}" placeholder="Model (e.g. llama3.2)" style="flex:1" />` +
+        `<button type="button" id="ai-quick-var" class="doop-btn doop-btn-sm">+ Variation</button>` +
+        `</div>` +
+        `<span class="doop-muted">${esc(selectedFrame?.name ?? 'no artboard')} · ${ctx.tokens.length} tokens · ${esc(ctx.tokenDiff.summary)}</span>` +
+        `</div>` +
+        rulesHtml +
+        `<div class="doop-stack" style="gap:6px">${messagesHtml || '<div class="doop-section"><span class="doop-muted">Ask your local Ollama/LM Studio server for layout refinements, copy updates, or JSON batch-patch operations.</span></div>'}</div>` +
+        `<div class="doop-section">` +
+        `<textarea id="ai-prompt" class="doop-textarea" rows="3" placeholder="Ask Copilot about the selected node or artboard…">${esc(draftPrompt)}</textarea>` +
+        `<button type="button" id="ai-send" class="doop-btn doop-btn-primary" ${busy ? 'disabled' : ''}>${busy ? 'Running local inference…' : 'Send to Local Model'}</button>` +
+        `</div>` +
+        `</div>`,
     }
   },
   hydrate(root: HTMLElement, ctx: CopilotContext, bridge: CopilotBridge) {
-    const endpointEl = root.querySelector('#copilot-endpoint') as HTMLInputElement | null
-    const modelEl = root.querySelector('#copilot-model') as HTMLInputElement | null
-    const promptEl = root.querySelector('#copilot-prompt') as HTMLInputElement | null
-    const sendBtn = root.querySelector('#copilot-send') as HTMLButtonElement | null
-
     const rerender = () => {
       const rendered = plugin.panel(ctx)
       root.innerHTML = rendered.html
       plugin.hydrate(root, ctx, bridge)
     }
 
-    endpointEl?.addEventListener('input', () => {
-      draftEndpoint = endpointEl.value
+    const epInput = root.querySelector('#ai-endpoint') as HTMLInputElement | null
+    const modelInput = root.querySelector('#ai-model') as HTMLInputElement | null
+    const promptInput = root.querySelector('#ai-prompt') as HTMLTextAreaElement | null
+
+    epInput?.addEventListener('input', () => {
+      draftEndpoint = epInput.value
     })
-    modelEl?.addEventListener('input', () => {
-      draftModel = modelEl.value
+    modelInput?.addEventListener('input', () => {
+      draftModel = modelInput.value
     })
-    promptEl?.addEventListener('input', () => {
-      draftPrompt = promptEl.value
+    promptInput?.addEventListener('input', () => {
+      draftPrompt = promptInput.value
     })
 
-    for (const btn of Array.from(root.querySelectorAll('[data-quick]'))) {
-      btn.addEventListener('click', () => {
-        const text = btn.getAttribute('data-quick') ?? ''
-        draftPrompt = text
-        if (promptEl) promptEl.value = text
-      })
+    const loadRules = () => {
+      rulesLoading = true
+      rerender()
+      void bridge
+        .fetchLocal('/api/design-rules')
+        .then((res) => {
+          rulesLoading = false
+          if (res.ok) {
+            const parsed = JSON.parse(res.body) as { rules?: string; content?: string }
+            designRulesText = parsed.content ?? parsed.rules ?? res.body
+          } else {
+            designRulesText = `HTTP ${res.status}`
+          }
+          rerender()
+        })
+        .catch((err: unknown) => {
+          rulesLoading = false
+          designRulesText = err instanceof Error ? err.message : String(err)
+          rerender()
+        })
     }
 
-    const submit = async () => {
-      const prompt = (promptEl?.value ?? draftPrompt).trim()
+    root.querySelector('#ai-toggle-rules')?.addEventListener('click', () => {
+      showRules = !showRules
+      if (showRules && !designRulesText) {
+        loadRules()
+      } else {
+        rerender()
+      }
+    })
+    root.querySelector('#ai-refresh-rules')?.addEventListener('click', loadRules)
+
+    root.querySelector('#ai-quick-var')?.addEventListener('click', () => {
+      const base = ctx.artifacts.find((a) => a.id === ctx.selectedNode?.frameId) ?? ctx.artifacts[0]
+      if (!base) return
+      void bridge
+        .applyBatchPatch(base.id, [{ op: 'clone_artboard', name: `${base.id}-var` }], `Create variation of ${base.id}`)
+        .then(() => bridge.notify(`Cloned variation of ${base.name || base.id}`))
+    })
+
+    root.querySelector('#ai-send')?.addEventListener('click', () => {
+      const prompt = (promptInput?.value ?? '').trim()
       if (!prompt || busy) return
-      const endpoint = (endpointEl?.value ?? draftEndpoint).trim()
-      const model = (modelEl?.value ?? draftModel).trim() || 'llama3.2'
       history.push({ role: 'user', text: prompt })
       draftPrompt = ''
       busy = true
       rerender()
 
-      try {
-        const systemSummary = `Artifacts: ${ctx.artifacts.map((a) => `${a.id}(${a.x},${a.y} ${a.width}x${a.height})`).join(', ')}; Selected: ${ctx.selectedNode ? `${ctx.selectedNode.frameId}:${ctx.selectedNode.nodeId ?? ctx.selectedNode.selector}` : 'none'}; Tokens: ${ctx.tokens
+      const systemContext =
+        `You are a design engineer assistant inside Doop Studio. ` +
+        `Selected frame: ${ctx.selectedNode?.frameId ?? ctx.artifacts[0]?.id ?? 'none'}, ` +
+        `Selected node: ${ctx.selectedNode?.nodeId ?? 'none'} (<${ctx.selectedNode?.tag ?? 'frame'}>). ` +
+        `Available tokens: ${ctx.tokens
           .slice(0, 12)
-          .map((t) => `${t.name}=${t.value}`)
-          .join(', ')}`
-        const res = await bridge.fetchLocal(endpoint, {
+          .map((t) => `--${t.name}:${t.value}`)
+          .join(', ')}.`
+
+      void bridge
+        .fetchLocal(draftEndpoint.trim(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model,
+            model: draftModel.trim() || 'llama3.2',
             stream: false,
             messages: [
-              { role: 'system', content: systemSummary },
+              { role: 'system', content: systemContext },
               { role: 'user', content: prompt },
             ],
           }),
         })
-        if (res.ok) {
-          let reply = res.body
-          try {
-            const parsed = JSON.parse(res.body) as {
-              message?: { content?: string }
-              response?: string
-              choices?: Array<{ message?: { content?: string } }>
+        .then((res) => {
+          busy = false
+          if (!res.ok) {
+            history.push({ role: 'assistant', text: `Endpoint ${res.status}: ${res.body.slice(0, 180)}` })
+          } else {
+            let reply = res.body
+            try {
+              const parsed = JSON.parse(res.body) as {
+                message?: { content?: string }
+                choices?: Array<{ message?: { content?: string } }>
+                response?: string
+              }
+              reply = parsed.message?.content ?? parsed.choices?.[0]?.message?.content ?? parsed.response ?? res.body
+            } catch {
+              // raw body
             }
-            reply = parsed.message?.content ?? parsed.response ?? parsed.choices?.[0]?.message?.content ?? res.body
-          } catch {
-            /* keep raw body */
+            history.push({ role: 'assistant', text: reply })
           }
-          history.push({ role: 'assistant', text: reply })
-        } else {
+          rerender()
+        })
+        .catch((err: unknown) => {
+          busy = false
           history.push({
             role: 'assistant',
-            text: `Loopback endpoint returned HTTP ${res.status}. Summary for local model (${model}):\n${systemSummary}`,
+            text: `Connection error: ${err instanceof Error ? err.message : String(err)}`,
           })
-        }
-      } catch (err) {
-        history.push({
-          role: 'assistant',
-          text: `Local endpoint unreachable (${err instanceof Error ? err.message : String(err)}). Start Ollama on 127.0.0.1:11434 or enter any loopback URL.`,
+          rerender()
         })
-      } finally {
-        busy = false
-        rerender()
-      }
-    }
-
-    sendBtn?.addEventListener('click', () => {
-      void submit()
-    })
-    promptEl?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault()
-        void submit()
-      }
     })
   },
 }

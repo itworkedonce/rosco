@@ -107,7 +107,7 @@ function analyze(ctx: LensContext): LensFindings {
     const widthMatch = artboard.html.match(/min-width\s*:\s*(\d+)px/i)
     const minPx = widthMatch?.[1] ? Number(widthMatch[1]) : 0
     if (minPx > artboard.width) {
-      minWidthIssues.push(`${artboard.id} has min-width:${minPx}px > width ${artboard.width}px`)
+      minWidthIssues.push(`${artboard.id} min-width:${minPx}px > ${artboard.width}px`)
     }
   }
 
@@ -116,7 +116,7 @@ function analyze(ctx: LensContext): LensFindings {
 
 function buildOverlaySvg(ctx: LensContext, findings: LensFindings): string {
   const overlapIds = new Set(findings.overlaps.flatMap((o) => [o.a, o.b]))
-  const rects = ctx.artifacts
+  return ctx.artifacts
     .map((a) => {
       const isOverlap = overlapIds.has(a.id)
       const stroke = isOverlap ? '#dc2626' : '#0284c7'
@@ -128,15 +128,15 @@ function buildOverlaySvg(ctx: LensContext, findings: LensFindings): string {
       )
     })
     .join('')
-  return rects
 }
 
 const plugin = {
   id: 'a11y-layout-lens',
-  name: 'A11y & Layout Lens',
-  version: '1.0.0',
+  name: 'Contrast Lens',
+  version: '1.1.0',
   contractVersion: '1.0' as const,
   category: 'studio' as const,
+  zone: 'top-bar' as const,
   description: 'Audit WCAG 2.1 contrast, artboard overlaps, alt attributes, and render stage bounds SVG overlay.',
   commands: [
     {
@@ -157,78 +157,67 @@ const plugin = {
     const findings = analyze(ctx)
     const contrastRows = findings.contrastPairs
       .map((p) => {
+        const passAAA = p.ratio >= 7
         const passAA = p.ratio >= 4.5
-        const color = passAA ? '#0f7a45' : '#b45309'
+        const badgeCls = passAA ? 'doop-badge-success' : 'doop-badge-warn'
+        const level = passAAA ? 'AAA' : passAA ? 'AA' : 'LOW'
         return (
-          '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(128,128,128,.15)">' +
-          '<span style="font-size:11px"><code>' +
-          esc(p.fg) +
-          '</code> / <code>' +
-          esc(p.bg) +
-          '</code></span>' +
-          '<strong style="font-size:11px;color:' +
-          color +
-          '">' +
-          p.ratio.toFixed(2) +
-          ':1 ' +
-          (passAA ? 'AA' : 'LOW') +
-          '</strong>' +
-          '</div>'
+          `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--doop-border)">` +
+          `<span style="font-family:var(--doop-mono);font-size:10px">${esc(p.fg)} / ${esc(p.bg)}</span>` +
+          `<span class="doop-badge ${badgeCls}">${p.ratio.toFixed(2)}:1 ${level}</span>` +
+          `</div>`
         )
       })
       .join('')
 
     const overlapText =
-      findings.overlaps.length > 0
-        ? findings.overlaps.map((o) => `${o.a} <-> ${o.b}`).join(', ')
-        : 'Zero overlapping artboards'
+      findings.overlaps.length > 0 ? findings.overlaps.map((o) => `${o.a} ↔ ${o.b}`).join(', ') : 'None'
 
     return {
-      title: 'A11y & Layout Lens',
+      title: 'Contrast & Overflow Lens',
       html:
-        '<div style="display:flex;flex-direction:column;gap:8px">' +
-        '<div style="display:flex;gap:6px">' +
-        '<button id="lens-toggle-overlay" type="button" style="flex:1;padding:6px 8px;border:none;border-radius:6px;background:' +
-        (overlayEnabled ? '#0284c7' : '#18181b') +
-        ';color:#fff;cursor:pointer;font-size:11px">' +
-        (overlayEnabled ? 'Overlay Active · Click to Refresh' : 'Show Stage Bounds Overlay') +
-        '</button>' +
-        '<button id="lens-clear-overlay" type="button" style="padding:6px 8px;border:1px solid rgba(113,113,122,.3);border-radius:6px;background:transparent;cursor:pointer;font-size:11px">Clear</button>' +
-        '</div>' +
-        '<div style="padding:7px;border:1px solid rgba(113,113,122,.22);border-radius:8px;font-size:11px">' +
-        '<div><strong>Overlaps:</strong> ' +
-        esc(overlapText) +
-        '</div>' +
-        '<div><strong>Missing img alt:</strong> ' +
-        String(findings.missingAltCount) +
-        '</div>' +
+        `<div class="doop-stack">` +
+        `<div class="doop-row">` +
+        `<button id="lens-toggle-overlay" type="button" class="doop-btn ${overlayEnabled ? 'doop-btn-primary' : ''}" style="flex:1">${
+          overlayEnabled ? 'Overlay Active · Refresh' : 'Show Stage Bounds Overlay'
+        }</button>` +
+        `<button id="lens-clear-overlay" type="button" class="doop-btn doop-btn-sm">Clear</button>` +
+        `</div>` +
+        `<div class="doop-section">` +
+        `<div class="doop-row-between"><span class="doop-muted">Artboard Overlaps</span><span class="doop-badge ${findings.overlaps.length > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${esc(overlapText)}</span></div>` +
+        `<div class="doop-row-between"><span class="doop-muted">Missing img alt</span><span class="doop-badge ${findings.missingAltCount > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${findings.missingAltCount}</span></div>` +
         (findings.minWidthIssues.length > 0
-          ? '<div style="color:#b45309"><strong>Overflow:</strong> ' +
-            esc(findings.minWidthIssues.join('; ')) +
-            '</div>'
+          ? `<span class="doop-muted" style="color:var(--doop-warn)">Overflow: ${esc(findings.minWidthIssues.join('; '))}</span>`
           : '') +
-        '</div>' +
-        '<div>' +
-        '<div style="font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px">CONTRAST PAIRS</div>' +
-        (contrastRows ||
-          '<div style="opacity:.6;font-size:11px">Add fg/bg hex tokens in tokens.css to audit contrast.</div>') +
-        '</div>' +
-        '</div>',
+        `</div>` +
+        `<div class="doop-section">` +
+        `<div class="doop-section-hd"><span class="doop-section-title">WCAG Contrast Pairs</span><span class="doop-badge">${findings.contrastPairs.length}</span></div>` +
+        (contrastRows || `<span class="doop-muted">Add fg/bg hex tokens in tokens.css to audit contrast.</span>`) +
+        `</div>` +
+        `</div>`,
     }
   },
   hydrate(root: HTMLElement, ctx: LensContext, bridge: LensBridge) {
-    const toggleBtn = root.querySelector('#lens-toggle-overlay') as HTMLButtonElement | null
-    const clearBtn = root.querySelector('#lens-clear-overlay') as HTMLButtonElement | null
-    toggleBtn?.addEventListener('click', () => {
+    const rerender = () => {
+      const next = plugin.panel(ctx)
+      root.innerHTML = next.html
+      plugin.hydrate(root, ctx, bridge)
+    }
+
+    root.querySelector('#lens-toggle-overlay')?.addEventListener('click', () => {
       overlayEnabled = true
       const findings = analyze(ctx)
-      void bridge
-        .renderStageOverlay(buildOverlaySvg(ctx, findings))
-        .then(() => bridge.notify('Stage bounds SVG overlay rendered.'))
+      void bridge.renderStageOverlay(buildOverlaySvg(ctx, findings)).then(() => {
+        bridge.notify('Stage bounds SVG overlay rendered.')
+        rerender()
+      })
     })
-    clearBtn?.addEventListener('click', () => {
+    root.querySelector('#lens-clear-overlay')?.addEventListener('click', () => {
       overlayEnabled = false
-      void bridge.renderStageOverlay(null).then(() => bridge.notify('Stage overlay cleared.'))
+      void bridge.renderStageOverlay(null).then(() => {
+        bridge.notify('Stage overlay cleared.')
+        rerender()
+      })
     })
   },
 }
