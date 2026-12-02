@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Plug, RefreshCw, Settings2, Wrench, X } from 'lucide-react'
 import type { PluginContext, PluginPatch, PluginWorkspaceFile } from '../../packages/plugin-contract/plugin-contract'
 import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
 import { api, errorMessage } from '../lib/api'
+import { ActiveTabContextGate } from '../lib/pluginMessageGate'
 import { useStore } from '../lib/store'
 import { cn } from '@/lib/utils'
 import { Badge } from './ui/badge'
@@ -142,11 +143,13 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   const setStageOverlaySvg = useStore((s) => s.setStageOverlaySvg)
   const workspaceRoot = useStore((s) => s.workspace?.workspaceRoot ?? '')
   const tokenTick = useStore((s) => s.tokenTick)
+  const pluginsTick = useStore((s) => s.pluginsTick)
   const setMissingTokenModalOpen = useStore((s) => s.setMissingTokenModalOpen)
 
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null)
   const [workspaceFiles, setWorkspaceFiles] = useState<PluginWorkspaceFile[]>([])
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({})
+  const [bundleEpoch, setBundleEpoch] = useState(0)
   const [repairContext, setRepairContext] = useState<{
     id: string
     name: string
@@ -154,8 +157,23 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     prompt: string
   } | null>(null)
 
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const loadedBundlePluginRef = useRef<string | null>(null)
+  const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map())
+  const bundleCacheRef = useRef<Map<string, string>>(new Map())
+  const gateRef = useRef<ActiveTabContextGate<PluginContext> | null>(null)
+  const latestCtxRef = useRef<PluginContext | null>(null)
+
+  const getGate = useCallback((): ActiveTabContextGate<PluginContext> => {
+    if (!gateRef.current) {
+      gateRef.current = new ActiveTabContextGate<PluginContext>()
+    }
+    return gateRef.current
+  }, [])
+
+  const sendRenderToFrame = useCallback((pluginId: string, ctx: PluginContext): void => {
+    iframeRefs.current
+      .get(pluginId)
+      ?.contentWindow?.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'render', ctx }, '*')
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -197,6 +215,7 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
     if (enabledPlugins.length === 0) return null
     return enabledPlugins.find((p) => p.id === selectedPluginId) ?? enabledPlugins[0]!
   }, [enabledPlugins, selectedPluginId])
+  const activePluginId = activePlugin?.id ?? null
 
   const pluginContext: PluginContext = useMemo(
     () => ({
@@ -272,39 +291,76 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   )
 
   useEffect(() => {
-    if (!open || !activePlugin || !activePlugin.ok) return
-    const targetId = activePlugin.id
-    let cancelled = false
+    if (!open) {
+      getGate().reset()
+      iframeRefs.current.clear()
+      latestCtxRef.current = null
+    }
+  }, [open, getGate])
 
-    const postToFrame = async () => {
-      const win = iframeRef.current?.contentWindow
-      if (!win) return
-      if (loadedBundlePluginRef.current !== targetId) {
-        const res = await fetch(`/api/plugins/${encodeURIComponent(targetId)}/bundle.js`)
-        if (!res.ok) {
-          throw new Error(`Failed to fetch plugin bundle (${res.status})`)
-        }
-        const code = await res.text()
-        if (cancelled) return
-        loadedBundlePluginRef.current = targetId
-        win.postMessage({ target: 'sc-plugin-frame', pluginId: targetId, type: 'load', code, ctx: pluginContext }, '*')
-      } else {
-        win.postMessage({ target: 'sc-plugin-frame', pluginId: targetId, type: 'render', ctx: pluginContext }, '*')
+  useEffect(() => {
+    bundleCacheRef.current.clear()
+    getGate().reset()
+  }, [pluginsTick, bundleEpoch, workspaceRoot, getGate])
+
+  useEffect(() => {
+    if (!open) return
+    const gate = getGate()
+    const activeOkIds = new Set(enabledPlugins.filter((p) => p.ok).map((p) => p.id))
+    for (const id of gate.getStats().loadedPlugins) {
+      if (!activeOkIds.has(id)) {
+        gate.removePlugin(id)
+        bundleCacheRef.current.delete(id)
       }
     }
+  }, [enabledPlugins, open, getGate])
 
-    void postToFrame().catch((err: unknown) => {
-      if (cancelled) return
-      setRuntimeErrors((prev) => ({
-        ...prev,
-        [targetId]: err instanceof Error ? err.message : String(err),
-      }))
-    })
+  useEffect(() => {
+    if (!open) return
+    getGate().onTabActivated(activePluginId, sendRenderToFrame)
+  }, [activePluginId, open, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
 
-    return () => {
-      cancelled = true
-    }
-  }, [activePlugin, open, pluginContext])
+  useEffect(() => {
+    latestCtxRef.current = pluginContext
+    if (!open) return
+    getGate().onContextChange(pluginContext, sendRenderToFrame)
+  }, [pluginContext, open, pluginsTick, bundleEpoch, workspaceRoot, getGate, sendRenderToFrame])
+
+  const loadFrameBundle = useCallback(
+    async (pluginId: string): Promise<void> => {
+      try {
+        let code = bundleCacheRef.current.get(pluginId)
+        if (code === undefined) {
+          const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/bundle.js`)
+          if (!res.ok) {
+            throw new Error(`Failed to fetch plugin bundle (${res.status})`)
+          }
+          code = await res.text()
+          bundleCacheRef.current.set(pluginId, code)
+        }
+
+        const win = iframeRefs.current.get(pluginId)?.contentWindow
+        if (!win) return
+
+        const gate = getGate()
+        const stats = gate.getStats()
+        const ctx = latestCtxRef.current
+        if (stats.activePluginId === pluginId && ctx !== null) {
+          win.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'load', code, ctx }, '*')
+          gate.markLoaded(pluginId, stats.contextVersion)
+        } else {
+          win.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'load', code }, '*')
+          gate.markLoaded(pluginId)
+        }
+      } catch (err: unknown) {
+        setRuntimeErrors((prev) => ({
+          ...prev,
+          [pluginId]: err instanceof Error ? err.message : String(err),
+        }))
+      }
+    },
+    [getGate],
+  )
 
   useEffect(() => {
     if (!open) return
@@ -525,17 +581,21 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
         const callId = data.callId
         void executeBridgeAction(data.action, data.payload ?? {})
           .then((result) => {
-            iframeRef.current?.contentWindow?.postMessage(
-              { target: 'sc-plugin-frame', pluginId: pid, type: 'bridge-result', callId, ok: true, data: result },
-              '*',
-            )
+            iframeRefs.current
+              .get(pid)
+              ?.contentWindow?.postMessage(
+                { target: 'sc-plugin-frame', pluginId: pid, type: 'bridge-result', callId, ok: true, data: result },
+                '*',
+              )
           })
           .catch((err: unknown) => {
             const message = errorMessage(err, 'Bridge call failed')
-            iframeRef.current?.contentWindow?.postMessage(
-              { target: 'sc-plugin-frame', pluginId: pid, type: 'bridge-result', callId, ok: false, error: message },
-              '*',
-            )
+            iframeRefs.current
+              .get(pid)
+              ?.contentWindow?.postMessage(
+                { target: 'sc-plugin-frame', pluginId: pid, type: 'bridge-result', callId, ok: false, error: message },
+                '*',
+              )
           })
       } else if (data.type === 'patch' && data.patch) {
         void handlePatch(data.patch).catch((err: unknown) => {
@@ -549,7 +609,9 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
   }, [canvasId, onNotice, open, setLastTelemetry, setMissingTokenModalOpen, setStageOverlaySvg])
 
   async function handleReloadPlugins(): Promise<void> {
-    loadedBundlePluginRef.current = null
+    bundleCacheRef.current.clear()
+    getGate().reset()
+    setBundleEpoch((prev) => prev + 1)
     setRuntimeErrors({})
     try {
       const res = await api.reloadPlugins()
@@ -644,7 +706,6 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
                 size="sm"
                 className={cn('h-7 shrink-0 gap-1 px-2 text-caption', !selected && hasErr && 'text-accent-ink')}
                 onClick={() => {
-                  loadedBundlePluginRef.current = null
                   setSelectedPluginId(p.id)
                 }}
               >
@@ -682,39 +743,29 @@ export function PluginDock({ canvasId, onNotice }: { canvasId: string; onNotice?
                 </div>
               )}
 
-              {activePlugin.ok && (
-                <iframe
-                  ref={iframeRef}
-                  key={activePlugin.id}
-                  title={activePlugin.name}
-                  sandbox="allow-scripts"
-                  srcDoc={buildSandboxSrcDoc(activePlugin.id)}
-                  className="min-h-0 w-full flex-1 rounded-control border border-line-soft bg-paper"
-                  onLoad={() => {
-                    loadedBundlePluginRef.current = null
-                    void fetch(`/api/plugins/${encodeURIComponent(activePlugin.id)}/bundle.js`)
-                      .then((r) => r.text())
-                      .then((code) => {
-                        loadedBundlePluginRef.current = activePlugin.id
-                        iframeRef.current?.contentWindow?.postMessage(
-                          {
-                            target: 'sc-plugin-frame',
-                            pluginId: activePlugin.id,
-                            type: 'load',
-                            code,
-                            ctx: pluginContext,
-                          },
-                          '*',
-                        )
-                      })
-                      .catch((err: unknown) => {
-                        setRuntimeErrors((prev) => ({
-                          ...prev,
-                          [activePlugin.id]: err instanceof Error ? err.message : String(err),
-                        }))
-                      })
-                  }}
-                />
+              {enabledPlugins.map((p) =>
+                p.ok ? (
+                  <iframe
+                    key={`${p.id}:${pluginsTick}:${bundleEpoch}`}
+                    ref={(el) => {
+                      if (el) {
+                        iframeRefs.current.set(p.id, el)
+                      } else {
+                        iframeRefs.current.delete(p.id)
+                      }
+                    }}
+                    title={p.name}
+                    sandbox="allow-scripts"
+                    srcDoc={buildSandboxSrcDoc(p.id)}
+                    className={cn(
+                      'min-h-0 w-full flex-1 rounded-control border border-line-soft bg-paper',
+                      activePlugin.id !== p.id && 'hidden',
+                    )}
+                    onLoad={() => {
+                      void loadFrameBundle(p.id)
+                    }}
+                  />
+                ) : null,
               )}
             </div>
           )}

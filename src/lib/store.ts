@@ -276,6 +276,7 @@ export interface State {
   pluginDockOpen: boolean
   writeConflict: WriteConflictNotice | null
   tokenTick: number
+  pluginsTick: number
   setWorkspace(workspace: WorkspaceInfo | null): void
   setAiUndo(aiUndo: AiUndoState): void
   setSession(session: SessionStateInfo | null): void
@@ -294,6 +295,7 @@ export interface State {
   setPluginDockOpen(v: boolean): void
   setWriteConflict(conflict: WriteConflictNotice | null): void
   bumpTokenTick(): void
+  bumpPluginsTick(): void
   setDecisions(decisions: DesignDecision[]): void
   pushDecision(decision: DesignDecision): void
   setProposals(proposals: MemoryProposal[]): void
@@ -499,6 +501,7 @@ export const useStore = create<State>((set, get) => ({
   pluginDockOpen: true,
   writeConflict: null,
   tokenTick: 0,
+  pluginsTick: 0,
 
   setCanvas: (wire, loadedPageIds) =>
     set((s) => {
@@ -811,6 +814,7 @@ export const useStore = create<State>((set, get) => ({
   setPluginDockOpen: (pluginDockOpen) => set({ pluginDockOpen }),
   setWriteConflict: (writeConflict) => set({ writeConflict }),
   bumpTokenTick: () => set((s) => ({ tokenTick: s.tokenTick + 1 })),
+  bumpPluginsTick: () => set((s) => ({ pluginsTick: s.pluginsTick + 1 })),
   setReferenceLocal: (id, reference) =>
     set((s) => {
       if (!s.canvas) return {}

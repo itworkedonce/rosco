@@ -45,6 +45,7 @@ sessionManager.setCallbacks({
     localStore.switchWorkspace(targetPath)
   },
   onExternalBranchChange: () => {
+    pluginHost.invalidateGitStatusCache()
     localStore.reloadActiveWorkspaceInPlace()
   },
   onSnapshotBaseTokens: () => {
@@ -631,6 +632,7 @@ app.post('/api/sessions/parallel', async (req, res) => {
     if (req.body?.useWorktree !== true) {
       localStore.reloadActiveWorkspaceInPlace()
     }
+    pluginHost.invalidateGitStatusCache()
     res.json({ ok: true, session })
   } catch (err) {
     res
@@ -643,6 +645,7 @@ app.post('/api/sessions/checkpoint', async (req, res) => {
   try {
     const message = typeof req.body?.message === 'string' ? req.body.message : undefined
     const checkpoint = await sessionManager.enqueueCheckpoint(message)
+    pluginHost.invalidateGitStatusCache()
     res.json({ ok: true, checkpoint, session: sessionManager.getState() })
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Checkpoint commit failed.' })
@@ -667,6 +670,7 @@ app.post('/api/sessions/switch', async (req, res) => {
     if (typeof req.body?.branch === 'string' && !req.body?.worktreePath) {
       localStore.reloadActiveWorkspaceInPlace()
     }
+    pluginHost.invalidateGitStatusCache()
     res.json({ ok: true, session })
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to switch session.' })
@@ -680,6 +684,7 @@ app.get('/api/sessions/diff', async (_req, res) => {
 app.post('/api/sessions/push', async (_req, res) => {
   try {
     const out = await sessionManager.pushCurrentBranch()
+    pluginHost.invalidateGitStatusCache()
     res.json(out)
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Git push failed.' })
@@ -1738,6 +1743,7 @@ function shutdown(): void {
   unsubStoreBroadcast()
   unsubWorkspaceChange()
   sessionManager.close()
+  pluginHost.close()
   if (headlessBoundsBridge) {
     void headlessBoundsBridge.close().catch(() => {})
     headlessBoundsBridge = null

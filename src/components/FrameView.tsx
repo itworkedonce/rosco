@@ -214,7 +214,7 @@ export function HiddenFrameView({ frame, stack }: { frame: Frame; stack?: number
       style={{
         left: 0,
         top: 0,
-        transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
+        transform: `translate(${frame.x}px, ${frame.y}px)`,
         width: frame.width,
         height: frame.height,
         zIndex: stack,
@@ -245,7 +245,7 @@ export function FrameFailed({ frame, stack, retry }: { frame: Frame; stack?: num
       style={{
         left: 0,
         top: 0,
-        transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
+        transform: `translate(${frame.x}px, ${frame.y}px)`,
         width: frame.width,
         height: frame.height,
         zIndex: stack,
@@ -2027,8 +2027,10 @@ export const FrameView = memo(function FrameView({
               top: 0,
               width: frame.width,
               height: frame.height,
-              /* 60fps GPU-composited positioning + optional turn about centre */
-              transform: `translate3d(${frame.x}px, ${frame.y}px, 0)${frame.rotation ? ` rotate(${frame.rotation}deg)` : ''}`,
+              /* Promote to a GPU compositor layer only while actively dragging */
+              transform: dragging
+                ? `translate3d(${frame.x}px, ${frame.y}px, 0)${frame.rotation ? ` rotate(${frame.rotation}deg)` : ''}`
+                : `translate(${frame.x}px, ${frame.y}px)${frame.rotation ? ` rotate(${frame.rotation}deg)` : ''}`,
               zIndex: wrapperZ,
               '--editing-color': stream?.color ?? remoteEditor?.color ?? flash?.color,
             } as React.CSSProperties
