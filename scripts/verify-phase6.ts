@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,8 @@ import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import WebSocket from 'ws'
+import { PluginHost, compilePluginCodeInMemory } from '../server/pluginHost.ts'
+import { ActiveTabContextGate } from '../src/lib/pluginMessageGate.ts'
 
 const execFileAsync = promisify(execFile)
 const REPO_ROOT = path.resolve(import.meta.dir, '..')
@@ -78,6 +80,21 @@ function assertStaticGuardrails(): void {
   const pluginDock = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'PluginDock.tsx'), 'utf8')
   assert.ok(pluginDock.includes('sandbox="allow-scripts"'), 'Expected strict iframe sandbox="allow-scripts"')
   assert.equal(pluginDock.includes('allow-same-origin'), false, 'Sandbox iframe must NEVER include allow-same-origin')
+  assert.ok(pluginDock.includes('ActiveTabContextGate'), 'Expected PluginDock to use ActiveTabContextGate')
+
+  const frameView = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'FrameView.tsx'), 'utf8')
+  assert.ok(
+    frameView.includes('dragging') &&
+      frameView.includes('translate3d(${frame.x}px, ${frame.y}px, 0)') &&
+      frameView.includes('translate(${frame.x}px, ${frame.y}px)'),
+    'Expected FrameView.tsx to gate translate3d on dragging vs resting 2D translate',
+  )
+  const hiddenMatch = /export function HiddenFrameView[\s\S]*?transform:\s*`([^`]+)`/.exec(frameView)
+  assert.ok(hiddenMatch?.[1]?.startsWith('translate('), 'Expected HiddenFrameView to use resting 2D translate')
+  assert.equal(hiddenMatch?.[1]?.includes('translate3d'), false, 'HiddenFrameView must not use translate3d')
+  const failedMatch = /export function FrameFailed[\s\S]*?transform:\s*`([^`]+)`/.exec(frameView)
+  assert.ok(failedMatch?.[1]?.startsWith('translate('), 'Expected FrameFailed to use resting 2D translate')
+  assert.equal(failedMatch?.[1]?.includes('translate3d'), false, 'FrameFailed must not use translate3d')
 
   const sessionHeader = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SessionHeaderControls.tsx'), 'utf8')
   assert.equal(
@@ -591,8 +608,143 @@ async function main(): Promise<void> {
     assert.equal(typeof starterArt?.width, 'number')
     assert.equal(typeof starterArt?.height, 'number')
 
-    console.log('PHASE 6 VERIFICATION PASSED')
-    console.log(`Undo roundtrip: ${undoMs.toFixed(2)}ms | Starter plugins: 8 (6 enabled, 2 disabled)`)
+    // 9. Phase 6 hardening: ActiveTabContextGate postMessage gating
+    const gate = new ActiveTabContextGate<{ tick: number }>()
+    const sentByPlugin = new Map<string, Array<{ tick: number }>>()
+    const recordSend = (pluginId: string, ctx: { tick: number }) => {
+      const list = sentByPlugin.get(pluginId) ?? []
+      list.push(ctx)
+      sentByPlugin.set(pluginId, list)
+    }
+    gate.markLoaded('A')
+    gate.markLoaded('B')
+    gate.markLoaded('C')
+    gate.onTabActivated('A', recordSend)
+    for (let tick = 1; tick <= 10; tick += 1) {
+      gate.onContextChange({ tick }, recordSend)
+    }
+    assert.equal(sentByPlugin.get('A')?.length, 10, 'Active tab A should receive all 10 updates')
+    assert.equal(sentByPlugin.get('B')?.length ?? 0, 0, 'Inactive tab B must receive 0 updates')
+    assert.equal(sentByPlugin.get('C')?.length ?? 0, 0, 'Inactive tab C must receive 0 updates')
+
+    const flushedB = gate.onTabActivated('B', recordSend)
+    assert.equal(flushedB, true, 'Switching to stale tab B must flush 1 snapshot')
+    assert.deepEqual(sentByPlugin.get('B'), [{ tick: 10 }], 'Tab B must receive single latest snapshot')
+
+    const redundantA = gate.onTabActivated('A', recordSend)
+    assert.equal(redundantA, false, 'Returning to up-to-date tab A must send 0 redundant messages')
+    assert.equal(sentByPlugin.get('A')?.length, 10)
+
+    // 10. Phase 6 hardening: PluginHost content-hash compile cache across workspaces
+    const workspaceRoot2 = path.join(tempRoot, 'workspace-2')
+    mkdirSync(path.join(workspaceRoot2, '.canvas'), { recursive: true })
+    cpSync(path.join(workspaceRoot, '.canvas', 'plugins'), path.join(workspaceRoot2, '.canvas', 'plugins'), {
+      recursive: true,
+    })
+    cpSync(
+      path.join(workspaceRoot, '.canvas', 'plugins.config.json'),
+      path.join(workspaceRoot2, '.canvas', 'plugins.config.json'),
+    )
+
+    const host1 = new PluginHost(workspaceRoot)
+    const host2 = new PluginHost(workspaceRoot2)
+    try {
+      host1.clearCompileCache()
+      await host1.reload(workspaceRoot)
+      const afterFirst = host1.getCompileCacheStats()
+      assert.ok(afterFirst.misses >= 8, `Expected >= 8 initial compile misses, got ${afterFirst.misses}`)
+
+      const reload2T0 = performance.now()
+      await host2.reload(workspaceRoot2)
+      const reload2Ms = performance.now() - reload2T0
+      const afterSecond = host2.getCompileCacheStats()
+      assert.ok(afterSecond.hits >= 8, `Expected >= 8 compile cache hits across workspace 2, got ${afterSecond.hits}`)
+
+      // Measure cached compilePluginCodeInMemory lookup speed (< 0.1 ms average)
+      const sampleSource = readFileSync(path.join(workspaceRoot, '.canvas', 'plugins', 'ai-copilot.ts'), 'utf8')
+      const lookupIterations = 50
+      const lookupT0 = performance.now()
+      for (let i = 0; i < lookupIterations; i += 1) {
+        const hit = await compilePluginCodeInMemory('ai-copilot', sampleSource, workspaceRoot)
+        assert.equal(hit.ok, true)
+      }
+      const avgLookupMs = (performance.now() - lookupT0) / lookupIterations
+      assert.ok(avgLookupMs < 0.1, `Expected cached compile lookup < 0.1ms, got ${avgLookupMs.toFixed(4)}ms`)
+
+      const beforeMutate = host2.getCompileCacheStats()
+      const mutatedSource = `${sampleSource}\n// cache-miss-mutation\n`
+      const mutatedCompiled = await compilePluginCodeInMemory('ai-copilot', mutatedSource, workspaceRoot2)
+      assert.equal(mutatedCompiled.ok, true)
+      const afterMutate = host2.getCompileCacheStats()
+      assert.equal(afterMutate.misses, beforeMutate.misses + 1, 'Mutating source must trigger a cache miss')
+
+      // 11. Phase 6 hardening: git status 500 ms TTL + invalidation + early dir pruning
+      await host1.togglePlugin('git-sync', true)
+      const ignoredAssetsNodeModules = path.join(workspaceRoot, 'assets', 'node_modules', 'dummy-pkg')
+      const ignoredAssetsGit = path.join(workspaceRoot, 'assets', '.git')
+      const ignoredArtifactsDist = path.join(workspaceRoot, 'design-system', 'artifacts', 'dist')
+      mkdirSync(ignoredAssetsNodeModules, { recursive: true })
+      mkdirSync(ignoredAssetsGit, { recursive: true })
+      mkdirSync(ignoredArtifactsDist, { recursive: true })
+      writeFileSync(path.join(ignoredAssetsNodeModules, 'index.js'), 'export const x = 1\n', 'utf8')
+      writeFileSync(path.join(ignoredAssetsGit, 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+      writeFileSync(path.join(ignoredArtifactsDist, 'bundle.html'), '<html></html>', 'utf8')
+
+      const scan1 = await host1.listWorkspaceFiles()
+      const scan2 = await host1.listWorkspaceFiles()
+      assert.equal(scan1.gitSyncEnabled, true)
+      assert.equal(scan2.gitSyncEnabled, true)
+      const gitCacheStats = host1.getGitStatusCacheStats()
+      assert.ok(gitCacheStats.hits >= 1, `Expected git status cache hits >= 1, got ${gitCacheStats.hits}`)
+      assert.equal(
+        scan2.files.some(
+          (f) => f.path.includes('node_modules') || f.path.includes('/.git') || f.path.startsWith('.git'),
+        ),
+        false,
+        'Expected node_modules and .git directories pruned from workspace scan',
+      )
+      assert.equal(
+        scan2.files.some((f) => f.path.includes('/dist/')),
+        false,
+        'Expected dist directory pruned from workspace scan',
+      )
+
+      // Commit starter workspace and verify invalidateGitStatusCache reflects clean vs modified status immediately
+      await execFileAsync('git', ['add', 'design-system/artifacts/starter.html'], { cwd: workspaceRoot })
+      await execFileAsync('git', ['commit', '-m', 'chore: commit starter artboard'], { cwd: workspaceRoot })
+      host1.invalidateGitStatusCache()
+      const scanCommitted = await host1.listWorkspaceFiles()
+      const starterCommitted = scanCommitted.files.find((f) => f.path === 'design-system/artifacts/starter.html')
+      assert.equal(starterCommitted?.gitStatus, undefined, 'Committed file should have clean gitStatus')
+
+      // Modify committed file, verify cached scan stays stale within 500ms, then invalidating shows 'M' immediately
+      writeFileSync(
+        path.join(workspaceRoot, 'design-system', 'artifacts', 'starter.html'),
+        '<!doctype html><html><body>Modified</body></html>',
+        'utf8',
+      )
+      const scanCached = await host1.listWorkspaceFiles()
+      assert.equal(
+        scanCached.files.find((f) => f.path === 'design-system/artifacts/starter.html')?.gitStatus,
+        undefined,
+        'Within 500ms TTL, cached git status should serve prior state',
+      )
+      host1.invalidateGitStatusCache()
+      const scanInvalidated = await host1.listWorkspaceFiles()
+      assert.equal(
+        scanInvalidated.files.find((f) => f.path === 'design-system/artifacts/starter.html')?.gitStatus,
+        'M',
+        'Calling invalidateGitStatusCache() must immediately surface updated git status',
+      )
+
+      console.log('PHASE 6 VERIFICATION PASSED')
+      console.log(
+        `Undo roundtrip: ${undoMs.toFixed(2)}ms | Compile cache hits: ${afterSecond.hits} (reload2: ${reload2Ms.toFixed(2)}ms, avg cached lookup: ${avgLookupMs.toFixed(4)}ms) | Git cache hits: ${gitCacheStats.hits}`,
+      )
+    } finally {
+      host1.close()
+      host2.close()
+    }
   } finally {
     if (mcpClient) {
       await mcpClient.close().catch(() => {})

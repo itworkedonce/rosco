@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build as esbuild } from 'esbuild'
-import { flushFileToDisk } from '../packages/design-engine/src/fastIo.ts'
+import { fastContentHash, flushFileToDisk } from '../packages/design-engine/src/fastIo.ts'
 import type { PluginCategory, PluginCompileDiagnostic, PluginConfig, PluginSummary } from '../shared/types.ts'
 import { env } from './env.ts'
 
@@ -78,6 +78,71 @@ const SAFE_PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]*$/i
 const CONTRACT_FALLBACK_PATH = fileURLToPath(
   new URL('../packages/plugin-contract/plugin-contract.d.ts', import.meta.url),
 )
+const MAX_COMPILE_CACHE_ENTRIES = 256
+const GIT_STATUS_TTL_MS = 500
+const IGNORED_SCAN_DIRS = new Set(['node_modules', '.git', 'dist'])
+
+interface GitStatusCacheEntry {
+  statusByRel: Map<string, 'M' | 'U' | 'A' | 'D'>
+  expiresAt: number
+  indexPath: string | null
+  indexMtimeMs: number | null
+}
+
+const compileCache = new Map<string, CompileInMemoryResult>()
+let compileCacheHits = 0
+let compileCacheMisses = 0
+
+function cacheCompileResult(cacheKey: string, result: CompileInMemoryResult): void {
+  if (!result.ok || result.code === undefined) return
+  compileCache.set(cacheKey, result)
+  if (compileCache.size > MAX_COMPILE_CACHE_ENTRIES) {
+    const oldestKey = compileCache.keys().next().value
+    if (oldestKey !== undefined) {
+      compileCache.delete(oldestKey)
+    }
+  }
+}
+
+export function resolveGitIndexPath(workspaceRoot: string): string | null {
+  let cur = path.resolve(workspaceRoot)
+  while (true) {
+    const dotGit = path.join(cur, '.git')
+    if (existsSync(dotGit)) {
+      try {
+        const st = statSync(dotGit)
+        if (st.isDirectory()) {
+          return path.join(dotGit, 'index')
+        }
+        if (st.isFile()) {
+          const raw = readFileSync(dotGit, 'utf8')
+          const match = /^gitdir:\s*(.+)$/m.exec(raw)
+          if (match?.[1]) {
+            const gitDir = path.resolve(cur, match[1].trim())
+            if (existsSync(gitDir)) {
+              return path.join(gitDir, 'index')
+            }
+          }
+        }
+      } catch {
+        return null
+      }
+    }
+    const parent = path.dirname(cur)
+    if (parent === cur) break
+    cur = parent
+  }
+  return null
+}
+
+function readIndexMtimeMs(indexPath: string | null): number | null {
+  if (!indexPath || !existsSync(indexPath)) return null
+  try {
+    return statSync(indexPath).mtimeMs
+  } catch {
+    return null
+  }
+}
 
 function getBunBuild(): BunBuildRuntimeLike['build'] | undefined {
   const bun = (globalThis as { Bun?: BunBuildRuntimeLike }).Bun
@@ -173,6 +238,14 @@ export async function compilePluginCodeInMemory(
   code: string,
   workspaceRoot?: string,
 ): Promise<CompileInMemoryResult> {
+  const cacheKey = fastContentHash(code)
+  const cached = compileCache.get(cacheKey)
+  if (cached && cached.ok) {
+    compileCacheHits += 1
+    return cached
+  }
+  compileCacheMisses += 1
+
   const virtualEntry = `/virtual-plugin-${id}.ts`
   const bunBuild = getBunBuild()
   if (bunBuild) {
@@ -195,7 +268,9 @@ export async function compilePluginCodeInMemory(
         return { ok: false, error: errMsg, diagnostics }
       }
       const outText = await result.outputs[0]!.text()
-      return { ok: true, code: outText, diagnostics: [] }
+      const okResult: CompileInMemoryResult = { ok: true, code: outText, diagnostics: [] }
+      cacheCompileResult(cacheKey, okResult)
+      return okResult
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       return { ok: false, error: msg, diagnostics: [{ message: msg }] }
@@ -225,7 +300,9 @@ export async function compilePluginCodeInMemory(
         diagnostics: [{ message: `esbuild produced no output for plugin "${id}".` }],
       }
     }
-    return { ok: true, code: output, diagnostics: [] }
+    const okResult: CompileInMemoryResult = { ok: true, code: output, diagnostics: [] }
+    cacheCompileResult(cacheKey, okResult)
+    return okResult
   } catch (err) {
     const rawErrors =
       typeof err === 'object' && err !== null && 'errors' in err && Array.isArray((err as { errors?: unknown }).errors)
@@ -347,10 +424,80 @@ export class PluginHost {
   private workspaceRoot: string
   private plugins = new Map<string, LoadedPluginRecord>()
   private config: PluginConfig
+  private gitStatusCache = new Map<string, GitStatusCacheEntry>()
+  private gitStatusHits = 0
+  private gitStatusMisses = 0
+  private gitIndexWatcher: FSWatcher | null = null
+  private watchedGitDir: string | null = null
+  private closed = false
 
   constructor(workspaceRoot: string) {
     this.workspaceRoot = path.resolve(workspaceRoot)
     this.config = readPluginsConfig(this.workspaceRoot)
+    this.ensureGitWatcher()
+  }
+
+  getCompileCacheStats(): { size: number; hits: number; misses: number } {
+    return {
+      size: compileCache.size,
+      hits: compileCacheHits,
+      misses: compileCacheMisses,
+    }
+  }
+
+  clearCompileCache(): void {
+    compileCache.clear()
+    compileCacheHits = 0
+    compileCacheMisses = 0
+  }
+
+  invalidateGitStatusCache(): void {
+    this.gitStatusCache.clear()
+  }
+
+  getGitStatusCacheStats(): { hits: number; misses: number } {
+    return {
+      hits: this.gitStatusHits,
+      misses: this.gitStatusMisses,
+    }
+  }
+
+  close(): void {
+    this.closed = true
+    this.stopGitWatcher()
+    this.gitStatusCache.clear()
+  }
+
+  private stopGitWatcher(): void {
+    if (this.gitIndexWatcher) {
+      try {
+        this.gitIndexWatcher.close()
+      } catch {
+        /* ignore watcher close errors */
+      }
+      this.gitIndexWatcher = null
+    }
+    this.watchedGitDir = null
+  }
+
+  private ensureGitWatcher(): void {
+    if (this.closed) return
+    const indexPath = resolveGitIndexPath(this.workspaceRoot)
+    const gitDir = indexPath ? path.dirname(indexPath) : null
+    if (gitDir === this.watchedGitDir && this.gitIndexWatcher) return
+    this.stopGitWatcher()
+    if (!gitDir || !existsSync(gitDir)) return
+    try {
+      this.watchedGitDir = gitDir
+      this.gitIndexWatcher = watch(gitDir, (_eventType, filename) => {
+        if (this.closed || typeof filename !== 'string') return
+        if (filename === 'index' || filename === 'HEAD') {
+          this.invalidateGitStatusCache()
+        }
+      })
+    } catch {
+      /* .git directory might not be watchable in constrained environments */
+    }
   }
 
   getHomePluginsDir(): string {
@@ -382,9 +529,15 @@ export class PluginHost {
   }
 
   async reload(workspaceRoot?: string): Promise<PluginSummary[]> {
+    this.stopGitWatcher()
     if (workspaceRoot) {
-      this.workspaceRoot = path.resolve(workspaceRoot)
+      const nextRoot = path.resolve(workspaceRoot)
+      if (nextRoot !== this.workspaceRoot) {
+        this.invalidateGitStatusCache()
+      }
+      this.workspaceRoot = nextRoot
     }
+    this.ensureGitWatcher()
     this.config = readPluginsConfig(this.workspaceRoot)
     this.plugins.clear()
 
@@ -605,6 +758,11 @@ export class PluginHost {
       try {
         for (const entry of readdirSync(dir, { withFileTypes: true })) {
           const full = path.join(dir, entry.name)
+          if (entry.isDirectory()) {
+            if (IGNORED_SCAN_DIRS.has(entry.name)) continue
+            walkDir(full, category)
+            continue
+          }
           if (entry.isFile()) {
             pushFile(full, category)
           }
@@ -623,25 +781,47 @@ export class PluginHost {
 
     if (gitSyncEnabled) {
       try {
-        const { stdout } = await execFileAsync('git', ['status', '--porcelain', '-uall'], {
-          cwd: this.workspaceRoot,
-          timeout: 3000,
-        })
-        const statusByRel = new Map<string, 'M' | 'U' | 'A' | 'D'>()
-        for (const line of stdout.split(/\r?\n/)) {
-          if (line.length < 4) continue
-          const code = line.slice(0, 2)
-          const rawPath = line
-            .slice(3)
-            .trim()
-            .replace(/^"(.*)"$/, '$1')
-          const normalized = rawPath.includes(' -> ') ? rawPath.split(' -> ').pop()!.trim() : rawPath
-          let badge: 'M' | 'U' | 'A' | 'D' | undefined
-          if (code === '??') badge = 'U'
-          else if (code.includes('A')) badge = 'A'
-          else if (code.includes('D')) badge = 'D'
-          else if (code.includes('M') || code.includes('R')) badge = 'M'
-          if (badge) statusByRel.set(normalized, badge)
+        const rootKey = this.workspaceRoot
+        const now = Date.now()
+        const cached = this.gitStatusCache.get(rootKey)
+        const indexPath = cached?.indexPath ?? resolveGitIndexPath(rootKey)
+        const indexMtimeMs = readIndexMtimeMs(indexPath)
+        let statusByRel: Map<string, 'M' | 'U' | 'A' | 'D'>
+
+        if (cached && now < cached.expiresAt && cached.indexMtimeMs === indexMtimeMs) {
+          this.gitStatusHits += 1
+          statusByRel = cached.statusByRel
+        } else {
+          this.gitStatusMisses += 1
+          const { stdout } = await execFileAsync('git', ['status', '--porcelain', '-uall'], {
+            cwd: rootKey,
+            timeout: 3000,
+          })
+          const parsed = new Map<string, 'M' | 'U' | 'A' | 'D'>()
+          for (const line of stdout.split(/\r?\n/)) {
+            if (line.length < 4) continue
+            const code = line.slice(0, 2)
+            const rawPath = line
+              .slice(3)
+              .trim()
+              .replace(/^"(.*)"$/, '$1')
+            const normalized = rawPath.includes(' -> ') ? rawPath.split(' -> ').pop()!.trim() : rawPath
+            let badge: 'M' | 'U' | 'A' | 'D' | undefined
+            if (code === '??') badge = 'U'
+            else if (code.includes('A')) badge = 'A'
+            else if (code.includes('D')) badge = 'D'
+            else if (code.includes('M') || code.includes('R')) badge = 'M'
+            if (badge) parsed.set(normalized, badge)
+          }
+          const refreshedIndexPath = resolveGitIndexPath(rootKey)
+          this.gitStatusCache.set(rootKey, {
+            statusByRel: parsed,
+            expiresAt: Date.now() + GIT_STATUS_TTL_MS,
+            indexPath: refreshedIndexPath,
+            indexMtimeMs: readIndexMtimeMs(refreshedIndexPath),
+          })
+          this.ensureGitWatcher()
+          statusByRel = parsed
         }
         for (const file of files) {
           const st = statusByRel.get(file.path)

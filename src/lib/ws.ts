@@ -496,6 +496,7 @@ function handle(msg: ServerMessage) {
     case 'plugins:updated':
       s.setPluginConfig(msg.config)
       s.setPlugins(msg.plugins)
+      s.bumpPluginsTick()
       break
   }
 }
