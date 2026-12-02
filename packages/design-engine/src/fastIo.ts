@@ -5,7 +5,7 @@ import path from 'node:path'
 
 interface BunRuntimeLike {
   hash?: (input: string) => number | bigint
-  write?: (destination: string, input: string) => Promise<number>
+  write?: (destination: string, input: string | Uint8Array) => Promise<number>
 }
 
 function getBunRuntime(): BunRuntimeLike | undefined {
@@ -36,4 +36,15 @@ export async function flushFileToDisk(absPath: string, content: string): Promise
     return
   }
   await writeFile(absPath, content, 'utf8')
+}
+
+/** Flush binary bytes directly to disk via `Bun.write` under Bun (or `node:fs/promises`). */
+export async function flushBinaryToDisk(absPath: string, bytes: Uint8Array): Promise<void> {
+  mkdirSync(path.dirname(absPath), { recursive: true })
+  const bun = getBunRuntime()
+  if (typeof bun?.write === 'function') {
+    await bun.write(absPath, bytes)
+    return
+  }
+  await writeFile(absPath, bytes)
 }

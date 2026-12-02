@@ -1,0 +1,615 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import WebSocket from 'ws'
+
+const execFileAsync = promisify(execFile)
+const REPO_ROOT = path.resolve(import.meta.dir, '..')
+
+const ONE_BY_ONE_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.unref()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      server.close((err) => {
+        if (err) reject(err)
+        else resolve(port)
+      })
+    })
+  })
+}
+
+async function waitForHealth(baseUrl: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${baseUrl}/healthz`)
+      if (res.ok) return
+    } catch {
+      /* server starting */
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`Timed out waiting for ${baseUrl}/healthz`)
+}
+
+async function requestJson<T>(
+  baseUrl: string,
+  route: string,
+  init?: RequestInit,
+): Promise<{ status: number; data: T }> {
+  const res = await fetch(`${baseUrl}${route}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  })
+  const data = (await res.json()) as T
+  return { status: res.status, data }
+}
+
+function parseMcpText<T>(result: { content: Array<{ type: string; text?: string }> }): T {
+  const block = result.content.find((c) => c.type === 'text' && typeof c.text === 'string')
+  assert.ok(block?.text, 'Expected text block in MCP result')
+  return JSON.parse(block.text) as T
+}
+
+function assertStaticGuardrails(): void {
+  const contractRoot = readFileSync(path.join(REPO_ROOT, '.canvas', 'plugin-contract.d.ts'), 'utf8')
+  const contractPkg = readFileSync(path.join(REPO_ROOT, 'packages', 'plugin-contract', 'plugin-contract.d.ts'), 'utf8')
+  assert.equal(contractRoot, contractPkg, 'Expected root and package plugin-contract.d.ts to stay identical')
+  const nonEmptyLines = contractRoot.split(/\r?\n/).filter((l) => l.trim().length > 0)
+  assert.ok(nonEmptyLines.length < 150, `Expected plugin-contract.d.ts < 150 lines, got ${nonEmptyLines.length}`)
+
+  const pluginDock = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'PluginDock.tsx'), 'utf8')
+  assert.ok(pluginDock.includes('sandbox="allow-scripts"'), 'Expected strict iframe sandbox="allow-scripts"')
+  assert.equal(pluginDock.includes('allow-same-origin'), false, 'Sandbox iframe must NEVER include allow-same-origin')
+
+  const sessionHeader = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SessionHeaderControls.tsx'), 'utf8')
+  assert.equal(
+    sessionHeader.includes('session/push'),
+    false,
+    'Expected git controls stripped from SessionHeaderControls',
+  )
+
+  const canvasPage = readFileSync(path.join(REPO_ROOT, 'src', 'pages', 'CanvasPage.tsx'), 'utf8')
+  for (const legacyTag of [
+    '<Inspector',
+    '<ElementPanel',
+    '<PagePanel',
+    '<ActivityPanel',
+    '<SideRail',
+    '<LayersPanel',
+  ]) {
+    assert.equal(canvasPage.includes(legacyTag), false, `Expected ${legacyTag} removed from CanvasPage.tsx`)
+  }
+}
+
+interface WsRecorder {
+  events: Array<{ type: string; [key: string]: unknown }>
+  waitFor: (predicate: (msg: { type: string; [key: string]: unknown }) => boolean, timeoutMs?: number) => Promise<void>
+  close: () => Promise<void>
+}
+
+async function connectWs(wsUrl: string): Promise<WsRecorder> {
+  const ws = new WebSocket(wsUrl)
+  const events: Array<{ type: string; [key: string]: unknown }> = []
+  const waiters: Array<() => void> = []
+
+  ws.on('message', (raw) => {
+    try {
+      const parsed = JSON.parse(String(raw)) as { type: string; [key: string]: unknown }
+      events.push(parsed)
+      for (const fn of waiters.splice(0)) fn()
+    } catch {
+      /* ignore non-JSON */
+    }
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => {
+      ws.send(
+        JSON.stringify({
+          type: 'join',
+          canvasId: 'default',
+          clientId: 'verify-phase6',
+          name: 'Phase 6 Verifier',
+          kind: 'user',
+        }),
+      )
+      resolve()
+    })
+    ws.once('error', reject)
+  })
+
+  return {
+    events,
+    async waitFor(predicate, timeoutMs = 4000) {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        if (events.some(predicate)) return
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => resolve(), 50)
+          waiters.push(() => {
+            clearTimeout(timer)
+            resolve()
+          })
+        })
+      }
+      throw new Error('Timed out waiting for WS event')
+    },
+    async close() {
+      await new Promise<void>((resolve) => {
+        if (ws.readyState === WebSocket.CLOSED) {
+          resolve()
+          return
+        }
+        ws.once('close', () => resolve())
+        ws.close()
+      })
+    },
+  }
+}
+
+async function startTestServer(params: {
+  port: number
+  workspaceRoot: string
+  registryPath: string
+  pluginsHomeDir: string
+}): Promise<{ proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>; baseUrl: string; wsUrl: string }> {
+  const proc = (
+    globalThis as {
+      Bun?: {
+        spawn: (
+          cmd: string[],
+          opts: { cwd: string; env: Record<string, string | undefined>; stdout: 'pipe'; stderr: 'pipe' },
+        ) => Bun.Subprocess<'ignore', 'pipe', 'pipe'>
+      }
+    }
+  ).Bun!.spawn([process.execPath, 'server/index.ts'], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      PORT: String(params.port),
+      HOST: '127.0.0.1',
+      WORKSPACE_ROOT: params.workspaceRoot,
+      WORKSPACE_REGISTRY_PATH: params.registryPath,
+      PLUGINS_HOME_DIR: params.pluginsHomeDir,
+      NODE_ENV: 'test',
+    },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const baseUrl = `http://127.0.0.1:${params.port}`
+  const wsUrl = `ws://127.0.0.1:${params.port}/ws`
+  await waitForHealth(baseUrl)
+  return { proc, baseUrl, wsUrl }
+}
+
+async function main(): Promise<void> {
+  assertStaticGuardrails()
+
+  const tempRoot = mkdtempSync(path.join(tmpdir(), 'sc-phase6-'))
+  const workspaceRoot = path.join(tempRoot, 'workspace')
+  const registryPath = path.join(tempRoot, 'workspaces.json')
+  const pluginsHomeDir = path.join(tempRoot, 'plugins-home')
+  mkdirSync(workspaceRoot, { recursive: true })
+  mkdirSync(pluginsHomeDir, { recursive: true })
+
+  // Initialize isolated git repository in temp workspace for git-sync & gitStatus verification
+  await execFileAsync('git', ['init', '-b', 'main'], { cwd: workspaceRoot })
+  await execFileAsync('git', ['config', 'user.email', 'verify@example.com'], { cwd: workspaceRoot })
+  await execFileAsync('git', ['config', 'user.name', 'Verify Bot'], { cwd: workspaceRoot })
+
+  // Start mock loopback server for /api/plugins/fetch test
+  const mockPort = await getFreePort()
+  const mockHttp = http.createServer((req, res) => {
+    if (req.url === '/hello') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, source: 'loopback-mock' }))
+      return
+    }
+    res.writeHead(404)
+    res.end('not found')
+  })
+  await new Promise<void>((resolve) => mockHttp.listen(mockPort, '127.0.0.1', () => resolve()))
+
+  let serverProc: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | null = null
+  let wsRecorder: WsRecorder | null = null
+  let mcpClient: Client | null = null
+
+  try {
+    const port1 = await getFreePort()
+    const srv1 = await startTestServer({ port: port1, workspaceRoot, registryPath, pluginsHomeDir })
+    serverProc = srv1.proc
+
+    // Scaffold starter workspace via workspace init
+    const initRes = await requestJson<{ ok: boolean }>(srv1.baseUrl, '/api/workspace/init', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    assert.equal(initRes.status, 200)
+    assert.equal(initRes.data.ok, true)
+
+    assert.ok(
+      existsSync(path.join(workspaceRoot, '.canvas', 'plugin-contract.d.ts')),
+      'Expected starter plugin contract',
+    )
+    assert.ok(
+      existsSync(path.join(workspaceRoot, '.canvas', 'plugins.config.json')),
+      'Expected starter plugins.config.json',
+    )
+    assert.ok(existsSync(path.join(workspaceRoot, '.canvas', 'layout.json')), 'Expected starter .canvas/layout.json')
+
+    // 1. Verify initial layout + negative coordinate persistence + zero frame:updated reload loops
+    wsRecorder = await connectWs(srv1.wsUrl)
+    await wsRecorder.waitFor((e) => e.type === 'init')
+    const startIdx = wsRecorder.events.length
+
+    const patchLayoutRes = await requestJson<{
+      ok: boolean
+      positions: Record<string, { x: number; y: number }>
+    }>(srv1.baseUrl, '/api/layout', {
+      method: 'PATCH',
+      body: JSON.stringify({ frameId: 'starter', x: -320, y: -140 }),
+    })
+    assert.equal(patchLayoutRes.status, 200)
+    assert.equal(patchLayoutRes.data.ok, true)
+    assert.deepEqual(patchLayoutRes.data.positions['artifacts/starter.html'], { x: -320, y: -140 })
+
+    await wsRecorder.waitFor((e) => e.type === 'layout:updated')
+    await new Promise((r) => setTimeout(r, 120))
+    const postLayoutEvents = wsRecorder.events.slice(startIdx)
+    const frameUpdatedDuringLayoutMove = postLayoutEvents.filter((e) => e.type === 'frame:updated')
+    assert.equal(
+      frameUpdatedDuringLayoutMove.length,
+      0,
+      'PATCH /api/layout MUST NEVER broadcast frame:updated (zero iframe reload loops)',
+    )
+
+    // 2. Verify fs.watch auto-placement (maxRight + 80) + stale key pruning
+    const autoPath = path.join(workspaceRoot, 'design-system', 'artifacts', 'auto-card.web.html')
+    writeFileSync(
+      autoPath,
+      '<!doctype html><html><body><div data-doop-id="acroot"><h1 data-doop-id="ach1">Auto Card</h1></div></body></html>',
+      'utf8',
+    )
+    await wsRecorder.waitFor((e) => e.type === 'frame:created')
+    const layoutAfterAuto = await requestJson<{ positions: Record<string, { x: number; y: number }> }>(
+      srv1.baseUrl,
+      '/api/layout',
+    )
+    assert.deepEqual(layoutAfterAuto.data.positions['artifacts/starter.html'], { x: -320, y: -140 })
+    assert.deepEqual(
+      layoutAfterAuto.data.positions['artifacts/auto-card.web.html'],
+      { x: 720, y: 0 }, // maxRight = max(0, -320 + 960 = 640) -> 640 + 80 = 720
+    )
+
+    // Delete auto-card and verify stale key is pruned
+    unlinkSync(autoPath)
+    await wsRecorder.waitFor((e) => e.type === 'frame:deleted')
+    await new Promise((r) => setTimeout(r, 160))
+    const layoutOnDiskAfterDelete = JSON.parse(
+      readFileSync(path.join(workspaceRoot, '.canvas', 'layout.json'), 'utf8'),
+    ) as Record<string, { x: number; y: number }>
+    assert.equal(layoutOnDiskAfterDelete['artifacts/auto-card.web.html'], undefined, 'Expected stale key pruned')
+
+    // 3. Atomic clone_artboard + DOM patch + < 5ms AiUndo rollback
+    const cloneRes = await requestJson<{
+      ok: boolean
+      clonedArtifacts?: Array<{ source: string; target: string; x: number; y: number }>
+      durationMs?: number
+    }>(srv1.baseUrl, '/api/frames/_/batch-patch', {
+      method: 'POST',
+      body: JSON.stringify({
+        explicitArtifactId: false,
+        intent: 'Clone starter to pricing.mobile',
+        operations: [
+          {
+            op: 'clone_artboard',
+            source: 'starter',
+            target: 'pricing.mobile.web',
+            position: { x: 1100, y: 120 },
+          },
+        ],
+      }),
+    })
+    assert.equal(cloneRes.status, 200)
+    assert.equal(cloneRes.data.ok, true)
+    assert.equal(cloneRes.data.clonedArtifacts?.[0]?.target, 'pricing.mobile.web')
+    const clonedPath = path.join(workspaceRoot, 'design-system', 'artifacts', 'pricing.mobile.web.html')
+    assert.ok(existsSync(clonedPath), 'Expected cloned artboard file on disk')
+
+    const undoT0 = performance.now()
+    const undoRes = await requestJson<{ ok: boolean; revertedFiles: string[]; durationMs: number }>(
+      srv1.baseUrl,
+      '/api/undo-ai',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    )
+    const undoMs = performance.now() - undoT0
+    assert.equal(undoRes.status, 200)
+    assert.equal(undoRes.data.ok, true)
+    assert.equal(existsSync(clonedPath), false, 'Expected undo to delete cloned artboard')
+    assert.ok(undoRes.data.durationMs < 1, `Expected AiUndoRingBuffer rollback < 1ms, got ${undoRes.data.durationMs}ms`)
+    assert.ok(undoMs < 150, `Expected fast undo roundtrip, got ${undoMs.toFixed(2)}ms`)
+    const layoutAfterUndo = JSON.parse(
+      readFileSync(path.join(workspaceRoot, '.canvas', 'layout.json'), 'utf8'),
+    ) as Record<string, { x: number; y: number }>
+    assert.equal(
+      layoutAfterUndo['artifacts/pricing.mobile.web.html'],
+      undefined,
+      'Expected undo to restore .canvas/layout.json without cloned artboard entry',
+    )
+
+    // 4. Plugins config (6 enabled, 2 disabled) + toggle + gitStatus gating + RAM compile guard
+    const pluginsInitial = await requestJson<{
+      config: { enabled: string[]; disabled: string[] }
+      plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string }>
+    }>(srv1.baseUrl, '/api/plugins')
+    assert.equal(pluginsInitial.data.plugins.length, 8, 'Expected 8 Phase 6 plugins')
+    assert.equal(
+      pluginsInitial.data.plugins.filter((p) => p.enabled).length,
+      6,
+      'Expected 6 Studio Tools enabled by default',
+    )
+    assert.equal(
+      pluginsInitial.data.plugins.filter((p) => !p.enabled).length,
+      2,
+      'Expected 2 Developer plugins disabled by default',
+    )
+
+    const filesBeforeGit = await requestJson<{
+      files: Array<{ path: string; gitStatus?: string }>
+      gitSyncEnabled: boolean
+    }>(srv1.baseUrl, '/api/plugins/workspace-files')
+    assert.equal(filesBeforeGit.data.gitSyncEnabled, false)
+    assert.equal(
+      filesBeforeGit.data.files.some((f) => Boolean(f.gitStatus)),
+      false,
+      'gitStatus badges must be omitted when git-sync is disabled',
+    )
+
+    // Enable git-sync & check WS + workspace-files
+    const toggleRes = await requestJson<{ ok: boolean; config: { enabled: string[]; disabled: string[] } }>(
+      srv1.baseUrl,
+      '/api/plugins/toggle',
+      {
+        method: 'POST',
+        body: JSON.stringify({ id: 'git-sync', enabled: true }),
+      },
+    )
+    assert.equal(toggleRes.status, 200)
+    assert.ok(toggleRes.data.config.enabled.includes('git-sync'))
+    await wsRecorder.waitFor((e) => e.type === 'plugins:updated')
+
+    const filesWithGit = await requestJson<{
+      files: Array<{ path: string; gitStatus?: string }>
+      gitSyncEnabled: boolean
+    }>(srv1.baseUrl, '/api/plugins/workspace-files')
+    assert.equal(filesWithGit.data.gitSyncEnabled, true)
+    assert.ok(
+      filesWithGit.data.files.some((f) => Boolean(f.gitStatus)),
+      'Expected gitStatus badges once git-sync is enabled in git repo',
+    )
+
+    // RAM compile failure must NOT write broken plugin to disk
+    const badPut = await requestJson<{
+      ok: boolean
+      diagnostics: Array<{ message: string; line?: number }>
+    }>(srv1.baseUrl, '/api/plugins/broken-ram-guard', {
+      method: 'PUT',
+      body: JSON.stringify({ code: 'export const broken = ((({' }),
+    })
+    assert.equal(badPut.status, 400)
+    assert.equal(badPut.data.ok, false)
+    assert.ok(badPut.data.diagnostics.length > 0, 'Expected diagnostics from RAM compiler')
+    assert.equal(
+      existsSync(path.join(workspaceRoot, '.canvas', 'plugins', 'broken-ram-guard.ts')),
+      false,
+      'Invalid plugin MUST NOT be written to disk',
+    )
+
+    const goodPut = await requestJson<{ ok: boolean }>(srv1.baseUrl, '/api/plugins/custom-smoke', {
+      method: 'PUT',
+      body: JSON.stringify({
+        code: `const p = { id: 'custom-smoke', name: 'Custom Smoke', version: '1.0.0', contractVersion: '1.0' as const, panel() { return { html: '<p>Smoke</p>' } } }; export default p`,
+        enable: true,
+      }),
+    })
+    assert.equal(goodPut.status, 200)
+    assert.equal(goodPut.data.ok, true)
+
+    // 5. Assets validation (MIME, size > 10MB, PNG roundtrip on /assets & /_preview/assets)
+    const badMimeAsset = await requestJson<{ ok: boolean }>(srv1.baseUrl, '/api/assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: 'xss.html',
+        mimeType: 'text/html',
+        base64: Buffer.from('<script>alert(1)</script>').toString('base64'),
+      }),
+    })
+    assert.equal(badMimeAsset.status, 400)
+
+    const oversizedData = Buffer.alloc(10 * 1024 * 1024 + 32, 1).toString('base64')
+    const oversizedAsset = await requestJson<{ ok: boolean }>(srv1.baseUrl, '/api/assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: 'huge.png',
+        mimeType: 'image/png',
+        base64: oversizedData,
+      }),
+    })
+    assert.equal(oversizedAsset.status, 413)
+
+    const validAsset = await requestJson<{ ok: boolean; path: string }>(srv1.baseUrl, '/api/assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: 'brand-mark.png',
+        mimeType: 'image/png',
+        base64: ONE_BY_ONE_PNG_BASE64,
+      }),
+    })
+    assert.equal(validAsset.status, 200)
+    assert.equal(validAsset.data.path, './assets/brand-mark.png')
+    const servedAsset = await fetch(`${srv1.baseUrl}/assets/brand-mark.png`)
+    assert.equal(servedAsset.status, 200)
+    const servedPreviewAsset = await fetch(`${srv1.baseUrl}/_preview/assets/brand-mark.png`)
+    assert.equal(servedPreviewAsset.status, 200)
+
+    // 6. Loopback-only /api/plugins/fetch + /api/plugins/bundle
+    const blockedFetch = await requestJson<{ ok: boolean }>(srv1.baseUrl, '/api/plugins/fetch', {
+      method: 'POST',
+      body: JSON.stringify({ url: 'https://example.com/data.json' }),
+    })
+    assert.equal(blockedFetch.status, 403, 'Expected external URL rejected with 403')
+
+    const allowedFetch = await requestJson<{ ok: boolean; status: number; body: string }>(
+      srv1.baseUrl,
+      '/api/plugins/fetch',
+      {
+        method: 'POST',
+        body: JSON.stringify({ url: `http://127.0.0.1:${mockPort}/hello` }),
+      },
+    )
+    assert.equal(allowedFetch.status, 200)
+    assert.equal(allowedFetch.data.ok, true)
+    assert.ok(allowedFetch.data.body.includes('loopback-mock'))
+
+    const bundleEntryRel = '.canvas/bundle-smoke.ts'
+    writeFileSync(path.join(workspaceRoot, bundleEntryRel), 'export const answer: number = 42\n', 'utf8')
+    const bundleRes = await requestJson<{ ok: boolean; code: string }>(srv1.baseUrl, '/api/plugins/bundle', {
+      method: 'POST',
+      body: JSON.stringify({ entryPath: bundleEntryRel }),
+    })
+    assert.equal(bundleRes.status, 200)
+    assert.equal(bundleRes.data.ok, true)
+    assert.ok(bundleRes.data.code.includes('42'))
+
+    // 7. Stop server & restart to verify .canvas/layout.json + .canvas/plugins.config.json persistence
+    await wsRecorder.close()
+    wsRecorder = null
+    serverProc.kill()
+    await serverProc.exited
+    serverProc = null
+
+    const port2 = await getFreePort()
+    const srv2 = await startTestServer({ port: port2, workspaceRoot, registryPath, pluginsHomeDir })
+    serverProc = srv2.proc
+
+    const layoutRestarted = await requestJson<{ positions: Record<string, { x: number; y: number }> }>(
+      srv2.baseUrl,
+      '/api/layout',
+    )
+    assert.deepEqual(
+      layoutRestarted.data.positions['artifacts/starter.html'],
+      { x: -320, y: -140 },
+      'Expected negative coordinate persisted across restart',
+    )
+
+    const pluginsRestarted = await requestJson<{ config: { enabled: string[] } }>(srv2.baseUrl, '/api/plugins')
+    assert.ok(
+      pluginsRestarted.data.config.enabled.includes('git-sync'),
+      'Expected toggled plugin state persisted across restart',
+    )
+
+    // 8. MCP stdio client against live workspace
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO_ROOT, 'packages', 'local-mcp', 'src', 'stdio.ts')],
+      cwd: workspaceRoot,
+      env: {
+        ...(process.env as Record<string, string>),
+        PLUGINS_HOME_DIR: pluginsHomeDir,
+      },
+      stderr: 'pipe',
+    })
+    mcpClient = new Client({ name: 'phase6-verifier', version: '1.0.0' }, { capabilities: {} })
+    await mcpClient.connect(transport)
+
+    const mcpContract = parseMcpText<{ contract: string }>(
+      (await mcpClient.callTool({ name: 'get_plugin_contract', arguments: {} })) as {
+        content: Array<{ type: string; text?: string }>
+      },
+    )
+    assert.ok(mcpContract.contract.includes('SemanticCanvasPlugin'))
+
+    const mcpPlugins = parseMcpText<{ plugins: Array<{ id: string }> }>(
+      (await mcpClient.callTool({ name: 'list_plugins', arguments: {} })) as {
+        content: Array<{ type: string; text?: string }>
+      },
+    )
+    assert.ok(mcpPlugins.plugins.some((p) => p.id === 'custom-smoke'))
+
+    const mcpRead = parseMcpText<{ id: string; source: string }>(
+      (await mcpClient.callTool({ name: 'read_plugin', arguments: { id: 'ai-copilot' } })) as {
+        content: Array<{ type: string; text?: string }>
+      },
+    )
+    assert.equal(mcpRead.id, 'ai-copilot')
+
+    const mcpWriteBad = (await mcpClient.callTool({
+      name: 'write_plugin',
+      arguments: { id: 'mcp-invalid', code: 'export default {{{{' },
+    })) as { isError?: boolean }
+    assert.equal(mcpWriteBad.isError, true)
+    assert.equal(existsSync(path.join(workspaceRoot, '.canvas', 'plugins', 'mcp-invalid.ts')), false)
+
+    const mcpToggle = parseMcpText<{ config: { disabled: string[] } }>(
+      (await mcpClient.callTool({ name: 'toggle_plugin', arguments: { id: 'git-sync', enabled: false } })) as {
+        content: Array<{ type: string; text?: string }>
+      },
+    )
+    assert.ok(mcpToggle.config.disabled.includes('git-sync'))
+
+    const mcpArtifacts = parseMcpText<{
+      artifacts: Array<{ id: string; x: number; y: number; width: number; height: number }>
+    }>(
+      (await mcpClient.callTool({ name: 'list_artifacts', arguments: {} })) as {
+        content: Array<{ type: string; text?: string }>
+      },
+    )
+    const starterArt = mcpArtifacts.artifacts.find((a) => a.id === 'starter')
+    assert.equal(starterArt?.x, -320)
+    assert.equal(starterArt?.y, -140)
+    assert.equal(typeof starterArt?.width, 'number')
+    assert.equal(typeof starterArt?.height, 'number')
+
+    console.log('PHASE 6 VERIFICATION PASSED')
+    console.log(`Undo roundtrip: ${undoMs.toFixed(2)}ms | Starter plugins: 8 (6 enabled, 2 disabled)`)
+  } finally {
+    if (mcpClient) {
+      await mcpClient.close().catch(() => {})
+    }
+    if (wsRecorder) {
+      await wsRecorder.close().catch(() => {})
+    }
+    if (serverProc) {
+      serverProc.kill()
+      await serverProc.exited.catch(() => {})
+    }
+    await new Promise<void>((resolve) => mockHttp.close(() => resolve()))
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+}
+
+main().catch((err: unknown) => {
+  console.error('verify-phase6 FAILED:', err)
+  process.exit(1)
+})

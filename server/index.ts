@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { build as esbuild } from 'esbuild'
 import express from 'express'
 import { nanoid } from 'nanoid'
 import { WebSocket, WebSocketServer } from 'ws'
-import { suggestTokenHints, toTokenDeltaSummary } from '../packages/design-engine/src/index.ts'
+import { flushBinaryToDisk, suggestTokenHints, toTokenDeltaSummary } from '../packages/design-engine/src/index.ts'
 import type {
   BatchPatchOperation,
   ComputedBoundsResult,
@@ -28,7 +28,7 @@ import {
 } from '../shared/types.ts'
 import { env } from './env.ts'
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
-import { PluginHost } from './pluginHost.ts'
+import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
 
 if (env.WORKSPACE_REGISTRY_PATH) {
@@ -315,7 +315,7 @@ app.get('/api/workspace', (_req, res) => {
   })
 })
 
-app.post('/api/workspace/switch', (req, res) => {
+app.post('/api/workspace/switch', async (req, res) => {
   const targetPath: unknown = req.body?.path
   if (typeof targetPath !== 'string' || !targetPath.trim()) {
     res.status(400).json({ error: 'path must be a non-empty directory path' })
@@ -323,6 +323,9 @@ app.post('/api/workspace/switch', (req, res) => {
   }
   try {
     const out = localStore.switchWorkspace(targetPath)
+    await localStore.flushLayoutNow()
+    const plugins = await pluginHost.reload(localStore.getWorkspaceRoot())
+    broadcast(DEFAULT_CANVAS_ID, { type: 'plugins:updated', config: pluginHost.getConfig(), plugins })
     res.json({
       ok: true,
       workspace: out.workspace,
@@ -334,8 +337,11 @@ app.post('/api/workspace/switch', (req, res) => {
   }
 })
 
-app.post('/api/workspace/init', (_req, res) => {
+app.post('/api/workspace/init', async (_req, res) => {
   const out = localStore.initializeStarter()
+  await localStore.flushLayoutNow()
+  const plugins = await pluginHost.reload(localStore.getWorkspaceRoot())
+  broadcast(DEFAULT_CANVAS_ID, { type: 'plugins:updated', config: pluginHost.getConfig(), plugins })
   res.json({
     ok: true,
     createdFiles: out.createdFiles,
@@ -406,10 +412,58 @@ app.post('/api/frames/:id/patch', async (req, res) => {
   res.json(result)
 })
 
+app.get('/api/layout', (_req, res) => {
+  const canvas = localStore.getCanvas(DEFAULT_CANVAS_ID)
+  res.json({
+    positions: localStore.getLayoutPositions(),
+    frames: (canvas?.frames ?? []).map((f) => ({
+      id: f.id,
+      x: f.x,
+      y: f.y,
+      width: f.width,
+      height: f.height,
+    })),
+  })
+})
+
+app.patch('/api/layout', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const hasPositions = typeof body.positions === 'object' && body.positions !== null && !Array.isArray(body.positions)
+  const hasFrameCoord =
+    typeof body.frameId === 'string' &&
+    body.frameId.trim().length > 0 &&
+    typeof body.x === 'number' &&
+    Number.isFinite(body.x) &&
+    typeof body.y === 'number' &&
+    Number.isFinite(body.y)
+
+  if (!hasPositions && !hasFrameCoord) {
+    res.status(400).json({ ok: false, error: 'Provide { positions } or { frameId, x, y }.' })
+    return
+  }
+
+  const out = await localStore.patchLayout({
+    ...(hasPositions ? { positions: body.positions as Record<string, { x: number; y: number }> } : {}),
+    ...(hasFrameCoord ? { frameId: body.frameId as string, x: body.x as number, y: body.y as number } : {}),
+  })
+  res.json({ ok: true, ...out })
+})
+
 app.post('/api/frames/:id/batch-patch', async (req, res) => {
   const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
   const operations = body.operations
   const intent = typeof body.intent === 'string' ? body.intent.trim() : ''
+  const rawPos = body.position
+  const position =
+    typeof rawPos === 'object' &&
+    rawPos !== null &&
+    !Array.isArray(rawPos) &&
+    typeof (rawPos as Record<string, unknown>).x === 'number' &&
+    Number.isFinite((rawPos as Record<string, unknown>).x) &&
+    typeof (rawPos as Record<string, unknown>).y === 'number' &&
+    Number.isFinite((rawPos as Record<string, unknown>).y)
+      ? { x: (rawPos as Record<string, number>).x!, y: (rawPos as Record<string, number>).y! }
+      : undefined
   if (!Array.isArray(operations) || operations.length === 0) {
     res.status(400).json({
       ok: false,
@@ -422,7 +476,11 @@ app.post('/api/frames/:id/batch-patch', async (req, res) => {
     return
   }
   const typedOps = operations as BatchPatchOperation[]
-  const result = await localStore.batchPatchAsync(req.params.id, typedOps, intent)
+  const explicitArtifactId = req.params.id !== '_' && body.explicitArtifactId !== false
+  const result = await localStore.batchPatchAsync(req.params.id, typedOps, intent, {
+    ...(position ? { position } : {}),
+    explicitArtifactId,
+  })
   const canvas = localStore.getCanvas(DEFAULT_CANVAS_ID)
   const activeTokens = canvas?.tokens ?? []
   const hints = typedOps.flatMap((op) => {
@@ -615,6 +673,19 @@ app.post('/api/sessions/switch', async (req, res) => {
   }
 })
 
+app.get('/api/sessions/diff', async (_req, res) => {
+  res.json(await sessionManager.getDiffSummary())
+})
+
+app.post('/api/sessions/push', async (_req, res) => {
+  try {
+    const out = await sessionManager.pushCurrentBranch()
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Git push failed.' })
+  }
+})
+
 /* ---- Single-File In-Memory Runtime Plugin Host ---- */
 
 app.get('/api/plugins', async (_req, res) => {
@@ -622,13 +693,144 @@ app.get('/api/plugins', async (_req, res) => {
     await pluginBootPromise
     pluginBootPromise = null
   }
-  res.json({ plugins: pluginHost.list() })
+  res.json({ config: pluginHost.getConfig(), plugins: pluginHost.list() })
 })
 
 app.post('/api/plugins/reload', async (_req, res) => {
   pluginBootPromise = null
   const plugins = await pluginHost.reload(localStore.getWorkspaceRoot())
-  res.json({ ok: true, plugins })
+  const config = pluginHost.getConfig()
+  broadcast(DEFAULT_CANVAS_ID, { type: 'plugins:updated', config, plugins })
+  res.json({ ok: true, config, plugins })
+})
+
+app.post('/api/plugins/toggle', async (req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  const id = typeof req.body?.id === 'string' ? req.body.id : ''
+  const enabled = req.body?.enabled
+  if (!id.trim() || typeof enabled !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'Provide { id: string, enabled: boolean }.' })
+    return
+  }
+  try {
+    const out = await pluginHost.togglePlugin(id, enabled)
+    broadcast(DEFAULT_CANVAS_ID, { type: 'plugins:updated', config: out.config, plugins: out.plugins })
+    res.json({ ok: true, ...out })
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to toggle plugin.' })
+  }
+})
+
+app.get('/api/plugins/contract', (_req, res) => {
+  res.json({
+    version: '1.0',
+    contract: pluginHost.getContractText(localStore.getWorkspaceRoot()),
+  })
+})
+
+app.get('/api/plugins/workspace-files', async (_req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  const out = await pluginHost.listWorkspaceFiles()
+  res.json(out)
+})
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+
+app.post('/api/plugins/fetch', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, error: 'url must be a non-empty string.' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid URL.' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res.status(403).json({ ok: false, error: 'Only http:// and https:// loopback URLs are permitted.' })
+    return
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (!LOOPBACK_HOSTS.has(host)) {
+    res.status(403).json({ ok: false, error: `Host "${parsed.hostname}" is forbidden; loopback hosts only.` })
+    return
+  }
+  const method = typeof req.body?.method === 'string' ? req.body.method.toUpperCase() : 'GET'
+  const headers: Record<string, string> = {}
+  if (typeof req.body?.headers === 'object' && req.body.headers !== null) {
+    for (const [k, v] of Object.entries(req.body.headers as Record<string, unknown>)) {
+      if (typeof v === 'string') headers[k] = v
+    }
+  }
+  const bodyText = typeof req.body?.body === 'string' ? req.body.body : undefined
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      method,
+      headers,
+      ...(bodyText !== undefined && method !== 'GET' && method !== 'HEAD' ? { body: bodyText } : {}),
+      signal: AbortSignal.timeout(5000),
+    })
+    const text = await upstream.text()
+    res.json({
+      ok: upstream.ok,
+      status: upstream.status,
+      contentType: upstream.headers.get('content-type') ?? 'text/plain',
+      body: text,
+    })
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Loopback fetch failed.' })
+  }
+})
+
+app.post('/api/plugins/bundle', async (req, res) => {
+  const entryPath = typeof req.body?.entryPath === 'string' ? req.body.entryPath : ''
+  const result = await bundleWorkspaceEntryInMemory(localStore.getWorkspaceRoot(), entryPath)
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.error, diagnostics: result.diagnostics })
+    return
+  }
+  res.json({ ok: true, code: result.code })
+})
+
+app.put('/api/plugins/:id', async (req, res) => {
+  if (pluginBootPromise) {
+    await pluginBootPromise
+    pluginBootPromise = null
+  }
+  const code = req.body?.code
+  if (typeof code !== 'string') {
+    res.status(400).json({ ok: false, error: 'code must be a string.', diagnostics: [] })
+    return
+  }
+  const enable = typeof req.body?.enable === 'boolean' ? req.body.enable : undefined
+  try {
+    const out = await pluginHost.writePlugin(req.params.id, code, enable)
+    if (!out.ok) {
+      res.status(400).json({
+        ok: false,
+        error: out.error ?? 'Plugin compilation failed.',
+        diagnostics: out.diagnostics ?? [],
+      })
+      return
+    }
+    broadcast(DEFAULT_CANVAS_ID, { type: 'plugins:updated', config: out.config, plugins: out.plugins })
+    res.json({ ok: true, plugin: out.plugin, config: out.config, plugins: out.plugins })
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Invalid plugin request.',
+      diagnostics: [],
+    })
+  }
 })
 
 app.get('/api/plugins/:id/bundle.js', async (req, res) => {
@@ -1147,6 +1349,132 @@ app.get('/api/agent-allowance', (_req, res) => {
 app.get('/api/workspaces', (_req, res) => {
   res.json({ workspaces: [], billing: { enabled: false } })
 })
+
+/* ---- Workspace Assets (/api/assets + /assets/:filename) ---- */
+
+const ALLOWED_ASSET_MIMES: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/svg+xml': '.svg',
+  'image/gif': '.gif',
+}
+const MAX_ASSET_BYTES = 10 * 1024 * 1024
+
+function sanitizeAssetFilename(rawName: string, mimeType: string): string {
+  const base = path.basename(rawName.trim().replace(/\\/g, '/'))
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^\.+/, '')
+  const fallbackExt = ALLOWED_ASSET_MIMES[mimeType] ?? '.bin'
+  if (!cleaned) return `asset-${Date.now()}${fallbackExt}`
+  if (!path.extname(cleaned)) return `${cleaned}${fallbackExt}`
+  return cleaned
+}
+
+function assetMimeFromFilename(filename: string): string {
+  const ext = path.extname(filename).toLowerCase()
+  switch (ext) {
+    case '.png':
+      return 'image/png'
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg'
+    case '.webp':
+      return 'image/webp'
+    case '.svg':
+      return 'image/svg+xml'
+    case '.gif':
+      return 'image/gif'
+    default:
+      return 'application/octet-stream'
+  }
+}
+
+app.post(
+  '/api/assets',
+  express.raw({ type: ['image/*', 'application/octet-stream'], limit: '11mb' }),
+  async (req, res) => {
+    let filename = ''
+    let mimeType = ''
+    let bytes: Uint8Array | null = null
+
+    if (Buffer.isBuffer(req.body)) {
+      const rawMime =
+        typeof req.headers['content-type'] === 'string'
+          ? req.headers['content-type'].split(';')[0]!.trim().toLowerCase()
+          : ''
+      mimeType = rawMime
+      const headerName =
+        typeof req.headers['x-filename'] === 'string' ? decodeURIComponent(req.headers['x-filename']) : 'upload'
+      filename = headerName
+      bytes = req.body
+    } else if (typeof req.body === 'object' && req.body !== null) {
+      const body = req.body as Record<string, unknown>
+      mimeType = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0]!.trim().toLowerCase() : ''
+      filename = typeof body.filename === 'string' ? body.filename : 'upload'
+      if (typeof body.base64 === 'string') {
+        const cleanedB64 = body.base64.replace(/^data:[^;]+;base64,/, '')
+        bytes = Buffer.from(cleanedB64, 'base64')
+      }
+    }
+
+    if (!ALLOWED_ASSET_MIMES[mimeType]) {
+      res.status(400).json({ ok: false, error: `Unsupported asset MIME type "${mimeType}".` })
+      return
+    }
+    if (!bytes || bytes.byteLength === 0) {
+      res.status(400).json({ ok: false, error: 'Asset payload must not be empty.' })
+      return
+    }
+    if (bytes.byteLength > MAX_ASSET_BYTES) {
+      res.status(413).json({ ok: false, error: `Asset exceeds 10 MB limit (${bytes.byteLength} bytes).` })
+      return
+    }
+
+    const safeFilename = sanitizeAssetFilename(filename, mimeType)
+    const assetsDir = path.resolve(localStore.getWorkspaceRoot(), 'assets')
+    const absPath = path.resolve(assetsDir, safeFilename)
+    if (!absPath.startsWith(assetsDir + path.sep)) {
+      res.status(400).json({ ok: false, error: 'Invalid asset filename.' })
+      return
+    }
+
+    await flushBinaryToDisk(absPath, bytes)
+    res.json({
+      ok: true,
+      path: `./assets/${safeFilename}`,
+      filename: safeFilename,
+      mimeType,
+      size: bytes.byteLength,
+    })
+  },
+)
+
+function serveWorkspaceAsset(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  const rawName = String(req.params.filename ?? '')
+  const safeName = path.basename(rawName)
+  if (!safeName || safeName !== rawName || safeName.includes('..')) {
+    next()
+    return
+  }
+  const assetsDir = path.resolve(localStore.getWorkspaceRoot(), 'assets')
+  const absPath = path.resolve(assetsDir, safeName)
+  if (!absPath.startsWith(assetsDir + path.sep) || !existsSync(absPath)) {
+    next()
+    return
+  }
+  try {
+    if (!statSync(absPath).isFile()) {
+      next()
+      return
+    }
+    res.type(assetMimeFromFilename(safeName)).sendFile(safeName, { root: assetsDir, dotfiles: 'allow' })
+  } catch {
+    next()
+  }
+}
+
+app.get('/assets/:filename', serveWorkspaceAsset)
+app.get('/_preview/assets/:filename', serveWorkspaceAsset)
 
 /* ---- Production SPA Fallback ---- */
 

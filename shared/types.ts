@@ -813,6 +813,16 @@ export type ServerMessage =
       senderId: string
     }
   | { type: 'session:updated'; session: SessionStateInfo }
+  | {
+      type: 'layout:updated'
+      positions: Record<string, { x: number; y: number }>
+      frames: Array<{ id: string; x: number; y: number }>
+    }
+  | {
+      type: 'plugins:updated'
+      config: PluginConfig
+      plugins: PluginSummary[]
+    }
 
 export interface RecentWorkspaceEntry {
   path: string
@@ -887,6 +897,19 @@ export interface SessionStateInfo {
   lastCommitSha: string | null
 }
 
+export type PluginCategory = 'studio' | 'developer'
+
+export interface PluginConfig {
+  enabled: string[]
+  disabled: string[]
+}
+
+export interface PluginCompileDiagnostic {
+  line?: number
+  column?: number
+  message: string
+}
+
 export interface PluginSummary {
   id: string
   name: string
@@ -896,8 +919,12 @@ export interface PluginSummary {
   contractVersion: string
   sourcePath: string
   scope: 'workspace' | 'home'
+  category: PluginCategory
+  enabled: boolean
+  compileStatus: 'ok' | 'error'
   ok: boolean
   error?: string
+  diagnostics?: PluginCompileDiagnostic[]
 }
 
 export interface WriteConflictNotice {

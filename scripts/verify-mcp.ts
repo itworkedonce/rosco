@@ -280,6 +280,17 @@ async function main(): Promise<void> {
     assert.notEqual(listArtifactsCall.envelope.isError, true, 'list_artifacts returned error')
     const listArtifactsData = parseToolJson<{ artifacts: Array<{ id: string }> }>(listArtifactsCall.envelope)
     assert.ok(listArtifactsData.artifacts.length > 0, 'Expected at least one artifact in list_artifacts')
+    for (const art of listArtifactsData.artifacts as Array<{
+      x?: unknown
+      y?: unknown
+      width?: unknown
+      height?: unknown
+    }>) {
+      assert.equal(typeof art.x, 'number', 'Expected numeric spatial x on list_artifacts item')
+      assert.equal(typeof art.y, 'number', 'Expected numeric spatial y on list_artifacts item')
+      assert.equal(typeof art.width, 'number', 'Expected numeric width on list_artifacts item')
+      assert.equal(typeof art.height, 'number', 'Expected numeric height on list_artifacts item')
+    }
     const firstArtifactId = listArtifactsData.artifacts[0]!.id
 
     // 6. read_artifact
@@ -697,6 +708,93 @@ async function main(): Promise<void> {
     )
     assert.equal(screenshotMeta.artifactId, 'mcp-verify.web')
     assert.ok(screenshotMeta.byteLength > 100, 'Expected non-trivial PNG byteLength')
+
+    // Phase 6: atomic clone_artboard + 5 plugin MCP tools
+    const cloneCall = await callTool('batch_patch', {
+      intent: 'Clone pricing web to mobile frame via MCP',
+      operations: [
+        {
+          op: 'clone_artboard',
+          source: 'mcp-verify.web',
+          target: 'mcp-verify-clone.web',
+          position: { x: -240, y: 120 },
+        },
+        {
+          id: 'mvtitle',
+          text: 'Cloned Pricing Heading',
+        },
+      ],
+    })
+    assert.equal(cloneCall.envelope.isError, undefined, 'Expected clone_artboard to succeed')
+    const cloneRes = parseToolJson<{
+      ok: boolean
+      clonedArtifacts?: Array<{ source: string; target: string; x: number; y: number }>
+    }>(cloneCall.envelope)
+    assert.equal(cloneRes.ok, true)
+    assert.equal(cloneRes.clonedArtifacts?.[0]?.target, 'mcp-verify-clone.web')
+    assert.equal(cloneRes.clonedArtifacts?.[0]?.x, -240)
+    assert.equal(cloneRes.clonedArtifacts?.[0]?.y, 120)
+    assert.ok(
+      existsSync(path.join(workspaceRoot, 'design-system', 'artifacts', 'mcp-verify-clone.web.html')),
+      'Expected cloned artifact html written to disk',
+    )
+    const layoutAfterClone = JSON.parse(
+      readFileSync(path.join(workspaceRoot, '.canvas', 'layout.json'), 'utf8'),
+    ) as Record<string, { x: number; y: number }>
+    assert.deepEqual(layoutAfterClone['artifacts/mcp-verify-clone.web.html'], { x: -240, y: 120 })
+
+    const contractCall = await callTool('get_plugin_contract', {})
+    const contractData = parseToolJson<{ contract: string; version: string }>(contractCall.envelope)
+    assert.ok(contractData.contract.includes('export interface SemanticCanvasPlugin'), 'Expected plugin contract TS')
+
+    const pluginsListCall = await callTool('list_plugins', {})
+    const pluginsListData = parseToolJson<{
+      config: { enabled: string[]; disabled: string[] }
+      plugins: Array<{ id: string; enabled: boolean; ok: boolean }>
+    }>(pluginsListCall.envelope)
+    assert.ok(pluginsListData.plugins.length >= 6, 'Expected starter plugins listed')
+
+    const readPluginCall = await callTool('read_plugin', { id: 'token-inspector' })
+    const readPluginData = parseToolJson<{ id: string; source: string; ok: boolean }>(readPluginCall.envelope)
+    assert.equal(readPluginData.id, 'token-inspector')
+    assert.ok(readPluginData.source.includes('Token Inspector'))
+
+    const badWritePluginCall = await callTool('write_plugin', {
+      id: 'mcp-broken-test',
+      code: 'export default { id: "mcp-broken-test", broken(: ::: }',
+    })
+    assert.equal(badWritePluginCall.envelope.isError, true, 'Expected broken TS write_plugin rejected in RAM')
+    assert.equal(
+      existsSync(path.join(workspaceRoot, '.canvas', 'plugins', 'mcp-broken-test.ts')),
+      false,
+      'Expected invalid plugin NOT written to disk',
+    )
+
+    const goodPluginCode = [
+      'const plugin = {',
+      "  id: 'mcp-custom-plugin',",
+      "  name: 'MCP Custom Plugin',",
+      "  version: '1.0.0',",
+      "  contractVersion: '1.0' as const,",
+      "  category: 'studio' as const,",
+      "  panel() { return { title: 'Custom', html: '<p>Hello MCP</p>' } },",
+      '}',
+      'export default plugin',
+    ].join('\n')
+    const goodWritePluginCall = await callTool('write_plugin', {
+      id: 'mcp-custom-plugin',
+      code: goodPluginCode,
+      enable: true,
+    })
+    assert.equal(goodWritePluginCall.envelope.isError, undefined, 'Expected valid write_plugin')
+    assert.ok(
+      existsSync(path.join(workspaceRoot, '.canvas', 'plugins', 'mcp-custom-plugin.ts')),
+      'Expected valid plugin written to disk',
+    )
+
+    const toggleOffCall = await callTool('toggle_plugin', { id: 'mcp-custom-plugin', enabled: false })
+    const toggleOffData = parseToolJson<{ config: { disabled: string[] } }>(toggleOffCall.envelope)
+    assert.ok(toggleOffData.config.disabled.includes('mcp-custom-plugin'), 'Expected toggle_plugin disabled persisted')
 
     await client.close()
     assert.equal(

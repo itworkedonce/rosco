@@ -7,7 +7,7 @@ export {
   type DebouncedWriteResult,
   type WriteConflictDetail,
 } from './debouncedWriter.ts'
-export { fastContentHash, flushFileToDisk, isBunFastPath } from './fastIo.ts'
+export { fastContentHash, flushBinaryToDisk, flushFileToDisk, isBunFastPath } from './fastIo.ts'
 export { checkTokens, type TokenLintIssue, type TokenLintResult } from './linter.ts'
 export {
   applyBatchDomPatch,

@@ -19,6 +19,7 @@ import type {
   MemoryReference,
   MissingTokenReference,
   PeerViewport,
+  PluginConfig,
   PluginSummary,
   Presence,
   SessionStateInfo,
@@ -266,6 +267,10 @@ export interface State {
   tokenDiff: TokenDiffReport | null
   missingTokens: MissingTokenReference[]
   plugins: PluginSummary[]
+  pluginConfig: PluginConfig
+  pluginSettingsOpen: boolean
+  stageOverlaySvg: string | null
+  lastTelemetry: { batchPatchDurationMs?: number; lastEditedPath?: string; lastEditedAt?: number } | null
   compareBaseline: boolean
   missingTokenModalOpen: boolean
   pluginDockOpen: boolean
@@ -277,6 +282,13 @@ export interface State {
   setTokenDiff(tokenDiff: TokenDiffReport | null): void
   setMissingTokens(missingTokens: MissingTokenReference[]): void
   setPlugins(plugins: PluginSummary[]): void
+  setPluginConfig(config: PluginConfig): void
+  setPluginSettingsOpen(v: boolean): void
+  setStageOverlaySvg(svg: string | null): void
+  setLastTelemetry(
+    telemetry: { batchPatchDurationMs?: number; lastEditedPath?: string; lastEditedAt?: number } | null,
+  ): void
+  patchLayoutLocal(frames: Array<{ id: string; x: number; y: number }>): void
   setCompareBaseline(v: boolean): void
   setMissingTokenModalOpen(v: boolean): void
   setPluginDockOpen(v: boolean): void
@@ -468,9 +480,23 @@ export const useStore = create<State>((set, get) => ({
   tokenDiff: null,
   missingTokens: [],
   plugins: [],
+  pluginConfig: {
+    enabled: [
+      'ai-copilot',
+      'node-inspector',
+      'token-inspector',
+      'file-explorer',
+      'a11y-layout-lens',
+      'responsive-viewport',
+    ],
+    disabled: ['git-sync', 'studio-buddy'],
+  },
+  pluginSettingsOpen: false,
+  stageOverlaySvg: null,
+  lastTelemetry: null,
   compareBaseline: false,
   missingTokenModalOpen: false,
-  pluginDockOpen: false,
+  pluginDockOpen: true,
   writeConflict: null,
   tokenTick: 0,
 
@@ -766,6 +792,20 @@ export const useStore = create<State>((set, get) => ({
   setTokenDiff: (tokenDiff) => set({ tokenDiff }),
   setMissingTokens: (missingTokens) => set({ missingTokens }),
   setPlugins: (plugins) => set({ plugins }),
+  setPluginConfig: (pluginConfig) => set({ pluginConfig }),
+  setPluginSettingsOpen: (pluginSettingsOpen) => set({ pluginSettingsOpen }),
+  setStageOverlaySvg: (stageOverlaySvg) => set({ stageOverlaySvg }),
+  setLastTelemetry: (lastTelemetry) => set({ lastTelemetry }),
+  patchLayoutLocal: (updates) =>
+    set((s) => {
+      if (!s.canvas || updates.length === 0) return {}
+      const byId = new Map(updates.map((u) => [u.id, u]))
+      const frames = s.canvas.frames.map((f) => {
+        const next = byId.get(f.id)
+        return next ? { ...f, x: next.x, y: next.y } : f
+      })
+      return { canvas: { ...s.canvas, frames } }
+    }),
   setCompareBaseline: (compareBaseline) => set({ compareBaseline }),
   setMissingTokenModalOpen: (missingTokenModalOpen) => set({ missingTokenModalOpen }),
   setPluginDockOpen: (pluginDockOpen) => set({ pluginDockOpen }),

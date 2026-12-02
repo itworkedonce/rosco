@@ -7,6 +7,7 @@ import {
 } from '../../local-contracts/src/index.ts'
 import { TOKEN_TYPES, isTokenType, type TokenType } from '../../../shared/designTokens.ts'
 import type { LocalMcpBridge } from './bridge.ts'
+import { PLUGIN_TOOL_REGISTRY } from './tools/plugins.ts'
 
 export interface ToolInputSchema {
   [x: string]: unknown
@@ -454,22 +455,44 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   batch_patch: {
     name: 'batch_patch',
     description:
-      'Transactionally apply multiple DOM operations targeting immutable data-doop-id attributes in a single atomic batch. Commits all edits in one undo entry or rolls back completely with failedIndex and reason.',
+      'Transactionally apply DOM operations (targeting data-doop-id) and/or clone_artboard / spatial position updates in a single atomic batch. Commits all file and .canvas/layout.json changes in one undo entry or rolls back cleanly.',
     inputSchema: {
       type: 'object',
       properties: {
         artifactId: {
           type: 'string',
-          description: 'Target artifact id without .html extension.',
+          description: 'Target artifact id without .html extension (optional when operations includes clone_artboard).',
+        },
+        position: {
+          type: 'object',
+          description: 'Optional artboard stage coordinates { x, y }.',
+          properties: {
+            x: { type: 'number' },
+            y: { type: 'number' },
+          },
+          required: ['x', 'y'],
+          additionalProperties: false,
         },
         operations: {
           type: 'array',
           minItems: 1,
-          description: 'Ordered array of node mutations to apply transactionally.',
+          description: 'Ordered array of DOM mutations or clone_artboard operations to apply transactionally.',
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Target element data-doop-id value.' },
+              op: { type: 'string', enum: ['patch', 'clone_artboard'] },
+              id: { type: 'string', description: 'Target element data-doop-id value (for DOM patch operations).' },
+              source: { type: 'string', description: 'Source artifact id for clone_artboard.' },
+              target: { type: 'string', description: 'New target artifact id for clone_artboard.' },
+              position: {
+                type: 'object',
+                properties: {
+                  x: { type: 'number' },
+                  y: { type: 'number' },
+                },
+                required: ['x', 'y'],
+                additionalProperties: false,
+              },
               styles: { type: 'object', additionalProperties: true },
               attrs: { type: 'object', additionalProperties: true },
               html: { type: 'string' },
@@ -486,7 +509,6 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
                 additionalProperties: false,
               },
             },
-            required: ['id'],
             additionalProperties: false,
           },
         },
@@ -495,12 +517,24 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           description: 'Required short label summarizing this batch edit for one-click AI undo.',
         },
       },
-      required: ['artifactId', 'operations', 'intent'],
+      required: ['operations', 'intent'],
       additionalProperties: false,
     },
     handler: async (args, bridge) => {
-      const artifactId = requireString(args, 'artifactId')
+      const artifactId = optionalString(args, 'artifactId')
       const intent = requireString(args, 'intent')
+      let position: { x: number; y: number } | undefined
+      if (args.position !== undefined) {
+        if (!isPlainObject(args.position)) {
+          throw new Error('Parameter "position" must be an object with numeric { x, y }.')
+        }
+        const px = args.position.x
+        const py = args.position.y
+        if (typeof px !== 'number' || !Number.isFinite(px) || typeof py !== 'number' || !Number.isFinite(py)) {
+          throw new Error('Parameter "position" requires finite numeric x and y.')
+        }
+        position = { x: px, y: py }
+      }
       if (!Array.isArray(args.operations) || args.operations.length === 0) {
         throw new Error('Parameter "operations" must be a non-empty array.')
       }
@@ -510,7 +544,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
         }
         return rawOp as unknown as BatchPatchOperation
       })
-      const result = await bridge.batchPatch(artifactId, operations, intent)
+      const result = await bridge.batchPatch(artifactId, operations, intent, position)
       return {
         ...(result.ok ? {} : { isError: true }),
         content: [
@@ -681,6 +715,8 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
       }
     },
   },
+
+  ...PLUGIN_TOOL_REGISTRY,
 }
 
 export function listMcpTools(): Tool[] {

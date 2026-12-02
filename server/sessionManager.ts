@@ -460,6 +460,48 @@ export class SessionManager {
     return recipients
   }
 
+  async getDiffSummary(): Promise<{
+    isGitRepo: boolean
+    branch: string | null
+    files: Array<{ status: string; path: string }>
+    summary: string
+  }> {
+    await this.refreshGitState()
+    if (!this.gitRoot) {
+      return { isGitRepo: false, branch: null, files: [], summary: 'Not a Git repository.' }
+    }
+    try {
+      const { stdout } = await runGit(this.workspaceRoot, ['status', '--porcelain'])
+      const files = stdout
+        .split(/\r?\n/)
+        .filter((line) => line.length >= 4)
+        .map((line) => ({
+          status: line.slice(0, 2).trim() || 'M',
+          path: line.slice(3).trim(),
+        }))
+      const summary =
+        files.length === 0
+          ? 'Working tree clean against HEAD.'
+          : `${files.length} changed file${files.length === 1 ? '' : 's'} against HEAD.`
+      return { isGitRepo: true, branch: this.branch, files, summary }
+    } catch {
+      return { isGitRepo: true, branch: this.branch, files: [], summary: 'Unable to read git status.' }
+    }
+  }
+
+  async pushCurrentBranch(): Promise<{ ok: boolean; branch: string | null; output: string }> {
+    await this.refreshGitState()
+    if (!this.gitRoot || !this.branch) {
+      throw new Error('No active Git branch to push.')
+    }
+    const res = await runGit(this.workspaceRoot, ['push', '-u', 'origin', this.branch])
+    return {
+      ok: true,
+      branch: this.branch,
+      output: (res.stdout || res.stderr || `Pushed ${this.branch}`).trim(),
+    }
+  }
+
   close(): void {
     this.closed = true
     this.stopHeadWatcher()
