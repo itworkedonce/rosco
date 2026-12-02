@@ -108,8 +108,9 @@ const ARROW_NUDGE: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 }
+const LEFT_DOCK_W = 264
 const RAIL_W = 40
-const PLUGIN_DOCK_W = 352
+const RIGHT_DOCK_W = 280
 /* the bar's height on desktop */
 const BAR_H = 50
 /* the docked bar is a flat strip, so it can sit a little tighter */
@@ -117,10 +118,16 @@ const DOCKED_BAR_H = 44
 /* how far what floats over the canvas keeps from a docked column */
 const FLOAT_GAP = 10
 
-function chromeLayout({ dockOpen, docked }: { dockOpen: boolean; docked: boolean }) {
-  const toolRail = docked ? RAIL_W : EDGE + RAIL_W + 10
-  const left = docked ? toolRail + RAIL_W : toolRail + RAIL_W + 16
-  const right = dockOpen ? PLUGIN_DOCK_W + EDGE : EDGE
+function chromeLayout({ leftOpen, rightOpen, docked }: { leftOpen: boolean; rightOpen: boolean; docked: boolean }) {
+  if (docked) {
+    const toolRail = leftOpen ? LEFT_DOCK_W : RAIL_W
+    const left = toolRail + RAIL_W
+    const right = (rightOpen ? RIGHT_DOCK_W : 0) + RAIL_W
+    return { toolRail, left, right }
+  }
+  const toolRail = leftOpen ? EDGE + LEFT_DOCK_W + 12 : EDGE + RAIL_W + 10
+  const left = toolRail + RAIL_W + 16
+  const right = (rightOpen ? EDGE + RIGHT_DOCK_W + 10 : EDGE) + RAIL_W + 10
   return { toolRail, left, right }
 }
 
@@ -166,8 +173,10 @@ export function CanvasPage({
   const readOnly = useStore((s) => guest || !canEditOpenCanvas(s))
   const isMobile = useIsMobile()
   const prototypeMode = useStore((s) => s.prototypeMode)
+  const leftDockOpen = useStore((s) => s.layersOpen)
   const pluginDockOpen = useStore((s) => s.pluginDockOpen)
   const setPluginDockOpen = useStore((s) => s.setPluginDockOpen)
+  const plugins = useStore((s) => s.plugins)
   /* the frame the player was launched on, while presenting */
   const [presenting, setPresenting] = useState<string | null>(null)
   /* ⌘. acts only over the canvas view, outside PresentMode */
@@ -513,6 +522,7 @@ export function CanvasPage({
     /* the composer is an editor's: readers (and guests) have none */
     if (guest || !state.canvas || !canEditOpenCanvas(state)) return
     setPluginDockOpen(true)
+    state.requestComposerFocus()
     if (state.uiHidden) state.toggleUiHidden()
   }
 
@@ -591,8 +601,11 @@ export function CanvasPage({
   const docked = usePanelLayout() === 'docked' && !isMobile
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
+  const hasLeftPlugins = plugins.some((p) => p.enabled && (p.zone ?? 'right') === 'left')
+  const hasRightPlugins = plugins.some((p) => p.enabled && (p.zone ?? 'right') === 'right')
   const chrome = chromeLayout({
-    dockOpen: !guest && !isMobile && pluginDockOpen,
+    leftOpen: !guest && !isMobile && leftDockOpen && hasLeftPlugins,
+    rightOpen: !guest && !isMobile && pluginDockOpen && hasRightPlugins,
     docked,
   })
 
@@ -602,6 +615,7 @@ export function CanvasPage({
         const s = useStore.getState()
         if (command === 'rulers') s.toggleRulers()
         else if (command === 'ui' && hideUiActive) toggleHideUi()
+        else if (command === 'layers') s.setLayersOpen(!s.layersOpen)
         else if (command === 'agents') setPluginDockOpen(!s.pluginDockOpen)
       }),
     [hideUiActive, setPluginDockOpen], // eslint-disable-line react-hooks/exhaustive-deps
@@ -666,11 +680,11 @@ export function CanvasPage({
       rulers,
       ui: !uiHidden,
       uiToggle: hideUiActive,
-      layers: false,
+      layers: leftDockOpen,
       agents: pluginDockOpen,
       selection: hasSelection,
     })
-  }, [rulers, uiHidden, hideUiActive, pluginDockOpen, hasSelection])
+  }, [rulers, uiHidden, hideUiActive, leftDockOpen, pluginDockOpen, hasSelection])
   useEffect(() => () => syncViewMenu(NO_CANVAS), [])
   const chromeVars = {
     '--chrome-top': isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
@@ -919,7 +933,9 @@ export function CanvasPage({
       {!guest && missingTokenModalOpen && (
         <MissingTokenModal onClose={() => useStore.getState().setMissingTokenModalOpen(false)} onNotice={showToast} />
       )}
-      {!guest && !uiHidden && <PluginDock canvasId={canvasId} onNotice={showToast} />}
+      {!guest && !uiHidden && (
+        <PluginDock canvasId={canvasId} docked={docked} rulerInset={rulerInset} onNotice={showToast} />
+      )}
       {!guest && <PluginSettingsModal onNotice={showToast} />}
       <Input
         ref={placeImageRef}

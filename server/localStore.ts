@@ -12,6 +12,7 @@ import {
   applyDomPatch,
   artifactBaseName,
   checkTokens,
+  extractDomTree,
   findSiblingHtmlFiles,
   flushFileToDisk,
   initializeStarterWorkspace,
@@ -20,6 +21,7 @@ import {
   type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
+import type { PluginDomNode } from '../packages/plugin-contract/plugin-contract.d.ts'
 import { LayoutStore, computeAutoPlacement } from './layoutStore.ts'
 import type {
   BatchPatchOperation,
@@ -66,6 +68,7 @@ import {
   type ServerMessage,
   type TokenDiffReport,
   type TokenGardenReport,
+  type TokenUsageEntry,
   type WorkspaceInfo,
 } from '../shared/types.ts'
 import { readWorkspaceRegistry, recordRecentWorkspace } from './workspaceRegistry.ts'
@@ -410,9 +413,33 @@ class LocalStore {
         summary: 'Tokens: +0 new · 0 edited',
         baselineTokens: [],
         sessionOverrideCss: '',
+        usage: {},
       }
     }
-    return this.engine.getTokenDiff()
+    return {
+      ...this.engine.getTokenDiff(),
+      usage: this.engine.getTokenUsageMap(),
+    }
+  }
+
+  getTokenUsageMap(): Record<string, TokenUsageEntry> {
+    return this.engine ? this.engine.getTokenUsageMap() : {}
+  }
+
+  getDomTrees(): Record<string, PluginDomNode[]> {
+    const out: Record<string, PluginDomNode[]> = {}
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (canvas) {
+      for (const frame of canvas.frames) {
+        out[frame.id] = extractDomTree(frame.html)
+      }
+    } else if (this.engine) {
+      for (const art of this.engine.listArtifacts()) {
+        const entry = this.engine.getArtifactEntry(art.id)
+        if (entry) out[art.id] = extractDomTree(entry.html)
+      }
+    }
+    return out
   }
 
   setSessionOverrideCss(css: string): { sessionOverrideCss: string; diff: TokenDiffReport } {
@@ -1938,6 +1965,14 @@ class LocalStore {
     const [removed] = canvas.frames.splice(index, 1)
     this.frameIndex.delete(frameId)
     canvas.updatedAt = Date.now()
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const entry = this.engine.getArtifactEntry(frameId)
+      if (entry) {
+        this.engine.deleteFileImmediate(entry.artifact.htmlPath)
+        this.engine.reloadFromDiskFile(entry.artifact.htmlPath, null)
+      }
+      this.layoutStore?.removeArtifact(frameId, true)
+    }
     return removed ? { canvasId, frame: removed } : undefined
   }
 
@@ -2241,7 +2276,15 @@ class LocalStore {
       tokens.splice(idx, 1)
       canvas.tokens = sortTokens(tokens)
       canvas.updatedAt = now
-      return { result: { name, result: 'deleted' }, tokens: canvas.tokens, cssChanged: false }
+      let cssChanged = false
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+        this.engine.stageDeleteToken(name)
+        cssChanged = true
+        if (syncWrite) {
+          this.engine.writeFileSafe(this.engine.tokensCssPath, this.engine.getTokensCss())
+        }
+      }
+      return { result: { name, result: 'deleted' }, tokens: canvas.tokens, cssChanged }
     }
 
     const type = edit.type === undefined ? existing.type : edit.type
@@ -2325,6 +2368,9 @@ class LocalStore {
     canvas.updatedAt = now
     let cssChanged = false
     if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      if (nextName !== name) {
+        this.engine.stageRenameToken(name, nextName)
+      }
       this.engine.stageToken(updated.name, updated.value)
       cssChanged = true
       if (updated.themes) {
@@ -2363,7 +2409,12 @@ class LocalStore {
         : null
     const out = this.applySetToken(canvasId, nameInput, edit, false)
     if (!out) return undefined
-    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.cssChanged && out.result.result === 'updated') {
+    if (
+      canvasId === DEFAULT_CANVAS_ID &&
+      this.engine &&
+      out.cssChanged &&
+      (out.result.result === 'updated' || out.result.result === 'deleted')
+    ) {
       if (intent && intent.trim()) {
         const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
         this.aiUndo.push(intent, snapshotMap)
@@ -2422,6 +2473,20 @@ class LocalStore {
     const out = this.setToken(canvasId, nameInput, { delete: true })
     if (!out) return undefined
     return { ok: out.result.result === 'deleted', tokens: out.tokens }
+  }
+
+  async deleteTokenAsync(
+    canvasId: string,
+    nameInput: string,
+    intent?: string,
+  ): Promise<{ ok: boolean; tokens: DesignToken[]; message?: string } | undefined> {
+    const out = await this.setTokenAsync(canvasId, nameInput, { delete: true }, intent)
+    if (!out) return undefined
+    return {
+      ok: out.result.result === 'deleted',
+      tokens: out.tokens,
+      ...(out.result.result === 'error' && out.result.message ? { message: out.result.message } : {}),
+    }
   }
 
   saveAsset(bytes: Buffer, mime: string): StoredAsset {

@@ -8,7 +8,12 @@ import type {
   DomPatchOp,
   DomPatchResult,
 } from '../../local-contracts/src/index.ts'
-import type { MissingTokenReference, TokenDiffReport, TokenGardenReport } from '../../../shared/types.ts'
+import type {
+  MissingTokenReference,
+  TokenDiffReport,
+  TokenGardenReport,
+  TokenUsageEntry,
+} from '../../../shared/types.ts'
 import {
   TOKEN_TYPES,
   isTokenName,
@@ -175,6 +180,21 @@ export function patchTokenInCss(css: string, rawName: string, value: string, the
   return `${css.slice(0, match.index)}${blockStart}${nextBody}${blockEnd}${css.slice(match.index + match[0].length)}`
 }
 
+export function removeTokenFromCss(css: string, rawName: string): string {
+  const name = normalizeTokenName(rawName)
+  const declLineRe = new RegExp(`^[ \\t]*${escapeRegExp(name)}\\s*:[^;\\n]*;?[ \\t]*\\r?\\n?`, 'gm')
+  return css.replace(declLineRe, '')
+}
+
+export function renameTokenInCss(css: string, oldRawName: string, newRawName: string): string {
+  const oldName = normalizeTokenName(oldRawName)
+  const newName = normalizeTokenName(newRawName)
+  if (!oldName || !newName || oldName === newName) return css
+  const declRe = new RegExp(`(^|\\n)([ \\t]*)${escapeRegExp(oldName)}(\\s*:)`, 'g')
+  const varRe = new RegExp(`var\\(\\s*${escapeRegExp(oldName)}(\\s*[,)])`, 'g')
+  return css.replace(declRe, `$1$2${newName}$3`).replace(varRe, `var(${newName}$1`)
+}
+
 export class DesignEngine {
   readonly workspaceRoot: string
   readonly designDir: string
@@ -318,6 +338,10 @@ export class DesignEngine {
 
   getTokenUsageIndex(): TokenUsageIndex {
     return this.tokenUsageIndex
+  }
+
+  getTokenUsageMap(): Record<string, TokenUsageEntry> {
+    return this.tokenUsageIndex.getTokenUsageMap()
   }
 
   getTokenDiff(): TokenDiffReport {
@@ -789,6 +813,27 @@ export class DesignEngine {
     theme?: string,
   ): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string } {
     const nextCss = patchTokenInCss(this.tokensCss, name, value, theme)
+    this.tokensCss = nextCss
+    const parsed = parseTokensCss(nextCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+    return { tokens: this.tokens, tokenThemes: this.tokenThemes, tokensCss: nextCss }
+  }
+
+  stageDeleteToken(name: string): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string } {
+    const nextCss = removeTokenFromCss(this.tokensCss, name)
+    this.tokensCss = nextCss
+    const parsed = parseTokensCss(nextCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+    return { tokens: this.tokens, tokenThemes: this.tokenThemes, tokensCss: nextCss }
+  }
+
+  stageRenameToken(
+    oldName: string,
+    newName: string,
+  ): { tokens: DesignToken[]; tokenThemes: string[]; tokensCss: string } {
+    const nextCss = renameTokenInCss(this.tokensCss, oldName, newName)
     this.tokensCss = nextCss
     const parsed = parseTokensCss(nextCss)
     this.tokens = parsed.tokens

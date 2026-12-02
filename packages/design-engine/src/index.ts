@@ -12,6 +12,7 @@ export { checkTokens, type TokenLintIssue, type TokenLintResult } from './linter
 export {
   applyBatchDomPatch,
   applyDomPatch,
+  extractDomTree,
   type ApplyBatchDomPatchOptions,
   type ApplyDomPatchOptions,
 } from './patcher.ts'
@@ -45,6 +46,8 @@ export {
   inferTokenType,
   parseTokensCss,
   patchTokenInCss,
+  removeTokenFromCss,
+  renameTokenInCss,
   type DesignEngineEvent,
   type DesignEngineListener,
   type StoredArtifactEntry,

@@ -488,6 +488,7 @@ export const useStore = create<State>((set, get) => ({
       'node-inspector',
       'token-inspector',
       'file-explorer',
+      'layers',
       'a11y-layout-lens',
       'responsive-viewport',
     ],

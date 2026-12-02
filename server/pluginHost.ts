@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build as esbuild } from 'esbuild'
 import { fastContentHash, flushFileToDisk } from '../packages/design-engine/src/fastIo.ts'
-import type { PluginCategory, PluginCompileDiagnostic, PluginConfig, PluginSummary } from '../shared/types.ts'
+import type {
+  PluginCategory,
+  PluginCompileDiagnostic,
+  PluginConfig,
+  PluginSummary,
+  PluginZone,
+} from '../shared/types.ts'
 import { env } from './env.ts'
 
 const execFileAsync = promisify(execFile)
@@ -67,11 +73,24 @@ export const DEFAULT_ENABLED_PLUGINS: readonly string[] = [
   'node-inspector',
   'token-inspector',
   'file-explorer',
+  'layers',
   'a11y-layout-lens',
   'responsive-viewport',
 ]
 
 export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['git-sync', 'studio-buddy']
+
+export const FIXED_PLUGIN_ZONES: Readonly<Record<string, PluginZone>> = {
+  'file-explorer': 'left',
+  layers: 'left',
+  'node-inspector': 'right',
+  'token-inspector': 'right',
+  'ai-copilot': 'right',
+  'responsive-viewport': 'top-bar',
+  'a11y-layout-lens': 'top-bar',
+  'git-sync': 'top-bar',
+  'studio-buddy': 'floating',
+}
 
 const DEVELOPER_PLUGINS = new Set<string>(['git-sync', 'studio-buddy'])
 const SAFE_PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]*$/i
@@ -159,6 +178,16 @@ function extractCategory(source: string, id: string): PluginCategory {
   const explicit = extractStringField(source, 'category')
   if (explicit === 'developer' || explicit === 'studio') return explicit
   return DEVELOPER_PLUGINS.has(id) ? 'developer' : 'studio'
+}
+
+function resolvePluginZone(id: string, source: string): PluginZone {
+  const locked = FIXED_PLUGIN_ZONES[id]
+  if (locked) return locked
+  const explicit = extractStringField(source, 'zone')
+  if (explicit === 'left' || explicit === 'right' || explicit === 'top-bar' || explicit === 'floating') {
+    return explicit
+  }
+  return 'right'
 }
 
 export function validatePluginId(rawId: string): string {
@@ -579,6 +608,7 @@ export class PluginHost {
               sourcePath: absPath,
               scope,
               category: extractCategory('', baseId),
+              zone: resolvePluginZone(baseId, ''),
               enabled: isPluginEnabledInConfig(baseId, this.config),
               compileStatus: 'error',
               ok: false,
@@ -597,6 +627,7 @@ export class PluginHost {
         const version = extractStringField(source, 'version') || '1.0.0'
         const contractVersion = extractStringField(source, 'contractVersion') || '1.0'
         const category = extractCategory(source, id)
+        const zone = resolvePluginZone(id, source)
         const enabled = isPluginEnabledInConfig(id, this.config)
 
         const compiled = await compilePluginFileInMemory(absPath, source, this.workspaceRoot)
@@ -612,6 +643,7 @@ export class PluginHost {
               sourcePath: absPath,
               scope,
               category,
+              zone,
               enabled,
               compileStatus: 'ok',
               ok: true,
@@ -631,6 +663,7 @@ export class PluginHost {
               sourcePath: absPath,
               scope,
               category,
+              zone,
               enabled,
               compileStatus: 'error',
               ok: false,

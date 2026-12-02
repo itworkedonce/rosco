@@ -580,6 +580,14 @@ app.get('/api/tokens/diff', (_req, res) => {
   res.json(localStore.getTokenDiff())
 })
 
+app.get('/api/tokens/usage', (_req, res) => {
+  res.json({ usage: localStore.getTokenUsageMap() })
+})
+
+app.get('/api/dom-trees', (_req, res) => {
+  res.json({ domTree: localStore.getDomTrees() })
+})
+
 app.put('/api/tokens/session-override', (req, res) => {
   const css = typeof req.body?.css === 'string' ? req.body.css : ''
   res.json(localStore.setSessionOverrideCss(css))
@@ -1211,10 +1219,20 @@ app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
   res.json(out)
 })
 
-app.delete('/api/canvases/:id/tokens/:name', (req, res) => {
-  const out = localStore.deleteToken(req.params.id, req.params.name)
+app.delete('/api/canvases/:id/tokens/:name', async (req, res) => {
+  const intent =
+    typeof req.body?.intent === 'string'
+      ? req.body.intent
+      : typeof req.query.intent === 'string'
+        ? req.query.intent
+        : undefined
+  const out = await localStore.deleteTokenAsync(req.params.id, req.params.name, intent)
   if (!out) {
     res.status(404).json({ error: 'canvas not found' })
+    return
+  }
+  if (!out.ok) {
+    res.status(400).json({ error: out.message ?? 'Failed to delete token', tokens: out.tokens })
     return
   }
   const canvas = localStore.getCanvas(req.params.id)
@@ -1224,7 +1242,7 @@ app.delete('/api/canvases/:id/tokens/:name', (req, res) => {
     themes: canvas?.tokenThemes ?? [],
     actor: LOCAL_ACTOR,
   })
-  res.json(out)
+  res.json({ ok: true, tokens: out.tokens })
 })
 
 app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {

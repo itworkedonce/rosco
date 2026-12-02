@@ -1,6 +1,15 @@
+import * as parse5 from 'parse5'
+import type { DefaultTreeAdapterTypes } from 'parse5'
 import type { TokenDeltaSummary, TokenHint } from '../../local-contracts/src/index.ts'
 import type { DesignToken } from '../../../shared/designTokens.ts'
-import type { MissingTokenReference, TokenDiffReport, TokenGardenReport } from '../../../shared/types.ts'
+import type {
+  MissingTokenReference,
+  TokenDiffReport,
+  TokenGardenReport,
+  TokenUsageEntry,
+} from '../../../shared/types.ts'
+import { indexElementsByDoopId } from './renderer.ts'
+import { isElementNode, isTextNode } from './sync.ts'
 
 const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-doop-tokens\b[^>]*>[\s\S]*?<\/style>/gi
 const VAR_REF_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*(?:,[^)]*)?\)/g
@@ -30,23 +39,159 @@ function extractLocalCustomPropDefs(html: string): Set<string> {
   return defs
 }
 
+function getElementAttr(el: DefaultTreeAdapterTypes.Element, name: string): string | null {
+  const lower = name.toLowerCase()
+  for (const attr of el.attrs) {
+    if (attr.name.toLowerCase() === lower) return attr.value
+  }
+  return null
+}
+
+function collectStyleVarTokens(text: string): string[] {
+  const found: string[] = []
+  VAR_REF_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = VAR_REF_RE.exec(text)) !== null) {
+    found.push(match[1]!)
+  }
+  return found
+}
+
+interface IndexedBodyElement {
+  nodeId: string
+  tag: string
+  idAttr: string | null
+  classes: Set<string>
+}
+
+function selectorMatchesSimple(selector: string, el: IndexedBodyElement): boolean {
+  const clean = selector
+    .trim()
+    .replace(/:{1,2}[a-zA-Z-]+(?:\([^)]*\))?/g, '')
+    .trim()
+  if (!clean) return false
+  // Handle simple selectors or comma-separated parts without complex combinators first
+  for (const partRaw of clean.split(',')) {
+    const part = partRaw.trim()
+    if (!part) continue
+    const lastSegment =
+      part
+        .split(/[\s>+~]+/)
+        .pop()
+        ?.trim() ?? ''
+    if (!lastSegment) continue
+    const idMatch = /#([a-zA-Z0-9_-]+)/.exec(lastSegment)
+    if (idMatch && el.idAttr !== idMatch[1]) continue
+    const classMatches = [...lastSegment.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]!)
+    if (classMatches.some((cls) => !el.classes.has(cls))) continue
+    const tagMatch = /^([a-zA-Z][a-zA-Z0-9-]*)/.exec(lastSegment)
+    if (tagMatch && tagMatch[1]!.toLowerCase() !== el.tag) continue
+    if (idMatch || classMatches.length > 0 || tagMatch) return true
+  }
+  return false
+}
+
 /**
- * Incremental in-memory index mapping artifactId -> Set<tokenName>.
+ * Incremental in-memory index mapping artifactId -> Set<tokenName> plus per-node usage targets.
  * Keeps token reference lookups and unused-token checks sub-2ms on file updates.
  */
 export class TokenUsageIndex {
   private readonly byArtifact = new Map<string, Set<string>>()
+  private readonly targetsByArtifact = new Map<
+    string,
+    Map<string, Array<{ artifactId: string; nodeId?: string; selector?: string }>>
+  >()
 
   updateArtifact(artifactId: string, html: string): void {
-    this.byArtifact.set(artifactId, extractVarReferences(html))
+    const refs = extractVarReferences(html)
+    this.byArtifact.set(artifactId, refs)
+
+    const tokenTargets = new Map<string, Array<{ artifactId: string; nodeId?: string; selector?: string }>>()
+    const dedup = new Set<string>()
+    const addTarget = (tokenName: string, target: { artifactId: string; nodeId?: string; selector?: string }) => {
+      const key = `${tokenName}|${target.nodeId ?? ''}|${target.selector ?? ''}`
+      if (dedup.has(key)) return
+      dedup.add(key)
+      const list = tokenTargets.get(tokenName) ?? []
+      list.push(target)
+      tokenTargets.set(tokenName, list)
+    }
+
+    const doc = parse5.parse(html)
+    const idMap = indexElementsByDoopId(doc)
+    const bodyEls: IndexedBodyElement[] = []
+    for (const [nodeId, el] of idMap) {
+      const tag = el.tagName.toLowerCase()
+      const idAttr = getElementAttr(el, 'id')
+      const classes = new Set((getElementAttr(el, 'class') ?? '').trim().split(/\s+/).filter(Boolean))
+      bodyEls.push({ nodeId, tag, idAttr, classes })
+
+      const inlineStyle = getElementAttr(el, 'style')
+      if (inlineStyle && inlineStyle.includes('var(')) {
+        for (const tokenName of collectStyleVarTokens(inlineStyle)) {
+          addTarget(tokenName, {
+            artifactId,
+            nodeId,
+            selector: `[data-doop-id="${nodeId}"]`,
+          })
+        }
+      }
+    }
+
+    const styleBlocks: string[] = []
+    const collectStyles = (parent: DefaultTreeAdapterTypes.ParentNode): void => {
+      for (const child of parent.childNodes) {
+        if (!isElementNode(child)) continue
+        if (child.tagName.toLowerCase() === 'style') {
+          if (getElementAttr(child, 'data-doop-tokens') !== null) continue
+          let cssText = ''
+          for (const inner of child.childNodes) {
+            if (isTextNode(inner)) cssText += inner.value
+          }
+          if (cssText) styleBlocks.push(cssText)
+        } else {
+          collectStyles(child)
+        }
+      }
+    }
+    collectStyles(doc)
+
+    const ruleRe = /([^{}@]+)\{([^{}]*)\}/g
+    for (const css of styleBlocks) {
+      const cleanedCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+      ruleRe.lastIndex = 0
+      let ruleMatch: RegExpExecArray | null
+      while ((ruleMatch = ruleRe.exec(cleanedCss)) !== null) {
+        const selector = ruleMatch[1]!.trim()
+        const body = ruleMatch[2]!
+        if (!body.includes('var(')) continue
+        const tokensInRule = collectStyleVarTokens(body)
+        if (tokensInRule.length === 0) continue
+
+        const matchedEls = bodyEls.filter((el) => selectorMatchesSimple(selector, el))
+        for (const tokenName of tokensInRule) {
+          if (matchedEls.length > 0) {
+            for (const el of matchedEls) {
+              addTarget(tokenName, { artifactId, nodeId: el.nodeId, selector })
+            }
+          } else {
+            addTarget(tokenName, { artifactId, selector })
+          }
+        }
+      }
+    }
+
+    this.targetsByArtifact.set(artifactId, tokenTargets)
   }
 
   deleteArtifact(artifactId: string): void {
     this.byArtifact.delete(artifactId)
+    this.targetsByArtifact.delete(artifactId)
   }
 
   clear(): void {
     this.byArtifact.clear()
+    this.targetsByArtifact.clear()
   }
 
   getTokensForArtifact(artifactId: string): ReadonlySet<string> {
@@ -65,6 +210,30 @@ export class TokenUsageIndex {
     const out = new Set<string>()
     for (const refs of this.byArtifact.values()) {
       for (const name of refs) out.add(name)
+    }
+    return out
+  }
+
+  getTokenUsageMap(): Record<string, TokenUsageEntry> {
+    const aggregated = new Map<string, Array<{ artifactId: string; nodeId?: string; selector?: string }>>()
+    for (const [artifactId, refs] of this.byArtifact) {
+      const targetMap = this.targetsByArtifact.get(artifactId)
+      for (const tokenName of refs) {
+        const targets = targetMap?.get(tokenName)
+        const list = aggregated.get(tokenName) ?? []
+        if (targets && targets.length > 0) {
+          list.push(...targets)
+        } else {
+          list.push({ artifactId })
+        }
+        aggregated.set(tokenName, list)
+      }
+    }
+
+    const out: Record<string, TokenUsageEntry> = {}
+    for (const tokenName of [...aggregated.keys()].sort()) {
+      const targets = aggregated.get(tokenName)!
+      out[tokenName] = { count: targets.length, targets }
     }
     return out
   }
