@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   DEFAULT_THEME,
   MAX_TOKEN_THEMES,
@@ -26,6 +26,7 @@ import { WEB_FONTS, webFontStack } from '../../shared/webFonts'
 import { api } from '../lib/api'
 import { recordUpdate, trackSave } from '../lib/history'
 import { usePageCanvas } from '../lib/pages'
+import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Pressable } from './ui/pressable'
 import { Input } from './ui/input'
@@ -121,9 +122,32 @@ export function TokensSection() {
   const canvasId = useStore((s) => s.canvas?.id)
   const tokens = useStore((s) => s.canvas?.tokens ?? [])
   const themes = useStore((s) => s.canvas?.tokenThemes ?? [])
+  const tokenDiff = useStore((s) => s.tokenDiff)
+  const tokenTick = useStore((s) => s.tokenTick)
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
   /** the open token's name, a type to create one of, or null */
   const [open, setOpen] = useState<{ name: string } | { create: TokenType } | null>(null)
+  const [usageMap, setUsageMap] = useState<Record<string, import('../../shared/types').TokenUsageEntry>>({})
+  const [expandedUsage, setExpandedUsage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!canvasId) return
+    let cancelled = false
+    void api
+      .getTokenUsage()
+      .then((res) => {
+        if (!cancelled) setUsageMap(res.usage ?? {})
+      })
+      .catch(() => {
+        /* ignore usage poll errors */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [canvasId, tokenTick])
+
+  const addedNames = useMemo(() => new Set((tokenDiff?.added ?? []).map((a) => a.name)), [tokenDiff])
+  const editedNames = useMemo(() => new Set((tokenDiff?.edited ?? []).map((e) => e.name)), [tokenDiff])
   /* the frames a pick applies to: the selected ones, else every frame on the page */
   const pageFrames = usePageCanvas()?.frames ?? []
   const frames = useStore((s) => s.canvas?.frames)
@@ -284,27 +308,87 @@ export function TokensSection() {
                 <span className="min-w-0 flex-1 truncate pl-0.5">{t(TOKEN_GROUP_LABEL[type])}</span>
               </Pressable>
               {!shut &&
-                rows.map((token) => (
-                  <Pressable
-                    key={token.name}
-                    className="flex h-[27px] w-full items-center gap-2 rounded-row pr-2.5 pl-6 text-left hover:bg-sub"
-                    onClick={() => setOpen({ name: token.name })}
-                  >
-                    <TokenSwatch token={token} tokens={tokens} theme={shown ?? undefined} size={12} />
-                    <span className="min-w-0 flex-1 truncate font-mono text-label text-ink">
-                      {tokenLabel(token.name)}
-                    </span>
-                    <span
-                      className={cn(
-                        'max-w-[45%] flex-none truncate font-mono text-caption',
-                        shown && token.themes?.[shown] === undefined ? 'text-ink-faint' : 'text-ink-soft',
+                rows.map((token) => {
+                  const usage = usageMap[token.name]
+                  const isAdded = addedNames.has(token.name)
+                  const isEdited = editedNames.has(token.name)
+                  const isUsageOpen = expandedUsage === token.name
+                  return (
+                    <div key={token.name} className="flex flex-col">
+                      <div className="flex h-[27px] w-full items-center gap-1.5 rounded-row pr-1.5 pl-6 hover:bg-sub">
+                        <Pressable
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          onClick={() => setOpen({ name: token.name })}
+                        >
+                          <TokenSwatch token={token} tokens={tokens} theme={shown ?? undefined} size={12} />
+                          <span className="min-w-0 flex-1 truncate font-mono text-label text-ink">
+                            {tokenLabel(token.name)}
+                          </span>
+                          {isAdded && (
+                            <Badge tone="success" shape="tag" className="px-1 py-0 text-micro">
+                              +new
+                            </Badge>
+                          )}
+                          {!isAdded && isEdited && (
+                            <Badge tone="admin" shape="tag" className="px-1 py-0 text-micro">
+                              edited
+                            </Badge>
+                          )}
+                          <span
+                            className={cn(
+                              'max-w-[40%] flex-none truncate font-mono text-caption',
+                              shown && token.themes?.[shown] === undefined ? 'text-ink-faint' : 'text-ink-soft',
+                            )}
+                            title={
+                              shown && token.themes?.[shown] === undefined ? t('panels.tokensValueInherits') : undefined
+                            }
+                          >
+                            {effectiveValue(token, shown ?? undefined)}
+                          </span>
+                        </Pressable>
+                        {usage && usage.count > 0 && (
+                          <Pressable
+                            className="flex-none rounded-tag bg-paper-deep px-1.5 py-0.5 font-mono text-micro text-ink-soft hover:bg-brand/15 hover:text-ink"
+                            title={`Used in ${usage.count} node${usage.count === 1 ? '' : 's'}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setExpandedUsage(isUsageOpen ? null : token.name)
+                            }}
+                          >
+                            {usage.count}
+                          </Pressable>
+                        )}
+                      </div>
+                      {isUsageOpen && usage && usage.targets.length > 0 && (
+                        <div className="mb-1 ml-7 flex flex-col gap-0.5 border-l border-line-soft pl-2">
+                          <span className="text-micro text-ink-faint">
+                            Used in {usage.count} node{usage.count === 1 ? '' : 's'}
+                          </span>
+                          {usage.targets.map((target, idx) => {
+                            const sel = target.nodeId ? `[data-doop-id="${target.nodeId}"]` : target.selector
+                            return (
+                              <Pressable
+                                key={`${target.artifactId}:${target.nodeId ?? target.selector ?? idx}`}
+                                className="flex items-center justify-between gap-2 rounded-tag px-1.5 py-0.5 text-left font-mono text-micro text-ink-soft hover:bg-paper-deep hover:text-ink"
+                                onClick={() => {
+                                  const store = useStore.getState()
+                                  store.select(target.artifactId)
+                                  store.requestFlyTo(target.artifactId)
+                                  if (sel) {
+                                    store.pickElement({ frameId: target.artifactId, selector: sel }, true)
+                                  }
+                                }}
+                              >
+                                <span className="truncate">{target.artifactId}</span>
+                                {target.nodeId && <span className="text-ink-faint">#{target.nodeId}</span>}
+                              </Pressable>
+                            )
+                          })}
+                        </div>
                       )}
-                      title={shown && token.themes?.[shown] === undefined ? t('panels.tokensValueInherits') : undefined}
-                    >
-                      {effectiveValue(token, shown ?? undefined)}
-                    </span>
-                  </Pressable>
-                ))}
+                    </div>
+                  )
+                })}
             </div>
           )
         })}
@@ -427,18 +511,22 @@ export function TokenModal({
         themes.map((theme) => [theme, draft.themes[theme]?.trim() ? draft.themes[theme]!.trim() : null]),
       )
       if (creating) {
-        const { results } = await api.createTokens(canvasId, [
-          {
-            name: typedName,
-            type: draft.type,
-            value: draft.value.trim(),
-            description: draft.description.trim() || undefined,
-            themes: Object.fromEntries(Object.entries(modeValues).filter((entry) => entry[1] !== null)) as Record<
-              string,
-              string
-            >,
-          },
-        ])
+        const { results } = await api.createTokens(
+          canvasId,
+          [
+            {
+              name: typedName,
+              type: draft.type,
+              value: draft.value.trim(),
+              description: draft.description.trim() || undefined,
+              themes: Object.fromEntries(Object.entries(modeValues).filter((entry) => entry[1] !== null)) as Record<
+                string,
+                string
+              >,
+            },
+          ],
+          `Create token ${typedName}`,
+        )
         const [result] = results
         if (result?.result === 'error') throw new Error(result.message)
         onCreated?.(typedName)
@@ -454,8 +542,10 @@ export function TokenModal({
           ...(draft.value.trim() !== was.value ? { value: draft.value.trim() } : {}),
           ...(draft.description.trim() !== (was.description ?? '') ? { description: draft.description.trim() } : {}),
           ...(Object.keys(changedThemes).length ? { themes: changedThemes } : {}),
+          intent: `Update token ${typedName}`,
         })
       }
+      useStore.getState().bumpTokenTick()
       onClose()
     } catch (e) {
       setError(firstMessage(e, t('panels.tokensSaveFailed')))
@@ -468,7 +558,8 @@ export function TokenModal({
     if (!token || busy) return
     setBusy(true)
     try {
-      await api.deleteToken(canvasId, token.name)
+      await api.deleteToken(canvasId, token.name, `Delete token ${token.name}`)
+      useStore.getState().bumpTokenTick()
       onClose()
     } catch (e) {
       setError(firstMessage(e, t('panels.tokensSaveFailed')))
@@ -544,9 +635,20 @@ export function TokenModal({
                     value={theme ? (draft.themes[theme] ?? '') : draft.value}
                     placeholder={theme ? t('panels.tokensValueInherits') : t('panels.tokensValuePlaceholder')}
                     disabled={busy || readOnly}
-                    onChange={(value) =>
+                    onChange={(value) => {
                       setDraft(theme ? { ...draft, themes: { ...draft.themes, [theme]: value } } : { ...draft, value })
-                    }
+                      if (!creating && opened && value.trim()) {
+                        void api
+                          .debouncedTokenEdit(canvasId, {
+                            name: opened.name,
+                            value: value.trim(),
+                            ...(theme ? { theme } : {}),
+                          })
+                          .catch(() => {
+                            /* ignore live scrub debounce errors */
+                          })
+                      }
+                    }}
                     onReset={theme ? () => setDraft({ ...draft, themes: { ...draft.themes, [theme]: '' } }) : undefined}
                   />
                 </div>

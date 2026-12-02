@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Plug } from 'lucide-react'
 import { navigate } from '../App'
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { GeneralSettings } from '../components/GeneralSettings'
+import { PluginsSettingsPane } from '../components/PluginsSettingsPane'
 import { Button } from '../components/ui/button'
 import {
   DashContent,
@@ -17,17 +19,14 @@ import {
 } from '../components/ui/dash'
 import { ChevronLeftIcon, GearIcon, MoonIcon } from '../components/ui/icons'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
-import { useT, type PlainMessageKey } from '../lib/i18n'
+import { api } from '../lib/api'
+import { useT } from '../lib/i18n'
+import { useStore } from '../lib/store'
 
-type Pane = 'general' | 'appearance'
-
-const panes: Record<Pane, { title: PlainMessageKey; blurb: PlainMessageKey }> = {
-  general: { title: 'settings.generalTitle', blurb: 'settings.generalBlurb' },
-  appearance: { title: 'settings.appearanceTitle', blurb: 'settings.appearanceBlurb' },
-}
+type Pane = 'general' | 'appearance' | 'plugins'
 
 function isPane(value: string | null): value is Pane {
-  return value !== null && value in panes
+  return value === 'general' || value === 'appearance' || value === 'plugins'
 }
 
 function initialPane(): Pane {
@@ -40,6 +39,28 @@ export function Settings() {
   const t = useT()
   const from = new URLSearchParams(location.search).get('from')
   const back = from && /^\/c\/[A-Za-z0-9_-]+$/.test(from) ? from : '/'
+
+  useEffect(() => {
+    void api
+      .listPlugins()
+      .then((res) => {
+        useStore.getState().setPluginConfig(res.config)
+        useStore.getState().setPlugins(res.plugins)
+      })
+      .catch(() => {
+        /* ignore plugin fetch errors */
+      })
+  }, [])
+
+  const heading =
+    pane === 'general'
+      ? { title: t('settings.generalTitle'), blurb: t('settings.generalBlurb') }
+      : pane === 'appearance'
+        ? { title: t('settings.appearanceTitle'), blurb: t('settings.appearanceBlurb') }
+        : {
+            title: 'Plugins',
+            blurb: 'Enable or disable sandboxed workspace plugins persisted in .canvas/plugins.config.json.',
+          }
 
   return (
     <DashLayout className="md:grid-cols-[232px_minmax(0,1fr)]">
@@ -68,6 +89,14 @@ export function Settings() {
           >
             {t('settings.appearanceTitle')}
           </DashNavItem>
+          <DashNavItem
+            density="rail"
+            icon={<Plug className="size-4" />}
+            active={pane === 'plugins'}
+            onClick={() => setPane('plugins')}
+          >
+            Plugins
+          </DashNavItem>
         </nav>
       </DashSidebar>
 
@@ -81,23 +110,34 @@ export function Settings() {
         <DashContent className="pt-2 md:pt-7">
           <div className="flex items-start gap-4 md:items-end">
             <div>
-              <DashTitle>{t(panes[pane].title)}</DashTitle>
-              <DashSubtitle>{t(panes[pane].blurb)}</DashSubtitle>
+              <DashTitle>{heading.title}</DashTitle>
+              <DashSubtitle>{heading.blurb}</DashSubtitle>
             </div>
           </div>
 
           <Tabs value={pane} onValueChange={(next) => setPane(next as Pane)} className="mt-4 flex md:hidden">
-            <TabsList variant="card" className="grid h-auto grid-cols-2 group-data-horizontal/tabs:h-auto [&>*]:h-8">
+            <TabsList variant="card" className="grid h-auto grid-cols-3 group-data-horizontal/tabs:h-auto [&>*]:h-8">
               <TabsTrigger value="general">
                 <GearIcon size="rail" /> {t('settings.generalTitle')}
               </TabsTrigger>
               <TabsTrigger value="appearance">
                 <MoonIcon size="rail" /> {t('settings.appearanceTitle')}
               </TabsTrigger>
+              <TabsTrigger value="plugins">
+                <Plug className="size-3.5" /> Plugins
+              </TabsTrigger>
             </TabsList>
           </Tabs>
 
-          {pane === 'general' ? <GeneralSettings /> : <AppearanceSettings />}
+          {pane === 'general' ? (
+            <GeneralSettings />
+          ) : pane === 'appearance' ? (
+            <AppearanceSettings />
+          ) : (
+            <div className="mt-4 max-w-[1000px] sm:mt-5">
+              <PluginsSettingsPane />
+            </div>
+          )}
         </DashContent>
       </DashMain>
     </DashLayout>

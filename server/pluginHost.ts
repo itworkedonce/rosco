@@ -68,24 +68,11 @@ export interface WorkspaceFileEntry {
   gitStatus?: 'M' | 'U' | 'A' | 'D'
 }
 
-export const DEFAULT_ENABLED_PLUGINS: readonly string[] = [
-  'ai-copilot',
-  'node-inspector',
-  'token-inspector',
-  'file-explorer',
-  'layers',
-  'a11y-layout-lens',
-  'responsive-viewport',
-]
+export const DEFAULT_ENABLED_PLUGINS: readonly string[] = ['responsive-viewport', 'a11y-layout-lens']
 
 export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['git-sync', 'studio-buddy']
 
 export const FIXED_PLUGIN_ZONES: Readonly<Record<string, PluginZone>> = {
-  'file-explorer': 'left',
-  layers: 'left',
-  'node-inspector': 'right',
-  'token-inspector': 'right',
-  'ai-copilot': 'right',
   'responsive-viewport': 'top-bar',
   'a11y-layout-lens': 'top-bar',
   'git-sync': 'top-bar',

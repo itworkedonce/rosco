@@ -752,12 +752,12 @@ async function main(): Promise<void> {
       config: { enabled: string[]; disabled: string[] }
       plugins: Array<{ id: string; enabled: boolean; ok: boolean }>
     }>(pluginsListCall.envelope)
-    assert.ok(pluginsListData.plugins.length >= 6, 'Expected starter plugins listed')
+    assert.ok(pluginsListData.plugins.length >= 4, 'Expected starter plugins listed')
 
-    const readPluginCall = await callTool('read_plugin', { id: 'token-inspector' })
+    const readPluginCall = await callTool('read_plugin', { id: 'responsive-viewport' })
     const readPluginData = parseToolJson<{ id: string; source: string; ok: boolean }>(readPluginCall.envelope)
-    assert.equal(readPluginData.id, 'token-inspector')
-    assert.ok(readPluginData.source.includes('Token Inspector'))
+    assert.equal(readPluginData.id, 'responsive-viewport')
+    assert.ok(readPluginData.source.includes('responsive-viewport'))
 
     const badWritePluginCall = await callTool('write_plugin', {
       id: 'mcp-broken-test',

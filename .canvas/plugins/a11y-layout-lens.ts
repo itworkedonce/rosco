@@ -24,6 +24,7 @@ interface LensBridge {
 }
 
 let overlayEnabled = false
+let lastOverlaySvg: string | null = null
 
 function esc(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -143,14 +144,25 @@ const plugin = {
       id: 'toggle-stage-bounds-overlay',
       label: 'Render stage bounds SVG overlay',
       run: (ctx: LensContext) => {
+        overlayEnabled = !overlayEnabled
+        if (!overlayEnabled) {
+          lastOverlaySvg = null
+          return [{ type: 'render-stage-overlay' as const, svg: null }]
+        }
         const findings = analyze(ctx)
-        return [{ type: 'render-stage-overlay' as const, svg: buildOverlaySvg(ctx, findings) }]
+        const svg = buildOverlaySvg(ctx, findings)
+        lastOverlaySvg = svg
+        return [{ type: 'render-stage-overlay' as const, svg }]
       },
     },
     {
       id: 'clear-stage-bounds-overlay',
       label: 'Clear stage bounds SVG overlay',
-      run: () => [{ type: 'render-stage-overlay' as const, svg: null }],
+      run: () => {
+        overlayEnabled = false
+        lastOverlaySvg = null
+        return [{ type: 'render-stage-overlay' as const, svg: null }]
+      },
     },
   ],
   panel(ctx: LensContext) {
@@ -179,7 +191,7 @@ const plugin = {
         `<div class="doop-stack">` +
         `<div class="doop-row">` +
         `<button id="lens-toggle-overlay" type="button" class="doop-btn ${overlayEnabled ? 'doop-btn-primary' : ''}" style="flex:1">${
-          overlayEnabled ? 'Overlay Active · Refresh' : 'Show Stage Bounds Overlay'
+          overlayEnabled ? 'Overlay Active · Hide' : 'Show Stage Bounds Overlay'
         }</button>` +
         `<button id="lens-clear-overlay" type="button" class="doop-btn doop-btn-sm">Clear</button>` +
         `</div>` +
@@ -198,6 +210,14 @@ const plugin = {
     }
   },
   hydrate(root: HTMLElement, ctx: LensContext, bridge: LensBridge) {
+    if (overlayEnabled) {
+      const nextSvg = buildOverlaySvg(ctx, analyze(ctx))
+      if (nextSvg !== lastOverlaySvg) {
+        lastOverlaySvg = nextSvg
+        void bridge.renderStageOverlay(nextSvg)
+      }
+    }
+
     const rerender = () => {
       const next = plugin.panel(ctx)
       root.innerHTML = next.html
@@ -205,15 +225,25 @@ const plugin = {
     }
 
     root.querySelector('#lens-toggle-overlay')?.addEventListener('click', () => {
-      overlayEnabled = true
-      const findings = analyze(ctx)
-      void bridge.renderStageOverlay(buildOverlaySvg(ctx, findings)).then(() => {
+      overlayEnabled = !overlayEnabled
+      if (!overlayEnabled) {
+        lastOverlaySvg = null
+        void bridge.renderStageOverlay(null).then(() => {
+          bridge.notify('Stage overlay cleared.')
+          rerender()
+        })
+        return
+      }
+      const nextSvg = buildOverlaySvg(ctx, analyze(ctx))
+      lastOverlaySvg = nextSvg
+      void bridge.renderStageOverlay(nextSvg).then(() => {
         bridge.notify('Stage bounds SVG overlay rendered.')
         rerender()
       })
     })
     root.querySelector('#lens-clear-overlay')?.addEventListener('click', () => {
       overlayEnabled = false
+      lastOverlaySvg = null
       void bridge.renderStageOverlay(null).then(() => {
         bridge.notify('Stage overlay cleared.')
         rerender()

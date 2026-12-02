@@ -96,6 +96,17 @@ function assertStaticGuardrails(): void {
   assert.ok(failedMatch?.[1]?.startsWith('translate('), 'Expected FrameFailed to use resting 2D translate')
   assert.equal(failedMatch?.[1]?.includes('translate3d'), false, 'FrameFailed must not use translate3d')
 
+  const archRules = readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'architecture.md'), 'utf8')
+  const archGuardrails = readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'architecture_guardrails.md'), 'utf8')
+  assert.ok(
+    archRules.includes('Native Core vs. Sandboxed Plugin Microkernel Boundary'),
+    'Expected .agents/rules/architecture.md to codify Native Core vs Plugin Microkernel boundary',
+  )
+  assert.ok(
+    archGuardrails.includes('Native Core vs. Sandboxed Plugin Microkernel Boundary'),
+    'Expected .agents/rules/architecture_guardrails.md to codify Native Core vs Plugin Microkernel boundary',
+  )
+
   const sessionHeader = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SessionHeaderControls.tsx'), 'utf8')
   assert.equal(
     sessionHeader.includes('session/push'),
@@ -104,15 +115,40 @@ function assertStaticGuardrails(): void {
   )
 
   const canvasPage = readFileSync(path.join(REPO_ROOT, 'src', 'pages', 'CanvasPage.tsx'), 'utf8')
-  for (const legacyTag of [
+  for (const coreTag of [
+    '<LayersPanel',
     '<Inspector',
     '<ElementPanel',
     '<PagePanel',
     '<ActivityPanel',
     '<SideRail',
-    '<LayersPanel',
+    '<SettingsModal',
+    '<PluginDock',
   ]) {
-    assert.equal(canvasPage.includes(legacyTag), false, `Expected ${legacyTag} removed from CanvasPage.tsx`)
+    assert.ok(canvasPage.includes(coreTag), `Expected native core component ${coreTag} mounted in CanvasPage.tsx`)
+  }
+
+  const settingsModal = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SettingsModal.tsx'), 'utf8')
+  assert.ok(settingsModal.includes('<GeneralSettings'), 'Expected GeneralSettings in SettingsModal')
+  assert.ok(settingsModal.includes('<AppearanceSettings'), 'Expected AppearanceSettings in SettingsModal')
+
+  const stage = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'Stage.tsx'), 'utf8')
+  assert.ok(stage.includes('id="stage-plugin-overlay"'), 'Expected stage-plugin-overlay SVG in Stage.tsx')
+  assert.ok(stage.includes('overflow-visible'), 'Expected overflow-visible on stage-plugin-overlay')
+  assert.ok(stage.includes('pointer-events-none'), 'Expected pointer-events-none on stage-plugin-overlay')
+
+  const lensPlugin = readFileSync(path.join(REPO_ROOT, '.canvas', 'plugins', 'a11y-layout-lens.ts'), 'utf8')
+  assert.ok(
+    lensPlugin.includes('let overlayEnabled = false'),
+    'Expected a11y-layout-lens overlayEnabled = false on load',
+  )
+
+  for (const retired of ['file-explorer.ts', 'layers.ts', 'node-inspector.ts', 'token-inspector.ts', 'ai-copilot.ts']) {
+    assert.equal(
+      existsSync(path.join(REPO_ROOT, '.canvas', 'plugins', retired)),
+      false,
+      `Expected retired duplicate plugin ${retired} deleted`,
+    )
   }
 }
 
@@ -375,16 +411,16 @@ async function main(): Promise<void> {
       'Expected undo to restore .canvas/layout.json without cloned artboard entry',
     )
 
-    // 4. Plugins config (7 enabled, 2 disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
+    // 4. Plugins config (2 enabled, 2 disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
     const pluginsInitial = await requestJson<{
       config: { enabled: string[]; disabled: string[] }
       plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string; zone: string }>
     }>(srv1.baseUrl, '/api/plugins')
-    assert.equal(pluginsInitial.data.plugins.length, 9, 'Expected 9 Doop UI plugins')
+    assert.equal(pluginsInitial.data.plugins.length, 4, 'Expected 4 modular starter plugins')
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => p.enabled).length,
-      7,
-      'Expected 7 Studio Tools enabled by default',
+      2,
+      'Expected 2 Studio Tools enabled by default',
     )
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => !p.enabled).length,
@@ -392,15 +428,13 @@ async function main(): Promise<void> {
       'Expected 2 Developer plugins disabled by default',
     )
     const zoneById = new Map(pluginsInitial.data.plugins.map((p) => [p.id, p.zone]))
-    assert.equal(zoneById.get('file-explorer'), 'left')
-    assert.equal(zoneById.get('layers'), 'left')
-    assert.equal(zoneById.get('node-inspector'), 'right')
-    assert.equal(zoneById.get('token-inspector'), 'right')
-    assert.equal(zoneById.get('ai-copilot'), 'right')
     assert.equal(zoneById.get('responsive-viewport'), 'top-bar')
     assert.equal(zoneById.get('a11y-layout-lens'), 'top-bar')
     assert.equal(zoneById.get('git-sync'), 'top-bar')
     assert.equal(zoneById.get('studio-buddy'), 'floating')
+    for (const retiredId of ['file-explorer', 'layers', 'node-inspector', 'token-inspector', 'ai-copilot']) {
+      assert.equal(zoneById.has(retiredId), false, `Retired duplicate plugin ${retiredId} must not exist`)
+    }
 
     const filesBeforeGit = await requestJson<{
       files: Array<{ path: string; gitStatus?: string }>
@@ -585,11 +619,11 @@ async function main(): Promise<void> {
     assert.ok(mcpPlugins.plugins.some((p) => p.id === 'custom-smoke'))
 
     const mcpRead = parseMcpText<{ id: string; source: string }>(
-      (await mcpClient.callTool({ name: 'read_plugin', arguments: { id: 'ai-copilot' } })) as {
+      (await mcpClient.callTool({ name: 'read_plugin', arguments: { id: 'responsive-viewport' } })) as {
         content: Array<{ type: string; text?: string }>
       },
     )
-    assert.equal(mcpRead.id, 'ai-copilot')
+    assert.equal(mcpRead.id, 'responsive-viewport')
 
     const mcpWriteBad = (await mcpClient.callTool({
       name: 'write_plugin',
@@ -742,6 +776,72 @@ async function main(): Promise<void> {
       'Deleted --verify-renamed must be removed from tokens.css',
     )
 
+    // 8c. Local file-backed component CRUD + instance insertion + < 1ms AiUndoRingBuffer rollback
+    const compListInitial = await requestJson<Array<{ id: string; name: string }>>(
+      srv2.baseUrl,
+      '/api/canvases/default/components',
+    )
+    assert.equal(compListInitial.status, 200)
+    assert.ok(
+      compListInitial.data.some((c) => c.id === 'ds-card'),
+      'Expected ds-card loaded from design-system/components/ds-card.html',
+    )
+
+    const createCompRes = await requestJson<{
+      component: { id: string; name: string }
+      frames: Array<{ id: string; html: string }>
+    }>(srv2.baseUrl, '/api/canvases/default/components', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Verify Badge',
+        frameId: 'starter',
+        element: 'body > main > ds-card > span',
+        description: 'Smoke test flat HTML5 component',
+      }),
+    })
+    assert.equal(createCompRes.status, 200)
+    const createdCompId = createCompRes.data.component.id
+    const compFilePath = path.join(workspaceRoot, 'design-system', 'components', `${createdCompId}.html`)
+    assert.ok(existsSync(compFilePath), 'Expected component HTML file persisted in design-system/components/')
+    const compDiskHtml = readFileSync(compFilePath, 'utf8')
+    assert.equal(compDiskHtml.includes('shadowrootmode'), false, 'Component must NEVER use Shadow DOM')
+
+    const compPreviewRes = await requestJson<{ html: string; width: number; height: number }>(
+      srv2.baseUrl,
+      `/api/canvases/default/components/${createdCompId}/preview`,
+    )
+    assert.equal(compPreviewRes.status, 200)
+    assert.equal(compPreviewRes.data.html.includes('shadowrootmode'), false)
+
+    const insertInstRes = await requestJson<{ frame: { html: string }; instanceId: string }>(
+      srv2.baseUrl,
+      '/api/frames/starter/instances',
+      {
+        method: 'POST',
+        body: JSON.stringify({ component: createdCompId }),
+      },
+    )
+    assert.equal(insertInstRes.status, 200)
+    assert.ok(
+      insertInstRes.data.frame.html.includes(`data-doop-instance="${createdCompId}"`),
+      'Expected inserted instance stamped in frame HTML',
+    )
+
+    const undoInst = await requestJson<{ ok: boolean; durationMs: number }>(srv2.baseUrl, '/api/undo-ai', {
+      method: 'POST',
+      body: '{}',
+    })
+    assert.equal(undoInst.data.ok, true)
+    assert.ok(undoInst.data.durationMs < 1, `Expected instance undo < 1ms, got ${undoInst.data.durationMs}ms`)
+
+    const undoComp = await requestJson<{ ok: boolean; durationMs: number }>(srv2.baseUrl, '/api/undo-ai', {
+      method: 'POST',
+      body: '{}',
+    })
+    assert.equal(undoComp.data.ok, true)
+    assert.ok(undoComp.data.durationMs < 1, `Expected component create undo < 1ms, got ${undoComp.data.durationMs}ms`)
+    assert.equal(existsSync(compFilePath), false, 'Expected undo to delete created component HTML file')
+
     // 9. Phase 6 hardening: ActiveTabContextGate per-zone + legacy postMessage gating
     const gate = new ActiveTabContextGate<{ tick: number }>()
     const sentByPlugin = new Map<string, Array<{ tick: number }>>()
@@ -808,20 +908,23 @@ async function main(): Promise<void> {
       host1.clearCompileCache()
       await host1.reload(workspaceRoot)
       const afterFirst = host1.getCompileCacheStats()
-      assert.ok(afterFirst.misses >= 9, `Expected >= 9 initial compile misses, got ${afterFirst.misses}`)
+      assert.ok(afterFirst.misses >= 4, `Expected >= 4 initial compile misses, got ${afterFirst.misses}`)
 
       const reload2T0 = performance.now()
       await host2.reload(workspaceRoot2)
       const reload2Ms = performance.now() - reload2T0
       const afterSecond = host2.getCompileCacheStats()
-      assert.ok(afterSecond.hits >= 9, `Expected >= 9 compile cache hits across workspace 2, got ${afterSecond.hits}`)
+      assert.ok(afterSecond.hits >= 4, `Expected >= 4 compile cache hits across workspace 2, got ${afterSecond.hits}`)
 
       // Measure cached compilePluginCodeInMemory lookup speed (< 0.1 ms average)
-      const sampleSource = readFileSync(path.join(workspaceRoot, '.canvas', 'plugins', 'ai-copilot.ts'), 'utf8')
+      const sampleSource = readFileSync(
+        path.join(workspaceRoot, '.canvas', 'plugins', 'responsive-viewport.ts'),
+        'utf8',
+      )
       const lookupIterations = 50
       const lookupT0 = performance.now()
       for (let i = 0; i < lookupIterations; i += 1) {
-        const hit = await compilePluginCodeInMemory('ai-copilot', sampleSource, workspaceRoot)
+        const hit = await compilePluginCodeInMemory('responsive-viewport', sampleSource, workspaceRoot)
         assert.equal(hit.ok, true)
       }
       const avgLookupMs = (performance.now() - lookupT0) / lookupIterations
@@ -829,7 +932,7 @@ async function main(): Promise<void> {
 
       const beforeMutate = host2.getCompileCacheStats()
       const mutatedSource = `${sampleSource}\n// cache-miss-mutation\n`
-      const mutatedCompiled = await compilePluginCodeInMemory('ai-copilot', mutatedSource, workspaceRoot2)
+      const mutatedCompiled = await compilePluginCodeInMemory('responsive-viewport', mutatedSource, workspaceRoot2)
       assert.equal(mutatedCompiled.ok, true)
       const afterMutate = host2.getCompileCacheStats()
       assert.equal(afterMutate.misses, beforeMutate.misses + 1, 'Mutating source must trigger a cache miss')

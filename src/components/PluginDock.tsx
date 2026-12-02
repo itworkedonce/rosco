@@ -1,21 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import {
-  AlertTriangle,
-  Bot,
-  FolderTree,
-  GitBranch,
-  Layers,
-  Monitor,
-  PanelLeftOpen,
-  Plug,
-  RefreshCw,
-  ScanEye,
-  Settings2,
-  Sliders,
-  Sparkles,
-  Tag,
-  Wrench,
-} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Bot, GitBranch, Monitor, Plug, RefreshCw, ScanEye, Settings2, Wrench } from 'lucide-react'
 import type {
   PluginContext,
   PluginDomNode,
@@ -37,7 +21,7 @@ import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { MarkdownBlock, Modal, ModalActions, ModalLede, ModalTitle } from './ui/modal'
 import { Panel, PanelClose, PanelHeader, PanelIconTab, PanelTabs, PanelTabsRoot } from './ui/panel'
-import { Toolbar, ToolbarControl, ToolbarDivider } from './ui/toolbar'
+import { Toolbar } from './ui/toolbar'
 import { Tooltip } from './ui/tooltip'
 
 const ZONE_LIST: readonly PluginZone[] = ['left', 'right', 'top-bar', 'floating']
@@ -69,16 +53,6 @@ const DEFAULT_ARTBOARD_HTML = `<!doctype html>
 
 function pluginDisplayLabel(plugin: PluginSummary): string {
   switch (plugin.id) {
-    case 'file-explorer':
-      return 'Files'
-    case 'layers':
-      return 'Layers'
-    case 'node-inspector':
-      return 'Design'
-    case 'token-inspector':
-      return 'Tokens'
-    case 'ai-copilot':
-      return 'AI'
     case 'responsive-viewport':
       return 'Viewport'
     case 'a11y-layout-lens':
@@ -94,16 +68,6 @@ function pluginDisplayLabel(plugin: PluginSummary): string {
 
 function PluginIcon({ pluginId }: { pluginId: string }) {
   switch (pluginId) {
-    case 'file-explorer':
-      return <FolderTree className="size-3.5" />
-    case 'layers':
-      return <Layers className="size-3.5" />
-    case 'node-inspector':
-      return <Sliders className="size-3.5" />
-    case 'token-inspector':
-      return <Tag className="size-3.5" />
-    case 'ai-copilot':
-      return <Sparkles className="size-3.5" />
     case 'responsive-viewport':
       return <Monitor className="size-3.5" />
     case 'a11y-layout-lens':
@@ -295,11 +259,9 @@ export function PluginDock({
   const { resolved: resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
 
-  const leftOpen = useStore((s) => s.layersOpen)
-  const setLeftOpen = useStore((s) => s.setLayersOpen)
-  const rightOpen = useStore((s) => s.pluginDockOpen)
-  const setRightOpen = useStore((s) => s.setPluginDockOpen)
-  const setPluginSettingsOpen = useStore((s) => s.setPluginSettingsOpen)
+  const customDockOpen = useStore((s) => s.pluginDockOpen)
+  const setCustomDockOpen = useStore((s) => s.setPluginDockOpen)
+  const openSettings = useStore((s) => s.openSettings)
   const plugins = useStore((s) => s.plugins)
   const setPlugins = useStore((s) => s.setPlugins)
   const setPluginConfig = useStore((s) => s.setPluginConfig)
@@ -314,16 +276,16 @@ export function PluginDock({
   const session = useStore((s) => s.session)
   const lastTelemetry = useStore((s) => s.lastTelemetry)
   const setLastTelemetry = useStore((s) => s.setLastTelemetry)
+  const stageOverlaySvg = useStore((s) => s.stageOverlaySvg)
   const setStageOverlaySvg = useStore((s) => s.setStageOverlaySvg)
   const workspaceRoot = useStore((s) => s.workspace?.workspaceRoot ?? '')
   const tokenTick = useStore((s) => s.tokenTick)
   const pluginsTick = useStore((s) => s.pluginsTick)
-  const composerFocusAt = useStore((s) => s.composerFocusAt)
   const setMissingTokenModalOpen = useStore((s) => s.setMissingTokenModalOpen)
 
   const [activeByZone, setActiveByZone] = useState<Record<PluginZone, string | null>>({
-    left: 'file-explorer',
-    right: 'node-inspector',
+    left: null,
+    right: null,
     'top-bar': 'responsive-viewport',
     floating: 'studio-buddy',
   })
@@ -347,7 +309,6 @@ export function PluginDock({
   const bundleCacheRef = useRef<Map<string, string>>(new Map())
   const gateRef = useRef<ActiveTabContextGate<PluginContext> | null>(null)
   const latestCtxRef = useRef<PluginContext | null>(null)
-  const lastComposerFocusRef = useRef(composerFocusAt)
   const [initialDark] = useState(isDark)
 
   const getGate = useCallback((): ActiveTabContextGate<PluginContext> => {
@@ -419,14 +380,13 @@ export function PluginDock({
     }
   }, [isDark])
 
-  // Open right zone onto ai-copilot when Command/Ctrl+/ requests composer focus
+  // Clear stage overlay if a11y-layout-lens is disabled or unloaded
+  const lensEnabled = useMemo(() => plugins.some((p) => p.id === 'a11y-layout-lens' && p.enabled && p.ok), [plugins])
   useEffect(() => {
-    if (composerFocusAt > 0 && composerFocusAt !== lastComposerFocusRef.current) {
-      lastComposerFocusRef.current = composerFocusAt
-      setRightOpen(true)
-      setActiveByZone((prev) => ({ ...prev, right: 'ai-copilot' }))
+    if (!lensEnabled && stageOverlaySvg !== null) {
+      setStageOverlaySvg(null)
     }
-  }, [composerFocusAt, setRightOpen])
+  }, [lensEnabled, stageOverlaySvg, setStageOverlaySvg])
 
   const enabledPlugins = useMemo(() => plugins.filter((p) => p.enabled), [plugins])
 
@@ -712,11 +672,11 @@ export function PluginDock({
 
   useEffect(() => {
     const gate = getGate()
-    gate.setZoneOpen('left', leftOpen && pluginsByZone.left.length > 0, sendRenderToFrame)
-    gate.setZoneOpen('right', rightOpen && pluginsByZone.right.length > 0, sendRenderToFrame)
+    gate.setZoneOpen('left', customDockOpen && pluginsByZone.left.length > 0, sendRenderToFrame)
+    gate.setZoneOpen('right', customDockOpen && pluginsByZone.right.length > 0, sendRenderToFrame)
     gate.setZoneOpen('top-bar', topBarOpen && pluginsByZone['top-bar'].length > 0, sendRenderToFrame)
     gate.setZoneOpen('floating', floatingOpen && pluginsByZone.floating.length > 0, sendRenderToFrame)
-  }, [leftOpen, rightOpen, topBarOpen, floatingOpen, pluginsByZone, getGate, sendRenderToFrame])
+  }, [customDockOpen, topBarOpen, floatingOpen, pluginsByZone, getGate, sendRenderToFrame])
 
   useEffect(() => {
     const gate = getGate()
@@ -1271,10 +1231,6 @@ export function PluginDock({
   const floatingActive = resolvedActiveByZone.floating
 
   const panelSurface = docked ? 'docked' : 'floating'
-  const rightRailStyle: CSSProperties = docked
-    ? { right: rightOpen && rightPlugins.length > 0 ? 280 : 0 }
-    : { right: rightOpen && rightPlugins.length > 0 ? 14 + 280 + 10 : 14 }
-  const leftEdgeStyle: CSSProperties = { left: docked ? 0 : 14 + rulerInset }
 
   return (
     <>
@@ -1282,64 +1238,38 @@ export function PluginDock({
         className="pointer-events-none fixed inset-x-0 bottom-0 z-30 top-[var(--chrome-top,50px)] max-md:hidden"
         style={rulerInset ? { left: rulerInset } : undefined}
       >
-        {/* LEFT ZONE: 264px drawer (Files & Pages, Layers) or 40px collapsed rail */}
-        {leftPlugins.length > 0 &&
-          (leftOpen ? (
-            <Panel
-              data-plugin-dock="left-sidebar"
-              surface={panelSurface}
-              className={cn('w-66', docked ? 'border-r' : 'top-2.5 bottom-3.5')}
-              style={leftEdgeStyle}
+        {/* CUSTOM LEFT PLUGINS: only rendered when MCP-authored left plugins are enabled & toggled open */}
+        {leftPlugins.length > 0 && customDockOpen && (
+          <Panel
+            data-plugin-dock="left-sidebar"
+            surface={panelSurface}
+            className={cn(
+              'w-66',
+              docked ? 'border-r left-[var(--chrome-left)]' : 'top-14 bottom-3.5 left-[var(--chrome-left)]',
+            )}
+          >
+            <PanelTabsRoot
+              value={leftActive ?? ''}
+              onValueChange={(nextId) => setActiveByZone((prev) => ({ ...prev, left: nextId }))}
             >
-              <PanelTabsRoot
-                value={leftActive ?? ''}
-                onValueChange={(nextId) => setActiveByZone((prev) => ({ ...prev, left: nextId }))}
-              >
-                <PanelHeader className="pl-2 pr-2">
-                  <PanelTabs aria-label="Left workspace panels">
-                    {leftPlugins.map((p) => (
-                      <PanelIconTab key={p.id} value={p.id} icon={<PluginIcon pluginId={p.id} />} title={p.name}>
-                        {pluginDisplayLabel(p)}
-                      </PanelIconTab>
-                    ))}
-                  </PanelTabs>
-                  <PanelClose label="Collapse left rail" onClick={() => setLeftOpen(false)} />
-                </PanelHeader>
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  {renderPluginFrames(leftPlugins, leftActive)}
-                </div>
-              </PanelTabsRoot>
-            </Panel>
-          ) : (
-            <Toolbar
-              aria-label="Left workspace panels"
-              orientation="vertical"
-              className={cn(
-                'pointer-events-auto absolute z-30',
-                docked ? 'inset-y-0 rounded-none border-r border-line-soft bg-surface shadow-none' : 'top-2.5',
-              )}
-              style={leftEdgeStyle}
-            >
-              <ToolbarControl label="Expand left panel" side="right" onClick={() => setLeftOpen(true)}>
-                <PanelLeftOpen className="size-3.5" />
-              </ToolbarControl>
-              {leftPlugins.map((p) => (
-                <ToolbarControl
-                  key={p.id}
-                  label={p.name}
-                  side="right"
-                  onClick={() => {
-                    setActiveByZone((prev) => ({ ...prev, left: p.id }))
-                    setLeftOpen(true)
-                  }}
-                >
-                  <PluginIcon pluginId={p.id} />
-                </ToolbarControl>
-              ))}
-            </Toolbar>
-          ))}
+              <PanelHeader className="pl-2 pr-2">
+                <PanelTabs aria-label="Custom left plugins">
+                  {leftPlugins.map((p) => (
+                    <PanelIconTab key={p.id} value={p.id} icon={<PluginIcon pluginId={p.id} />} title={p.name}>
+                      {pluginDisplayLabel(p)}
+                    </PanelIconTab>
+                  ))}
+                </PanelTabs>
+                <PanelClose label="Close custom plugins" onClick={() => setCustomDockOpen(false)} />
+              </PanelHeader>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {renderPluginFrames(leftPlugins, leftActive)}
+              </div>
+            </PanelTabsRoot>
+          </Panel>
+        )}
 
-        {/* TOP-BAR ZONE: compact strip hosting responsive-viewport, a11y-layout-lens, git-sync */}
+        {/* TOP-BAR ZONE: compact strip hosting responsive-viewport, a11y-layout-lens, opt-in git-sync */}
         {topBarPlugins.length > 0 && (
           <div
             data-plugin-dock="top-bar"
@@ -1382,7 +1312,29 @@ export function PluginDock({
                   <span className="truncate text-label font-medium text-ink">
                     {topBarPlugins.find((p) => p.id === topBarActive)?.name ?? 'Studio Tool'}
                   </span>
-                  <PanelClose label="Close tool popover" onClick={() => setTopBarOpen(false)} />
+                  <div className="ml-auto flex items-center gap-0.5">
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      className="size-6 rounded-tag text-ink-faint hover:text-ink"
+                      title="Reload plugins"
+                      aria-label="Reload plugins"
+                      onClick={() => void handleReloadPlugins()}
+                    >
+                      <RefreshCw className="size-3" />
+                    </Button>
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      className="size-6 rounded-tag text-ink-faint hover:text-ink"
+                      title="Plugin settings"
+                      aria-label="Plugin settings"
+                      onClick={() => openSettings('plugins')}
+                    >
+                      <Settings2 className="size-3" />
+                    </Button>
+                    <PanelClose label="Close tool popover" onClick={() => setTopBarOpen(false)} />
+                  </div>
                 </PanelHeader>
                 <div className="flex h-72 min-h-0 flex-col overflow-hidden">
                   {renderPluginFrames(topBarPlugins, topBarActive)}
@@ -1392,26 +1344,29 @@ export function PluginDock({
           </div>
         )}
 
-        {/* RIGHT ZONE: 280px drawer (Design, Tokens, AI Copilot) */}
-        {rightPlugins.length > 0 && rightOpen && (
+        {/* CUSTOM RIGHT PLUGINS: only rendered when MCP-authored right plugins are enabled & toggled open */}
+        {rightPlugins.length > 0 && customDockOpen && (
           <Panel
             data-plugin-dock="right-sidebar"
             surface={panelSurface}
-            className={cn('w-70', docked ? 'right-0 border-l' : 'top-2.5 right-3.5 bottom-3.5')}
+            className={cn(
+              'w-70',
+              docked ? 'border-l right-[var(--chrome-right)]' : 'top-2.5 right-[var(--chrome-right)] bottom-14',
+            )}
           >
             <PanelTabsRoot
               value={rightActive ?? ''}
               onValueChange={(nextId) => setActiveByZone((prev) => ({ ...prev, right: nextId }))}
             >
               <PanelHeader className="pl-2 pr-2">
-                <PanelTabs aria-label="Right inspector panels">
+                <PanelTabs aria-label="Custom right plugins">
                   {rightPlugins.map((p) => (
                     <PanelIconTab key={p.id} value={p.id} icon={<PluginIcon pluginId={p.id} />} title={p.name}>
                       {pluginDisplayLabel(p)}
                     </PanelIconTab>
                   ))}
                 </PanelTabs>
-                <PanelClose label="Collapse right panel" onClick={() => setRightOpen(false)} />
+                <PanelClose label="Close custom plugins" onClick={() => setCustomDockOpen(false)} />
               </PanelHeader>
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {renderPluginFrames(rightPlugins, rightActive)}
@@ -1419,47 +1374,6 @@ export function PluginDock({
             </PanelTabsRoot>
           </Panel>
         )}
-
-        {/* RIGHT 40px VERTICAL RAIL (Original SideRail pattern) */}
-        <Toolbar
-          aria-label="Inspector rail"
-          orientation="vertical"
-          className={cn(
-            'pointer-events-auto absolute z-30 transition-[right] duration-150',
-            docked ? 'inset-y-0 rounded-none border-l border-line-soft bg-surface pb-3 shadow-none' : 'top-2.5',
-          )}
-          style={rightRailStyle}
-        >
-          {rightPlugins.map((p) => {
-            const active = rightOpen && rightActive === p.id
-            return (
-              <ToolbarControl
-                key={p.id}
-                label={p.name}
-                side="left"
-                aria-pressed={active}
-                className={cn(active && 'bg-paper-deep text-ink')}
-                onClick={() => {
-                  if (active) {
-                    setRightOpen(false)
-                  } else {
-                    setActiveByZone((prev) => ({ ...prev, right: p.id }))
-                    setRightOpen(true)
-                  }
-                }}
-              >
-                <PluginIcon pluginId={p.id} />
-              </ToolbarControl>
-            )
-          })}
-          <ToolbarDivider className="mx-0 my-0.5 h-px w-5" />
-          <ToolbarControl label="Reload plugins" side="left" onClick={() => void handleReloadPlugins()}>
-            <RefreshCw className="size-3.5" />
-          </ToolbarControl>
-          <ToolbarControl label="Plugin settings" side="left" onClick={() => setPluginSettingsOpen(true)}>
-            <Settings2 className="size-3.5" />
-          </ToolbarControl>
-        </Toolbar>
 
         {/* FLOATING ZONE: stage companion slot (studio-buddy when enabled) */}
         {floatingPlugins.length > 0 && (

@@ -25,6 +25,7 @@ import { Dot } from './ui/dot'
 import { CommentsPanel } from './CommentsPanel'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
 import { AgentChat } from './AgentChat'
+import { LocalCopilotThread } from './LocalCopilotThread'
 import { isChatCard } from '../lib/agentChat'
 import { clampRecentHeight, MIN_CHAT_PX, MIN_RECENT_PX, readRecentHeight, writeRecentHeight } from '../lib/agentsSplit'
 import { taskFrameId } from '../lib/taskFrame'
@@ -148,11 +149,9 @@ export function ActivityPanel({
           {hasChat ? (
             <AgentsSplit />
           ) : (
-            /* the strip scrolls itself, so the clearance for the composer's
-               scope chip is kept here, under it, and its pinned toggle stays
-               clear of the chip */
             <div className={cn('flex min-h-0 flex-1 flex-col', SCOPE_ROW_CLEARANCE)}>
               <RecentTasks />
+              <LocalCopilotThread canvasId={canvasId} />
             </div>
           )}
           {/* the composer briefs agents to change frames: editors only */}
@@ -296,6 +295,8 @@ function RecentTasks() {
   const finished = useMemo(() => claimed.filter((t) => t.endedAt || t.failedAt), [claimed])
   const t = useT()
   const hasMore = claimed.length > RECENT_SHOWN
+
+  if (claimed.length === 0) return null
 
   const toggle = () => {
     /* collapsing goes back to the top, where the three rows left are */

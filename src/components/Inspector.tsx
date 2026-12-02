@@ -190,7 +190,15 @@ export function Inspector({
   function commitMeta(patch: Partial<Frame>) {
     recordUpdate(frame.id, frame, patch)
     useStore.getState().patchFrameLocal(frame.id, patch)
-    const save = api.updateFrame(frame.id, patch)
+    const keys = Object.keys(patch)
+    const isPositionOnly = keys.length > 0 && keys.every((k) => k === 'x' || k === 'y')
+    const save = isPositionOnly
+      ? api.patchLayout({
+          frameId: frame.id,
+          ...(patch.x !== undefined ? { x: patch.x } : {}),
+          ...(patch.y !== undefined ? { y: patch.y } : {}),
+        })
+      : api.updateFrame(frame.id, patch)
     trackSave(save)
     save.catch(console.error)
   }
@@ -233,7 +241,8 @@ export function Inspector({
       if (!store.canvas?.frames.some((f) => f.id === id)) return
       store.patchFrameLocal(id, { [key]: to })
       recordUpdate(id, { [key]: from }, { [key]: to }, true)
-      const save = api.updateFrame(id, { [key]: to })
+      const save =
+        key === 'x' || key === 'y' ? api.patchLayout({ frameId: id, [key]: to }) : api.updateFrame(id, { [key]: to })
       trackSave(save)
       save.catch(console.error)
     },

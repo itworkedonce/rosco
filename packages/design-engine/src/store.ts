@@ -470,6 +470,26 @@ export class DesignEngine {
     return this.components
   }
 
+  getComponentPath(tag: string): string {
+    return path.join(this.componentsDir, `${tag.toLowerCase()}.html`)
+  }
+
+  upsertComponentImmediate(tag: string, html: string): { filePath: string; flushPromise: Promise<void> } {
+    const cleanTag = tag.toLowerCase()
+    const filePath = this.getComponentPath(cleanTag)
+    this.components.set(cleanTag, html)
+    const flushPromise = this.writeFileImmediate(filePath, html)
+    return { filePath, flushPromise }
+  }
+
+  deleteComponentImmediate(tag: string): { filePath: string } {
+    const cleanTag = tag.toLowerCase()
+    const filePath = this.getComponentPath(cleanTag)
+    this.components.delete(cleanTag)
+    this.deleteFileImmediate(filePath)
+    return { filePath }
+  }
+
   listArtifacts(): DesignArtifact[] {
     return [...this.artifacts.values()].map((entry) => entry.artifact)
   }
@@ -713,7 +733,12 @@ export class DesignEngine {
   reloadFromDiskFile(
     absPath: string,
     content: string | null,
-  ): { kind: 'artifact' | 'tokens' | 'data' | 'other'; artifactId?: string; deleted?: boolean } {
+  ): {
+    kind: 'artifact' | 'tokens' | 'data' | 'component' | 'other'
+    artifactId?: string
+    componentTag?: string
+    deleted?: boolean
+  } {
     const resolved = path.resolve(absPath)
     if (resolved === path.resolve(this.tokensCssPath)) {
       this.tokensCss = content ?? ''
@@ -739,6 +764,7 @@ export class DesignEngine {
         const tag = filename.slice(0, -'.html'.length).toLowerCase()
         if (content === null) this.components.delete(tag)
         else this.components.set(tag, content)
+        return { kind: 'component', componentTag: tag, ...(content === null ? { deleted: true } : {}) }
       }
       return { kind: 'other', ...(content === null ? { deleted: true } : {}) }
     }
