@@ -174,7 +174,7 @@ export function SettingsModal({
           </TabsContent>
 
           <TabsContent value="appearance" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
-            <AppearanceSettings />
+            <AppearanceSettings onNotice={onNotice} />
           </TabsContent>
 
           <TabsContent value="fonts" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">

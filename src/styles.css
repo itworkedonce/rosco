@@ -44,7 +44,7 @@
   --color-line-soft: var(--line-soft);
   --color-code: var(--code);
   --color-code-ink: var(--code-ink);
-  --color-brand: var(--brand);
+  --color-brand: var(--ui-accent);
   --color-accent-ink: var(--accent-ink);
   --color-dot: var(--dot);
   --color-success: var(--success);
@@ -210,9 +210,20 @@
   --shadow-elevation-1: var(--shadow-ring);
   --shadow-elevation-1-hover: var(--shadow-ring-hover);
   --shadow-elevation-1-focus:
-    0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent), 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 0 0 2px color-mix(in srgb, var(--ui-accent) 18%, transparent), 0 0 0 1px rgba(0, 0, 0, 0.08),
     0 5px 7px -2px rgba(0, 0, 0, 0.05), 0 7px 20px -4px rgba(0, 0, 0, 0.06);
   --shadow-elevation-2: var(--shadow-float);
+  /* Studio UI customization defaults (overridable via .canvas/ui-theme.css) */
+  --ui-surface-bg: var(--surface);
+  --ui-surface-elevated: var(--surface);
+  --ui-backdrop-blur: 0px;
+  --ui-border-color: var(--line-soft);
+  --ui-rail-width: 40px;
+  --ui-left-drawer-width: 264px;
+  --ui-right-drawer-width: 280px;
+  --ui-panel-padding: 12px;
+  --ui-radius: 14px;
+  --ui-accent: var(--brand);
   /* Motion: Penner easing curves and a named duration scale. */
   --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
@@ -400,18 +411,22 @@
     -webkit-text-size-adjust: 100%;
   }
   ::selection {
-    background: color-mix(in srgb, var(--brand) 18%, transparent);
+    background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
   }
   /* The canvas panels (Layers, Inspector, element panel, Agents) scroll
      without a visible bar, as Figma's do: a classic always-on bar eats a
      column of the panel and draws a grey track beside every field. The
      panes still scroll by wheel, trackpad, touch and keyboard. */
   [data-slot='panel'],
-  [data-slot='panel'] * {
+  [data-slot='panel'] *,
+  [data-panel-root],
+  [data-panel-root] * {
     scrollbar-width: none;
   }
   [data-slot='panel']::-webkit-scrollbar,
-  [data-slot='panel'] *::-webkit-scrollbar {
+  [data-slot='panel'] *::-webkit-scrollbar,
+  [data-panel-root]::-webkit-scrollbar,
+  [data-panel-root] *::-webkit-scrollbar {
     display: none;
   }
   button:not(:disabled),
@@ -473,8 +488,46 @@
     0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 2px 3px -2px rgba(0, 0, 0, 0.5), 0 3px 12px -4px rgba(0, 0, 0, 0.5),
     0 4px 16px -8px rgba(0, 0, 0, 0.6);
   --shadow-elevation-1-focus:
-    0 0 0 2px color-mix(in srgb, var(--brand) 32%, transparent), 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 0 0 2px color-mix(in srgb, var(--ui-accent) 32%, transparent), 0 0 0 1px rgba(255, 255, 255, 0.12),
     0 4px 14px -3px rgba(0, 0, 0, 0.4);
+}
+
+html[data-ui-theme-active]
+  :is(
+    [data-panel-root],
+    [data-slot='bar-pill'],
+    [data-slot='top-bar'][data-variant='docked'],
+    [data-slot='toolbar'],
+    [data-slot='side-rail']
+  ) {
+  -webkit-backdrop-filter: blur(var(--ui-backdrop-blur));
+  backdrop-filter: blur(var(--ui-backdrop-blur));
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --ui-surface-bg: var(--surface) !important;
+    --ui-surface-elevated: var(--surface) !important;
+    --ui-backdrop-blur: 0px !important;
+  }
+
+  :is(
+    [data-panel-root],
+    [data-slot='panel'],
+    [data-slot='layers-panel'],
+    [data-slot='inspector'],
+    [data-slot='activity-panel'],
+    [data-slot='side-rail'],
+    [data-slot='toolbar'],
+    [data-slot='bar-pill'],
+    [data-slot='top-bar'][data-variant='docked'],
+    [data-slot='prompt-bar']
+  ) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--surface) !important;
+  }
 }
 
 /* While a canvas panel's edge is dragged, the chrome positioned off its width

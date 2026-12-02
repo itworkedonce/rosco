@@ -15,6 +15,8 @@ interface PanelFitInput {
   reserved: number
   layersOpen: boolean
   agentsOpen: boolean
+  layersMin?: number
+  agentsMin?: number
 }
 
 export interface PanelFit {
@@ -27,16 +29,24 @@ export interface PanelFit {
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
-export function fitPanelWidths({ saved, viewport, reserved, layersOpen, agentsOpen }: PanelFitInput): PanelFit {
+export function fitPanelWidths({
+  saved,
+  viewport,
+  reserved,
+  layersOpen,
+  agentsOpen,
+  layersMin = LAYERS_MIN,
+  agentsMin = AGENTS_MIN,
+}: PanelFitInput): PanelFit {
   const cap = Math.min(PANEL_MAX, Math.floor(viewport * PANEL_SHARE))
   const budget = viewport - reserved
-  let layers = clamp(saved.layers, LAYERS_MIN, Math.max(LAYERS_MIN, cap))
-  let agents = clamp(saved.agents, AGENTS_MIN, Math.max(AGENTS_MIN, cap))
+  let layers = clamp(saved.layers, layersMin, Math.max(layersMin, cap))
+  let agents = clamp(saved.agents, agentsMin, Math.max(agentsMin, cap))
   const open = (layersOpen ? layers : 0) + (agentsOpen ? agents : 0)
   if (open > budget) {
     /* give back the overflow from each open panel's room above its minimum */
-    const layersSlack = layersOpen ? layers - LAYERS_MIN : 0
-    const agentsSlack = agentsOpen ? agents - AGENTS_MIN : 0
+    const layersSlack = layersOpen ? layers - layersMin : 0
+    const agentsSlack = agentsOpen ? agents - agentsMin : 0
     const slack = layersSlack + agentsSlack
     const cut = Math.min(open - budget, slack)
     if (slack > 0) {
@@ -47,7 +57,7 @@ export function fitPanelWidths({ saved, viewport, reserved, layersOpen, agentsOp
   return {
     layers,
     agents,
-    layersMax: clamp(budget - (agentsOpen ? agents : 0), LAYERS_MIN, Math.max(LAYERS_MIN, cap)),
-    agentsMax: clamp(budget - (layersOpen ? layers : 0), AGENTS_MIN, Math.max(AGENTS_MIN, cap)),
+    layersMax: clamp(budget - (agentsOpen ? agents : 0), layersMin, Math.max(layersMin, cap)),
+    agentsMax: clamp(budget - (layersOpen ? layers : 0), agentsMin, Math.max(agentsMin, cap)),
   }
 }

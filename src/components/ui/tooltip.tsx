@@ -29,7 +29,7 @@ function Tooltip({
   return (
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Portal container={typeof document !== 'undefined' ? document.body : undefined}>
         <TooltipPrimitive.Content
           data-slot="tooltip"
           side={side}

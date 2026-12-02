@@ -119,7 +119,7 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
   )
 
   return (
-    <div className="flex items-center gap-1">
+    <div data-slot="header-controls" className="flex items-center gap-1">
       <span className="max-w-44 truncate px-1.5 text-caption text-ink-faint max-xl:hidden">{diffLabel}</span>
 
       {hasTokenChanges && (

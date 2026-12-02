@@ -6,6 +6,7 @@ import { getIdentity } from './identity'
 import { readComputedBounds } from './frameBridge'
 import { pageReady } from './pages'
 import { useStore } from './store'
+import { applyUiThemeCss } from './uiTheme'
 
 let socket: WebSocket | null = null
 let currentCanvasId: string | null = null
@@ -483,6 +484,9 @@ function handle(msg: ServerMessage) {
       s.setPluginConfig(msg.config)
       s.setPlugins(msg.plugins)
       s.bumpPluginsTick()
+      break
+    case 'ui-theme:updated':
+      applyUiThemeCss(msg.css, { updatedAt: msg.updatedAt })
       break
   }
 }

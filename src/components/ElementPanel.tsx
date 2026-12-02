@@ -281,6 +281,7 @@ export function ElementPanel({
 
   return (
     <Panel
+      data-slot="inspector"
       surface={surface}
       className={cn(
         'w-[244px]',

@@ -56,6 +56,7 @@ export function SideRail({
     <>
       {(showInspector || (!agentsOpen && !guest)) && (
         <Toolbar
+          data-slot={docked ? 'toolbar' : 'side-rail'}
           aria-label={t('canvas.canvasPanels')}
           orientation="vertical"
           className={docked ? dockedIsland : cn(island, 'top-2.5')}
@@ -72,13 +73,16 @@ export function SideRail({
               }
               onClick={onToggleInspector}
             >
-              <SlidersIcon />
+              <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+                <SlidersIcon />
+              </span>
             </ToolbarControl>
           )}
           {!agentsOpen && !guest && <PanelTabButtons onOpen={openTab} />}
         </Toolbar>
       )}
       <Toolbar
+        data-slot={docked ? 'toolbar' : 'side-rail'}
         aria-label={t('shell.account')}
         orientation="vertical"
         className={cn(docked ? cn(dockedIsland, 'mt-auto') : cn(island, 'bottom-3.5'), 'gap-1.5')}
@@ -86,7 +90,9 @@ export function SideRail({
       >
         {!guest && (
           <ToolbarControl label={t('shell.settings')} onClick={() => useStore.getState().openSettings('general')}>
-            <GearIcon />
+            <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+              <GearIcon />
+            </span>
           </ToolbarControl>
         )}
         <DropdownMenu>
@@ -96,7 +102,9 @@ export function SideRail({
                 aria-label={t('canvas.help')}
                 className="data-[state=open]:bg-paper-deep data-[state=open]:text-ink"
               >
-                <HelpIcon />
+                <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+                  <HelpIcon />
+                </span>
               </ToolbarButton>
             </DropdownMenuTrigger>
           </Tooltip>
@@ -114,7 +122,8 @@ export function SideRail({
   if (!docked) return islands
   return (
     <div
-      className="pointer-events-auto absolute inset-y-0 z-[38] flex w-10 flex-col items-center border-l border-line-soft bg-surface pb-3"
+      data-slot="side-rail"
+      className="pointer-events-auto absolute inset-y-0 z-[38] flex w-[var(--ui-rail-width,40px)] flex-col items-center border-l border-[var(--ui-border-color)] bg-[var(--ui-surface-elevated)] pb-3"
       style={style}
     >
       {islands}
@@ -146,18 +155,24 @@ export function PanelTabButtons({
         label={working ? t('canvas.agentsWorking', { working }) : t('canvas.agents')}
         onClick={() => onOpen('tasks')}
       >
-        <SparkIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <SparkIcon />
+        </span>
         {working > 0 && <ToolbarDot className="bg-success" />}
       </ToolbarControl>
       <ToolbarControl side={tooltipSide} label={t('canvas.activity')} onClick={() => onOpen('activity')}>
-        <PulseIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <PulseIcon />
+        </span>
       </ToolbarControl>
       <ToolbarControl
         side={tooltipSide}
         label={proposalPending ? t('canvas.memorySuggestion') : t('canvas.memory')}
         onClick={() => onOpen('memory')}
       >
-        <BookOpenIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <BookOpenIcon />
+        </span>
         {proposalPending && <ToolbarDot className="bg-brand" />}
       </ToolbarControl>
     </>

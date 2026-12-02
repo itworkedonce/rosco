@@ -89,11 +89,13 @@ export function ActivityPanel({
 
   return (
     <Panel
+      data-slot="activity-panel"
       surface={surface}
       resize={resize}
       className={cn(
-        surface === 'floating' && 'top-2.5 bottom-3.5 w-[280px] transition-[right] duration-150',
-        surface === 'docked' && 'w-[280px] border-l',
+        surface === 'floating' &&
+          'top-2.5 bottom-3.5 w-[var(--ui-right-drawer-width,280px)] transition-[right] duration-150',
+        surface === 'docked' && 'w-[var(--ui-right-drawer-width,280px)] border-l',
         className,
       )}
       style={style}

@@ -41,6 +41,7 @@ export function PagePanel({
 
   return (
     <Panel
+      data-slot="inspector"
       surface={surface}
       className={cn(
         surface === 'floating' && 'top-2.5 bottom-3.5 w-[244px] transition-[right] duration-150',
@@ -56,7 +57,7 @@ export function PagePanel({
         </span>
         <PanelClose onClick={() => setOpen(false)} />
       </PanelHeader>
-      <section className="border-b border-line-soft px-3 py-2">
+      <section className="border-b border-[var(--ui-border-color)] px-[var(--ui-panel-padding,12px)] py-2">
         <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">
           {t('inspector.pageBackground')}
         </h3>
