@@ -30,6 +30,7 @@ import { env } from './env.ts'
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
 import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
+import { UiThemeWatcher } from './uiThemeStore.ts'
 import { FontStoreError, fontMimeFromFilename, fontsAssetsDir } from './fontStore.ts'
 import {
   WebhookStoreError,
@@ -49,6 +50,15 @@ localStore.init(env.WORKSPACE_ROOT)
 const sessionManager = new SessionManager()
 const pluginHost = new PluginHost(localStore.getWorkspaceRoot())
 let pluginBootPromise: Promise<unknown> | null = pluginHost.reload(localStore.getWorkspaceRoot()).catch(() => [])
+const uiThemeWatcher = new UiThemeWatcher((state) => {
+  broadcast(DEFAULT_CANVAS_ID, {
+    type: 'ui-theme:updated',
+    css: state.css,
+    exists: state.exists,
+    updatedAt: state.updatedAt,
+  })
+})
+uiThemeWatcher.attach(localStore.getWorkspaceRoot())
 
 sessionManager.setCallbacks({
   onSwitchWorkspace: (targetPath) => {
@@ -1508,7 +1518,121 @@ function serveWorkspaceFont(req: express.Request, res: express.Response, next: e
 app.get('/assets/fonts/:filename', serveWorkspaceFont)
 app.get('/_preview/assets/fonts/:filename', serveWorkspaceFont)
 
+/* ---- Studio UI Theme Overrides (.canvas/ui-theme.css) ---- */
+
+app.get('/api/ui-theme', (_req, res) => {
+  const state = uiThemeWatcher.getState()
+  res.json({
+    exists: state.exists,
+    css: state.css,
+    path: state.path,
+    updatedAt: state.updatedAt,
+  })
+})
+
+app.post('/api/ui-theme', async (req, res) => {
+  const css: unknown = req.body?.css
+  if (typeof css !== 'string') {
+    res.status(400).json({ ok: false, error: 'css must be a string.' })
+    return
+  }
+  try {
+    const state = await uiThemeWatcher.write(css)
+    broadcast(DEFAULT_CANVAS_ID, {
+      type: 'ui-theme:updated',
+      css: state.css,
+      exists: state.exists,
+      updatedAt: state.updatedAt,
+    })
+    res.json({
+      ok: true,
+      exists: state.exists,
+      css: state.css,
+      path: state.path,
+      updatedAt: state.updatedAt,
+    })
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to save UI theme.' })
+  }
+})
+
+app.delete('/api/ui-theme', (_req, res) => {
+  const state = uiThemeWatcher.reset()
+  broadcast(DEFAULT_CANVAS_ID, {
+    type: 'ui-theme:updated',
+    css: state.css,
+    exists: state.exists,
+    updatedAt: state.updatedAt,
+  })
+  res.json({
+    ok: true,
+    exists: state.exists,
+    css: state.css,
+    path: state.path,
+    updatedAt: state.updatedAt,
+  })
+})
+
 /* ---- Copilot Relay (explicit user-configured provider endpoints) ---- */
+
+app.post('/api/copilot/ping', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, reachable: false, latencyMs: 0, error: 'url must be a non-empty string.' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).json({ ok: false, reachable: false, latencyMs: 0, error: 'Invalid provider URL.' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res
+      .status(400)
+      .json({ ok: false, reachable: false, latencyMs: 0, error: 'Only http:// and https:// URLs are allowed.' })
+    return
+  }
+  if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    res.json({
+      ok: true,
+      reachable: false,
+      latencyMs: 0,
+      error: 'Only loopback endpoints are probed without model tokens.',
+    })
+    return
+  }
+  const targetUrl = `${parsed.origin}/`
+  const startedAt = performance.now()
+  try {
+    let upstream = await fetch(targetUrl, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(2000),
+    })
+    if (upstream.status === 405 || upstream.status === 501) {
+      upstream = await fetch(targetUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(2000),
+      })
+    }
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
+    res.json({
+      ok: true,
+      reachable: upstream.status < 500,
+      latencyMs,
+      status: upstream.status,
+    })
+  } catch (err) {
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
+    res.json({
+      ok: true,
+      reachable: false,
+      latencyMs,
+      error: err instanceof Error ? err.message : 'Endpoint unreachable',
+    })
+  }
+})
 
 app.post('/api/copilot/chat', async (req, res) => {
   const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
@@ -2144,6 +2268,13 @@ wss.on('connection', (ws) => {
         serverBuild: 'dev',
       })
       send(ws, { type: 'ai:undo-state', aiUndo: localStore.getAiUndoState() })
+      const uiTheme = uiThemeWatcher.getState()
+      send(ws, {
+        type: 'ui-theme:updated',
+        css: uiTheme.css,
+        exists: uiTheme.exists,
+        updatedAt: uiTheme.updatedAt,
+      })
       broadcast(canvas.id, { type: 'presence:join', presence }, presence.clientId)
       return
     }
@@ -2324,6 +2455,14 @@ const unsubWorkspaceChange = localStore.onWorkspaceChange((nextRoot) => {
   void sessionManager.attachWorkspace(nextRoot)
   pluginBootPromise = null
   void pluginHost.reload(nextRoot)
+  uiThemeWatcher.attach(nextRoot)
+  const nextTheme = uiThemeWatcher.getState()
+  broadcast(DEFAULT_CANVAS_ID, {
+    type: 'ui-theme:updated',
+    css: nextTheme.css,
+    exists: nextTheme.exists,
+    updatedAt: nextTheme.updatedAt,
+  })
 })
 
 let shuttingDown = false
@@ -2334,6 +2473,7 @@ function shutdown(): void {
   unsubWorkspaceChange()
   sessionManager.close()
   pluginHost.close()
+  uiThemeWatcher.close()
   if (headlessBoundsBridge) {
     void headlessBoundsBridge.close().catch(() => {})
     headlessBoundsBridge = null

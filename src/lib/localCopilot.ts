@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
 import { api } from './api'
-import { getAgentSettings } from './agentSettings'
+import { AGENT_PROVIDERS, getAgentSettings } from './agentSettings'
 import { getCopilotSettings } from './copilotSettings'
 import { pickedSelectors, useStore } from './store'
+import { applyUiThemeCss, getUiThemeSnapshot } from './uiTheme'
 
 export interface CopilotPatchProposal {
   artifactId: string
@@ -13,6 +14,16 @@ export interface CopilotPatchProposal {
   appliedDurationMs?: number
 }
 
+export interface CopilotUiThemeProposal {
+  css: string
+  reset?: boolean
+  intent: string
+  applied?: boolean
+  previousCss?: string
+}
+
+export type CopilotEndpointStatus = 'idle' | 'checking' | 'ready' | 'offline' | 'key-required'
+
 export interface CopilotMessage {
   id: string
   canvasId: string
@@ -21,21 +32,27 @@ export interface CopilotMessage {
   scopeLabel?: string
   status: 'streaming' | 'done' | 'error'
   proposal?: CopilotPatchProposal
+  uiThemeProposal?: CopilotUiThemeProposal
   createdAt: number
 }
 
 interface LocalCopilotState {
   messages: CopilotMessage[]
   busy: boolean
+  endpointStatus: CopilotEndpointStatus
+  latencyMs: number | null
   addMessage: (msg: CopilotMessage) => void
   updateMessage: (id: string, patch: Partial<CopilotMessage>) => void
   clearMessages: (canvasId: string) => void
   setBusy: (busy: boolean) => void
+  setEndpointHealth: (status: CopilotEndpointStatus, latencyMs: number | null) => void
 }
 
 export const useLocalCopilot = create<LocalCopilotState>((set) => ({
   messages: [],
   busy: false,
+  endpointStatus: 'idle',
+  latencyMs: null,
   addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg].slice(-40) })),
   updateMessage: (id, patch) =>
     set((s) => ({
@@ -43,6 +60,7 @@ export const useLocalCopilot = create<LocalCopilotState>((set) => ({
     })),
   clearMessages: (canvasId) => set((s) => ({ messages: s.messages.filter((m) => m.canvasId !== canvasId) })),
   setBusy: (busy) => set({ busy }),
+  setEndpointHealth: (endpointStatus, latencyMs) => set({ endpointStatus, latencyMs }),
 }))
 
 function isBatchOpRecord(val: unknown): val is BatchPatchOperation {
@@ -85,6 +103,41 @@ export function parseCopilotPatchProposal(
   return undefined
 }
 
+export function parseCopilotUiThemeProposal(reply: string, promptIntent: string): CopilotUiThemeProposal | undefined {
+  const jsonBlockRe = /```(?:json)?\s*([\s\S]*?)```/gi
+  let match: RegExpExecArray | null
+  while ((match = jsonBlockRe.exec(reply)) !== null) {
+    const raw = match[1]?.trim()
+    if (!raw) continue
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>
+        const intent = typeof rec.intent === 'string' && rec.intent.trim() ? rec.intent.trim() : promptIntent
+        if (rec.uiThemeReset === true) {
+          return { css: '', reset: true, intent }
+        }
+        if (typeof rec.uiThemeCss === 'string' && rec.uiThemeCss.trim()) {
+          return { css: rec.uiThemeCss.trim(), intent }
+        }
+      }
+    } catch {
+      /* ignore non-JSON fenced blocks */
+    }
+  }
+
+  const cssBlockRe = /```css\s*([\s\S]*?)```/gi
+  while ((match = cssBlockRe.exec(reply)) !== null) {
+    const raw = match[1]?.trim()
+    if (!raw) continue
+    if (raw.includes('data-slot=') || raw.includes('--ui-') || raw.includes('doop:ui-theme')) {
+      return { css: raw, intent: promptIntent }
+    }
+  }
+
+  return undefined
+}
+
 function buildSystemPrompt(): string {
   const state = useStore.getState()
   const canvas = state.canvas
@@ -101,17 +154,48 @@ function buildSystemPrompt(): string {
     `Active artboard: ${frame ? `${frame.id} (${frame.width}x${frame.height})` : 'none'}.`,
     `Selected selectors: ${picked.length > 0 ? picked.join(', ') : 'none'}.`,
     `Design tokens: ${tokensPreview || 'none'}.`,
-    'When proposing DOM or token edits, include a fenced ```json block matching:',
+    'When proposing DOM or token edits on an artboard, include a fenced ```json block matching:',
     '{"artifactId": "<frameId>", "intent": "<short summary>", "operations": [{"id": "<data-doop-id>", "styles": {...}, "text": "..."}]}',
+    'When asked to restyle or customize the Doop Studio shell UI itself (written to .canvas/ui-theme.css), target these semantic hooks and variables:',
+    '- [data-slot="..."] hooks: app-shell, side-rail, brand-logo, panel-icon, header-controls, layers-panel, tokens-panel, inspector, activity-panel, prompt-bar.',
+    '- --ui-* variables: --ui-surface-bg, --ui-surface-elevated, --ui-backdrop-blur, --ui-border-color, --ui-rail-width, --ui-left-drawer-width, --ui-right-drawer-width, --ui-panel-padding, --ui-radius, --ui-accent.',
+    'For studio UI theme changes, respond with either a fenced ```json block {"uiThemeCss": "<css>", "intent": "<short summary>"} (or {"uiThemeReset": true, "intent": "<short summary>"}), or a fenced ```css block targeting [data-slot="..."] or --ui-* tokens.',
   ].join('\n')
 }
 
-function isLoopbackUrl(rawUrl: string): boolean {
+export function isLoopbackUrl(rawUrl: string): boolean {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase()
     return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1'
   } catch {
     return false
+  }
+}
+
+export async function probeCopilotEndpoint(): Promise<void> {
+  const settings = getCopilotSettings()
+  const agentSettings = getAgentSettings()
+  const activeMeta = AGENT_PROVIDERS.find((p) => p.id === agentSettings.activeProvider)
+  const activeProfile = agentSettings.providers[agentSettings.activeProvider]
+  const endpoint = settings.endpoint || activeProfile.endpoint
+  const apiKey = activeProfile.apiKey.trim()
+  const store = useLocalCopilot.getState()
+
+  if (!isLoopbackUrl(endpoint)) {
+    if (activeMeta?.requiresKey && !apiKey) {
+      store.setEndpointHealth('key-required', null)
+    } else if (store.endpointStatus === 'key-required' || store.endpointStatus === 'checking') {
+      store.setEndpointHealth('idle', store.latencyMs)
+    }
+    return
+  }
+
+  store.setEndpointHealth('checking', store.latencyMs)
+  try {
+    const res = await api.copilotPing(endpoint)
+    store.setEndpointHealth(res.reachable ? 'ready' : 'offline', res.latencyMs)
+  } catch {
+    store.setEndpointHealth('offline', null)
   }
 }
 
@@ -190,6 +274,7 @@ export async function submitLocalCopilotPrompt(params: {
       headers.Authorization = `Bearer ${apiKey}`
     }
 
+    const startedAt = performance.now()
     const res = useLoopback
       ? await api.pluginFetch({
           url: endpoint,
@@ -202,14 +287,18 @@ export async function submitLocalCopilotPrompt(params: {
           headers,
           body: payload,
         })
+    const measuredLatency = Math.max(1, Math.round(performance.now() - startedAt))
 
     if (!res.ok) {
+      copilot.setEndpointHealth('offline', measuredLatency)
       copilot.updateMessage(assistantId, {
         status: 'error',
         text: `Model returned HTTP ${res.status}: ${res.body.slice(0, 240)}`,
       })
       return
     }
+
+    copilot.setEndpointHealth('ready', measuredLatency)
 
     let reply = res.body
     try {
@@ -229,13 +318,17 @@ export async function submitLocalCopilotPrompt(params: {
       /* raw body fallback */
     }
 
-    const proposal = parseCopilotPatchProposal(reply, fallbackFrameId, clean.slice(0, 60))
+    const intent = clean.slice(0, 60)
+    const proposal = parseCopilotPatchProposal(reply, fallbackFrameId, intent)
+    const uiThemeProposal = parseCopilotUiThemeProposal(reply, intent)
     copilot.updateMessage(assistantId, {
       status: 'done',
       text: reply,
       ...(proposal ? { proposal } : {}),
+      ...(uiThemeProposal ? { uiThemeProposal } : {}),
     })
   } catch (err) {
+    copilot.setEndpointHealth('offline', null)
     copilot.updateMessage(assistantId, {
       status: 'error',
       text: `Model inference unavailable (${endpoint}): ${err instanceof Error ? err.message : String(err)}`,
@@ -264,6 +357,35 @@ export async function applyCopilotProposal(messageId: string, proposal: CopilotP
   })
   const timing = typeof res.durationMs === 'number' ? ` (${res.durationMs.toFixed(1)} ms)` : ''
   useStore.getState().pushNotice(`Applied "${proposal.intent}"${timing}`)
+}
+
+export async function applyCopilotUiThemeProposal(messageId: string, proposal: CopilotUiThemeProposal): Promise<void> {
+  const previousCss = getUiThemeSnapshot().css
+  const res = proposal.reset ? await api.resetUiTheme() : await api.saveUiTheme(proposal.css)
+  applyUiThemeCss(res.css, { updatedAt: res.updatedAt })
+  useLocalCopilot.getState().updateMessage(messageId, {
+    uiThemeProposal: {
+      ...proposal,
+      applied: true,
+      previousCss,
+    },
+  })
+  useStore
+    .getState()
+    .pushNotice(proposal.reset ? 'Reset studio UI theme overrides' : `Applied UI theme "${proposal.intent}"`)
+}
+
+export async function revertCopilotUiThemeProposal(messageId: string, proposal: CopilotUiThemeProposal): Promise<void> {
+  const prev = proposal.previousCss ?? ''
+  const res = prev.trim() === '' ? await api.resetUiTheme() : await api.saveUiTheme(prev)
+  applyUiThemeCss(res.css, { updatedAt: res.updatedAt })
+  useLocalCopilot.getState().updateMessage(messageId, {
+    uiThemeProposal: {
+      ...proposal,
+      applied: false,
+    },
+  })
+  useStore.getState().pushNotice(`Reverted UI theme "${proposal.intent}"`)
 }
 
 export async function undoCopilotAiEdit(): Promise<void> {

@@ -33,7 +33,7 @@ function ConfirmDialog({
   const t = useT()
   return (
     <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <AlertDialogPrimitive.Portal>
+      <AlertDialogPrimitive.Portal container={typeof document !== 'undefined' ? document.body : undefined}>
         <AlertDialogPrimitive.Overlay className={cn(overlayCls, 'z-[80]')} />
         <AlertDialogPrimitive.Content
           data-slot="confirm-dialog"

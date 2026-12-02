@@ -717,6 +717,53 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   },
 
   ...PLUGIN_TOOL_REGISTRY,
+
+  get_ui_theme: {
+    name: 'get_ui_theme',
+    description:
+      'Read the workspace .canvas/ui-theme.css core studio UI override stylesheet without creating it passively.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    handler: async (_args, bridge) => {
+      const result = await bridge.getUiTheme()
+      return jsonTextResult(result)
+    },
+  },
+
+  update_ui_theme: {
+    name: 'update_ui_theme',
+    description:
+      'Write or reset .canvas/ui-theme.css to customize the Doop Studio shell via [data-slot="..."] hooks and --ui-* CSS variables (live-reloaded over WebSocket).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        css: {
+          type: 'string',
+          description: 'CSS rules targeting Doop Studio [data-slot="..."] selectors and --ui-* custom properties.',
+        },
+        reset: {
+          type: 'boolean',
+          description: 'Set true to remove .canvas/ui-theme.css and restore default studio styling.',
+        },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args, bridge) => {
+      const css = optionalString(args, 'css')
+      const reset = optionalBoolean(args, 'reset')
+      if (reset !== true && css === undefined) {
+        throw new Error('Provide either "css" or "reset: true".')
+      }
+      const result = await bridge.updateUiTheme({
+        ...(css !== undefined ? { css } : {}),
+        ...(reset !== undefined ? { reset } : {}),
+      })
+      return jsonTextResult(result)
+    },
+  },
 }
 
 export function listMcpTools(): Tool[] {

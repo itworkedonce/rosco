@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
 import { uploadImageFrames } from '../lib/frameClipboard'
-import { submitLocalCopilotPrompt } from '../lib/localCopilot'
+import { useCopilotSettings } from '../lib/copilotSettings'
+import { submitLocalCopilotPrompt, useLocalCopilot } from '../lib/localCopilot'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
@@ -114,6 +115,9 @@ interface Attachment {
 
 export function PromptBar({ canvasId }: { canvasId: string }) {
   const t = useT()
+  const copilotSettings = useCopilotSettings()
+  const endpointStatus = useLocalCopilot((s) => s.endpointStatus)
+  const latencyMs = useLocalCopilot((s) => s.latencyMs)
   const frames = useStore((s) => s.canvas?.frames)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
@@ -270,8 +274,9 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
 
   return (
     <div
+      data-slot="prompt-bar"
       className={cn(
-        'relative flex shrink-0 flex-col gap-1.5 border-t border-line-soft bg-surface px-3 pt-2.5 pb-2',
+        'relative flex shrink-0 flex-col gap-1.5 border-t border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] px-[var(--ui-panel-padding,12px)] pt-2.5 pb-2',
         /* the chip's row above carries the composer's top edge */
         chip && 'border-t-transparent',
         dropping && 'bg-paper-deep',
@@ -287,7 +292,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       {chip && (
         <div
           className={cn(
-            'absolute inset-x-0 bottom-full flex border-t border-line-soft bg-surface px-3 pt-2.5',
+            'absolute inset-x-0 bottom-full flex border-t border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] px-[var(--ui-panel-padding,12px)] pt-2.5',
             dropping && 'bg-paper-deep',
           )}
         >
@@ -411,6 +416,33 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             <BookOpenIcon className="size-3.5" />
           </Button>
           <span className="flex-1" />
+          <Button
+            variant="bare"
+            size="sm"
+            className="h-6 max-w-[140px] gap-1.5 rounded-tag px-2 text-micro text-ink-faint transition-colors hover:bg-paper-deep hover:text-ink"
+            title={`Active copilot model (${copilotSettings.model}) — open Agents settings`}
+            aria-label={`Configure copilot model ${copilotSettings.model}`}
+            onClick={() => useStore.getState().openSettings('agents')}
+          >
+            <span
+              className={cn(
+                'size-1.5 shrink-0 rounded-full',
+                endpointStatus === 'ready'
+                  ? 'bg-success'
+                  : endpointStatus === 'offline'
+                    ? 'bg-accent-ink'
+                    : endpointStatus === 'key-required'
+                      ? 'bg-warning'
+                      : endpointStatus === 'checking'
+                        ? 'bg-brand animate-pulse'
+                        : 'bg-ink-faint',
+              )}
+            />
+            <span className="truncate font-mono">{copilotSettings.model}</span>
+            {endpointStatus === 'ready' && latencyMs !== null && (
+              <span className="shrink-0 font-mono text-ink-ghost">{latencyMs}ms</span>
+            )}
+          </Button>
           <Tooltip label={t('panels.promptSendTooltip')} side="top" align="end">
             <span
               className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"

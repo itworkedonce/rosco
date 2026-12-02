@@ -780,11 +780,12 @@ export function LayersPanel({
 
   return (
     <Panel
+      data-slot="layers-panel"
       surface={surface}
       resize={resize}
       className={cn(
-        surface === 'floating' && 'top-2.5 bottom-3.5 left-3.5 w-[264px]',
-        surface === 'docked' && 'left-0 w-[264px] border-r',
+        surface === 'floating' && 'top-2.5 bottom-3.5 left-3.5 w-[var(--ui-left-drawer-width,264px)]',
+        surface === 'docked' && 'left-0 w-[var(--ui-left-drawer-width,264px)] border-r',
       )}
     >
       {/* the panel's two faces as icon tabs, the collapse control at the far end */}
@@ -935,12 +936,14 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
       className={cn(
         'pointer-events-auto absolute z-[35]',
         docked
-          ? 'inset-y-0 left-0 w-10 items-center rounded-none border-r border-line-soft shadow-none'
+          ? 'inset-y-0 left-0 w-[var(--ui-rail-width,40px)] items-center rounded-none border-r border-[var(--ui-border-color)] shadow-none'
           : 'top-2.5 left-3.5',
       )}
     >
       <ToolbarControl label={t('panels.layersExpandPanel')} side="right" onClick={() => setLayersOpen(true)}>
-        <PanelExpandIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <PanelExpandIcon />
+        </span>
       </ToolbarControl>
       <ToolbarControl
         label={t('panels.layersRailCount', { count })}
@@ -950,7 +953,9 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
           setLayersOpen(true)
         }}
       >
-        <LayersIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <LayersIcon />
+        </span>
       </ToolbarControl>
       <ToolbarControl
         label={t('components.title')}
@@ -960,7 +965,9 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
           setLayersOpen(true)
         }}
       >
-        <ComponentIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <ComponentIcon />
+        </span>
       </ToolbarControl>
       <ToolbarControl
         label={t('panels.layersTabTokens')}
@@ -970,7 +977,9 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
           setLayersOpen(true)
         }}
       >
-        <BracesIcon />
+        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+          <BracesIcon />
+        </span>
       </ToolbarControl>
     </Toolbar>
   )

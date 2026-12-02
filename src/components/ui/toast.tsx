@@ -1,11 +1,12 @@
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 
 import { cn } from '@/lib/utils'
 
 /* The dark pill that confirms something happened. It sits above the safe area
    and stays clear of the canvas toolbar on phones. */
 function Toast({ className, children, ...props }: React.ComponentProps<'div'>) {
-  return (
+  const node = (
     <div
       data-slot="toast"
       role="status"
@@ -19,6 +20,7 @@ function Toast({ className, children, ...props }: React.ComponentProps<'div'>) {
       {children}
     </div>
   )
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node
 }
 
 /** The inverted button inside a toast (“Reload”). */

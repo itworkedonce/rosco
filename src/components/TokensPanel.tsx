@@ -206,7 +206,7 @@ export function TokensSection() {
   const shown = viewTheme && themes.includes(viewTheme) ? viewTheme : null
   const sorted = sortTokens(tokens)
   return (
-    <>
+    <div data-slot="tokens-panel" className="flex flex-col">
       {/* Themes, in the Pages section's dress: the heading with its plus, the picker under it */}
       <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
         <span className={sectionHeading}>{t('panels.tokensThemesTitle')}</span>
@@ -402,7 +402,7 @@ export function TokensSection() {
           onClose={() => setOpen(null)}
         />
       )}
-    </>
+    </div>
   )
 }
 

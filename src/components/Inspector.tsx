@@ -242,6 +242,7 @@ export function Inspector({
 
   return (
     <Panel
+      data-slot="inspector"
       surface={surface}
       className={cn(
         surface === 'floating' && 'top-2.5 bottom-3.5 w-[244px] transition-[right] duration-150',

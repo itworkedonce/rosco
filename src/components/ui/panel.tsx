@@ -16,14 +16,14 @@ import { ErrorBoundary, ErrorFallback } from './error-boundary'
    board; inside a mobile Sheet they fill it. That used to be a `.side-panel`
    class the page reached back through with descendant selectors — it is a prop
    now, so the panel's two shapes live in one place. */
-const panelVariants = cva('flex min-w-0 flex-col overflow-hidden bg-surface', {
+const panelVariants = cva('flex min-w-0 flex-col overflow-hidden bg-[var(--ui-surface-bg)]', {
   variants: {
     surface: {
-      floating: 'pointer-events-auto absolute z-[35] rounded-[14px] shadow-float',
+      floating: 'pointer-events-auto absolute z-[35] rounded-[var(--ui-radius,14px)] shadow-float',
       /* a column flush with the window's edge and the bar above it, the
          canvas beside it (Settings → Appearance → Canvas panels); the
          caller says which side takes the hairline */
-      docked: 'pointer-events-auto absolute inset-y-0 z-[35] rounded-none border-line-soft shadow-none',
+      docked: 'pointer-events-auto absolute inset-y-0 z-[35] rounded-none border-[var(--ui-border-color)] shadow-none',
       /* filling a Sheet: no chrome of its own, the sheet provides it */
       inline: 'h-full w-full rounded-none border-0 shadow-none',
     },
@@ -39,6 +39,8 @@ export interface PanelResize {
   label: string
   edge: 'left' | 'right'
   width: number
+  defaultWidth?: number
+  widthVar?: string
   min: number
   max: number
   onResize: (width: number) => void
@@ -76,6 +78,8 @@ function Panel({
     setDragging(false)
   }
   const resizing = surface !== 'inline' ? resize : undefined
+  const useVarWidth =
+    Boolean(resizing?.widthVar) && resizing?.defaultWidth !== undefined && resizing.width === resizing.defaultWidth
   const setWidth = (width: number) => {
     if (resizing) resizing.onResize(Math.round(Math.max(resizing.min, Math.min(resizing.max, width))))
   }
@@ -83,9 +87,17 @@ function Panel({
   return (
     <div
       data-slot="panel"
+      data-panel-root=""
       data-panel-resizing={dragging || undefined}
       className={cn(panelVariants({ surface, className }))}
-      style={resizing ? { ...style, width: resizing.width } : style}
+      style={
+        resizing
+          ? {
+              ...style,
+              width: useVarWidth ? `var(${resizing.widthVar})` : resizing.width,
+            }
+          : style
+      }
       {...props}
     >
       <PanelBoundary>{children}</PanelBoundary>
@@ -106,7 +118,9 @@ function Panel({
             if (e.button !== 0) return
             e.preventDefault()
             e.stopPropagation()
-            drag.current = { x: e.clientX, width: resizing.width }
+            const measured = e.currentTarget.parentElement?.getBoundingClientRect().width
+            const startWidth = useVarWidth && measured ? Math.round(measured) : resizing.width
+            drag.current = { x: e.clientX, width: startWidth }
             setDragging(true)
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
@@ -124,9 +138,11 @@ function Panel({
           onPointerCancel={endDrag}
           onKeyDown={(e) => {
             const direction = resizing.edge === 'right' ? 1 : -1
+            const measured = e.currentTarget.parentElement?.getBoundingClientRect().width
+            const baseWidth = useVarWidth && measured ? Math.round(measured) : resizing.width
             let width: number
-            if (e.key === 'ArrowLeft') width = resizing.width - 10 * direction
-            else if (e.key === 'ArrowRight') width = resizing.width + 10 * direction
+            if (e.key === 'ArrowLeft') width = baseWidth - 10 * direction
+            else if (e.key === 'ArrowRight') width = baseWidth + 10 * direction
             else if (e.key === 'Home') width = resizing.min
             else if (e.key === 'End') width = resizing.max
             else return
@@ -147,7 +163,7 @@ function PanelHeader({ className, ...props }: React.ComponentProps<'header'>) {
     <header
       data-slot="panel-header"
       className={cn(
-        'sticky top-0 z-[2] flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-surface pr-2.5 pl-3.5 text-[12.5px] font-medium text-ink',
+        'sticky top-0 z-[2] flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] pr-2.5 pl-3.5 text-[12.5px] font-medium text-ink',
         className,
       )}
       {...props}
@@ -222,7 +238,9 @@ const PanelIconTab = React.forwardRef<
       )}
       {...props}
     >
-      <span className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5">{icon}</span>
+      <span data-slot="panel-icon" className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5">
+        {icon}
+      </span>
       {/* a 0fr → 1fr grid track is the one width animation CSS can run without
           knowing the label's width */}
       <span className="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity] duration-200 ease-out group-data-[state=active]:grid-cols-[1fr] group-data-[state=active]:opacity-100 motion-reduce:transition-none">
@@ -262,7 +280,7 @@ function PanelDisclosure({ className, ...props }: React.ComponentProps<typeof Co
     <CollapsibleTrigger
       data-slot="panel-disclosure"
       className={cn(
-        'flex w-full items-center gap-2 border-t border-line-soft bg-transparent px-3 py-2.5 text-left text-[12px] text-ink-soft hover:text-ink',
+        'flex w-full items-center gap-2 border-t border-[var(--ui-border-color)] bg-transparent px-3 py-2.5 text-left text-[12px] text-ink-soft hover:text-ink',
         className,
       )}
       {...props}

@@ -152,6 +152,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  copilotPing: (url: string) =>
+    req<{ ok: boolean; reachable: boolean; latencyMs: number; status?: number; error?: string }>('/api/copilot/ping', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  getUiTheme: () => req<{ exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme'),
+  saveUiTheme: (css: string) =>
+    req<{ ok: boolean; exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme', {
+      method: 'POST',
+      body: JSON.stringify({ css }),
+    }),
+  resetUiTheme: () =>
+    req<{ ok: boolean; exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme', {
+      method: 'DELETE',
+    }),
   canvasFonts: (canvasId: string) => req<CustomFont[]>(`/api/canvases/${canvasId}/fonts`),
   /** skills: a workspace's, or without one the signed-in person's own */
   listSkills: (workspaceId?: string) => req<Skill[]>(`/api/skills${agentScope(workspaceId)}`),

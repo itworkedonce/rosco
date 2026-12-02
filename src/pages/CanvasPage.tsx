@@ -141,12 +141,21 @@ function readPanelWidths(): { layers: number; agents: number } {
   return { layers: LAYERS_W, agents: AGENTS_W }
 }
 
+function readCssPx(name: string, fallback: number): number {
+  if (typeof window === 'undefined') return fallback
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  if (!raw) return fallback
+  const parsed = Number.parseFloat(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : fallback
+}
+
 function chromeLayout({
   layersOpen,
   propertiesShown,
   agentsOpen,
   layersWidth,
   agentsWidth,
+  railWidth,
   docked,
 }: {
   layersOpen: boolean
@@ -154,18 +163,19 @@ function chromeLayout({
   agentsOpen: boolean
   layersWidth: number
   agentsWidth: number
+  railWidth: number
   docked: boolean
 }) {
   if (docked) {
-    const toolRail = layersOpen ? layersWidth : RAIL_W
+    const toolRail = layersOpen ? layersWidth : railWidth
     const properties = agentsOpen ? agentsWidth : 0
     const island = propertiesShown ? properties + INSPECTOR_W : properties
-    return { toolRail, properties, island, left: toolRail + RAIL_W, right: island + RAIL_W }
+    return { toolRail, properties, island, left: toolRail + railWidth, right: island + railWidth }
   }
-  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + RAIL_W + 10
+  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + railWidth + 10
   const properties = agentsOpen ? EDGE + agentsWidth + 8 : EDGE
   const island = propertiesShown ? properties + INSPECTOR_W + 10 : agentsOpen ? EDGE + agentsWidth + 10 : EDGE
-  return { toolRail, properties, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
+  return { toolRail, properties, island, left: toolRail + railWidth + 16, right: island + railWidth + 10 }
 }
 
 const STARTER_HTML = `<!doctype html>
@@ -211,11 +221,28 @@ export function CanvasPage({
   const isMobile = useIsMobile()
   const prototypeMode = useStore((s) => s.prototypeMode)
   const [panelWidths, setPanelWidths] = useState(readPanelWidths)
+  const [uiMetrics, setUiMetrics] = useState(() => ({
+    railWidth: readCssPx('--ui-rail-width', RAIL_W),
+    leftDrawerWidth: readCssPx('--ui-left-drawer-width', LAYERS_W),
+    rightDrawerWidth: readCssPx('--ui-right-drawer-width', AGENTS_W),
+  }))
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   useEffect(() => {
     const updateWidth = () => setViewportWidth(window.innerWidth)
     window.addEventListener('resize', updateWidth)
     return () => window.removeEventListener('resize', updateWidth)
+  }, [])
+  useEffect(() => {
+    const syncMetrics = () => {
+      setUiMetrics({
+        railWidth: readCssPx('--ui-rail-width', RAIL_W),
+        leftDrawerWidth: readCssPx('--ui-left-drawer-width', LAYERS_W),
+        rightDrawerWidth: readCssPx('--ui-right-drawer-width', AGENTS_W),
+      })
+    }
+    syncMetrics()
+    window.addEventListener('doop:ui-theme-changed', syncMetrics)
+    return () => window.removeEventListener('doop:ui-theme-changed', syncMetrics)
   }, [])
   useEffect(() => {
     try {
@@ -700,15 +727,26 @@ export function CanvasPage({
     agentsOpen: showActivity,
     layersWidth: 0,
     agentsWidth: 0,
+    railWidth: uiMetrics.railWidth,
     docked,
   })
+  const layersDefaultWidth = uiMetrics.leftDrawerWidth
+  const agentsDefaultWidth = uiMetrics.rightDrawerWidth
+  const effectiveSavedWidths = {
+    layers: panelWidths.layers === LAYERS_W ? layersDefaultWidth : panelWidths.layers,
+    agents: panelWidths.agents === AGENTS_W ? agentsDefaultWidth : panelWidths.agents,
+  }
+  const effectiveLayersMin = Math.min(LAYERS_MIN, layersDefaultWidth)
+  const effectiveAgentsMin = Math.min(AGENTS_MIN, agentsDefaultWidth)
   const panels = fitPanelWidths({
-    saved: panelWidths,
+    saved: effectiveSavedWidths,
     viewport: viewportWidth,
     /* docked, the panels squeeze the stage itself, so it keeps a usable width */
     reserved: fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
     layersOpen,
     agentsOpen: showActivity,
+    layersMin: effectiveLayersMin,
+    agentsMin: effectiveAgentsMin,
   })
   const layersWidth = panels.layers
   const agentsWidth = panels.agents
@@ -718,6 +756,7 @@ export function CanvasPage({
     agentsOpen: showActivity,
     layersWidth,
     agentsWidth,
+    railWidth: uiMetrics.railWidth,
     docked,
   })
 
@@ -840,7 +879,11 @@ export function CanvasPage({
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas" style={chromeVars}>
+    <div
+      data-slot="app-shell"
+      className="fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas"
+      style={chromeVars}
+    >
       {/* Floating pills over the canvas, which shows through the transparent
           bar: the title pill on the left, live presence centred, sharing on
           the right. Phones and tablets fold actions into the ••• sheet. ⌘. hides the chrome (this
@@ -866,7 +909,9 @@ export function CanvasPage({
                   aria-label={t('actions.mainMenu')}
                   title={t('actions.mainMenu')}
                 >
-                  <DoopMark size={14} />
+                  <span data-slot="brand-logo" className="inline-flex items-center">
+                    <DoopMark size={14} />
+                  </span>
                 </Button>
               }
             />
@@ -1032,7 +1077,9 @@ export function CanvasPage({
                     label: t('canvas.resizeLayers'),
                     edge: 'right',
                     width: layersWidth,
-                    min: LAYERS_MIN,
+                    defaultWidth: layersDefaultWidth,
+                    widthVar: '--ui-left-drawer-width',
+                    min: effectiveLayersMin,
                     max: panels.layersMax,
                     /* the other panel keeps the width it shows, not a larger saved
                        one the window had squeezed */
@@ -1077,7 +1124,9 @@ export function CanvasPage({
                   label: t('canvas.resizeAgents'),
                   edge: 'left',
                   width: agentsWidth,
-                  min: AGENTS_MIN,
+                  defaultWidth: agentsDefaultWidth,
+                  widthVar: '--ui-right-drawer-width',
+                  min: effectiveAgentsMin,
                   max: panels.agentsMax,
                   onResize: (agents) =>
                     setPanelWidths((widths) => ({ agents, layers: layersOpen ? panels.layers : widths.layers })),

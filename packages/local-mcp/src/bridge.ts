@@ -28,6 +28,7 @@ import {
   computeAutoPlacement,
 } from '../../../server/layoutStore.ts'
 import { PluginHost, compilePluginCodeInMemory } from '../../../server/pluginHost.ts'
+import { deleteUiTheme, readUiTheme, writeUiTheme } from '../../../server/uiThemeStore.ts'
 import type {
   AiUndoState,
   PluginCompileDiagnostic,
@@ -2041,6 +2042,69 @@ export class LocalMcpBridge {
       mode: 'headless',
       config: res.config,
       plugins: res.plugins,
+    }
+  }
+
+  async getUiTheme(): Promise<{
+    mode: 'live' | 'headless'
+    exists: boolean
+    css: string
+    path: string
+    updatedAt: number | null
+  }> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ exists: boolean; css: string; path: string; updatedAt: number | null }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/ui-theme`,
+      )
+      return { mode: 'live', ...res }
+    }
+    const state = readUiTheme(discovery.workspaceRoot)
+    return {
+      mode: 'headless',
+      exists: state.exists,
+      css: state.css,
+      path: state.path,
+      updatedAt: state.updatedAt,
+    }
+  }
+
+  async updateUiTheme(params: { css?: string; reset?: boolean }): Promise<{
+    ok: true
+    mode: 'live' | 'headless'
+    exists: boolean
+    css: string
+    path: string
+    updatedAt: number | null
+  }> {
+    const shouldReset = params.reset === true || (typeof params.css === 'string' && params.css.trim() === '')
+    if (!shouldReset && typeof params.css !== 'string') {
+      throw new Error('Provide either "css" (string) or "reset: true".')
+    }
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const url = `http://127.0.0.1:${discovery.runtime.port}/api/ui-theme`
+      const res = shouldReset
+        ? await this.fetchJson<{ ok: true; exists: boolean; css: string; path: string; updatedAt: number | null }>(
+            url,
+            { method: 'DELETE' },
+          )
+        : await this.fetchJson<{ ok: true; exists: boolean; css: string; path: string; updatedAt: number | null }>(
+            url,
+            { method: 'POST', body: JSON.stringify({ css: params.css }) },
+          )
+      return { ...res, mode: 'live' }
+    }
+    const state = shouldReset
+      ? deleteUiTheme(discovery.workspaceRoot)
+      : await writeUiTheme(discovery.workspaceRoot, params.css!)
+    return {
+      ok: true,
+      mode: 'headless',
+      exists: state.exists,
+      css: state.css,
+      path: state.path,
+      updatedAt: state.updatedAt,
     }
   }
 

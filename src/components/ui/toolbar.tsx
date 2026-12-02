@@ -21,8 +21,8 @@ function Toolbar({
       role="toolbar"
       aria-orientation={orientation}
       className={cn(
-        'relative flex items-center gap-0.5 rounded-[12px] bg-surface p-0.5 shadow-float md:p-[5px]',
-        orientation === 'vertical' && 'w-10 flex-col',
+        'relative flex items-center gap-0.5 rounded-[max(0px,calc(var(--ui-radius,14px)-2px))] bg-[var(--ui-surface-elevated)] p-0.5 shadow-float md:p-[5px]',
+        orientation === 'vertical' && 'w-[var(--ui-rail-width,40px)] flex-col',
         className,
       )}
       {...props}

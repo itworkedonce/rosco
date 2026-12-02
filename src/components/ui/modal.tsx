@@ -120,7 +120,7 @@ function Modal({
   )
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal container={typeof document !== 'undefined' ? document.body : undefined}>
         <DialogPrimitive.Overlay ref={overlayRef} className={overlayCls} />
         <DialogPrimitive.Content
           ref={contentRef}

@@ -20,7 +20,7 @@ const ContextMenuTrigger = ContextMenuPrimitive.Trigger
 
 function ContextMenuContent({ className, ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   return (
-    <ContextMenuPrimitive.Portal>
+    <ContextMenuPrimitive.Portal container={typeof document !== 'undefined' ? document.body : undefined}>
       <ContextMenuPrimitive.Content
         data-slot="context-menu-content"
         collisionPadding={8}
@@ -92,7 +92,7 @@ function ContextMenuSubTrigger({
 
 function ContextMenuSubContent({ className, ...props }: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
   return (
-    <ContextMenuPrimitive.Portal>
+    <ContextMenuPrimitive.Portal container={typeof document !== 'undefined' ? document.body : undefined}>
       <ContextMenuPrimitive.SubContent
         data-slot="context-menu-sub-content"
         sideOffset={6}

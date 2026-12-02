@@ -14,6 +14,8 @@ const textareaVariants = cva(
         well: 'rounded-pill border border-line bg-paper px-3 py-2.5 transition-[border-color,background-color] focus:border-ink focus:bg-surface',
         /* an HTML editor: the dark code well at the caption step, tabs two wide */
         code: 'border-0 bg-code p-3 font-mono text-caption/normal text-code-ink [tab-size:2] md:text-caption/normal',
+        /* CSS / config editors on light or dark paper */
+        mono: 'rounded-control border border-line bg-surface px-3 py-2 font-mono text-caption/normal text-ink [tab-size:2] focus:border-ink md:text-caption/normal',
         /* composers: the surrounding card is the field, this is just the text */
         bare: 'border-0 bg-transparent p-0',
       },

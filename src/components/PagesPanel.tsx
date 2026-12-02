@@ -383,7 +383,7 @@ function PagesSplitHandle({ minPx, onChange }: { minPx: number; onChange: (pct: 
     }
     const observer = new ResizeObserver(measure)
     observer.observe(el.closest('[data-slot="pages-panel"]')!)
-    observer.observe(el.closest('[data-slot="panel"]')!)
+    observer.observe(el.closest('[data-panel-root], [data-slot="panel"]')!)
     return () => observer.disconnect()
   }, [])
   return (
@@ -430,6 +430,6 @@ function PagesSplitHandle({ minPx, onChange }: { minPx: number; onChange: (pct: 
 /** The Pages section and the rail it sits in, both in px. */
 function measurePages(handle: HTMLElement) {
   const pages = handle.closest<HTMLElement>('[data-slot="pages-panel"]')!
-  const rail = handle.closest<HTMLElement>('[data-slot="panel"]')!
+  const rail = handle.closest<HTMLElement>('[data-panel-root], [data-slot="panel"]')!
   return { pagesPx: pages.getBoundingClientRect().height, railPx: rail.getBoundingClientRect().height }
 }

@@ -796,6 +796,48 @@ async function main(): Promise<void> {
     const toggleOffData = parseToolJson<{ config: { disabled: string[] } }>(toggleOffCall.envelope)
     assert.ok(toggleOffData.config.disabled.includes('mcp-custom-plugin'), 'Expected toggle_plugin disabled persisted')
 
+    // Phase 7: get_ui_theme + update_ui_theme (write, read back, reset)
+    const initialUiThemeCall = await callTool('get_ui_theme', {}, 'get_ui_theme (initial)')
+    assert.notEqual(initialUiThemeCall.envelope.isError, true, 'initial get_ui_theme failed')
+    const initialUiTheme = parseToolJson<{ exists: boolean; css: string; path: string }>(initialUiThemeCall.envelope)
+    assert.equal(initialUiTheme.exists, false, 'Expected .canvas/ui-theme.css absent initially')
+    assert.equal(initialUiTheme.css, '')
+    assert.equal(
+      existsSync(path.join(workspaceRoot, '.canvas', 'ui-theme.css')),
+      false,
+      'get_ui_theme must not create .canvas/ui-theme.css passively',
+    )
+
+    const sampleThemeCss = ':root { --ui-accent: #7c3aed; }\n[data-slot="brand-logo"] { display: none; }\n'
+    const writeUiThemeCall = await callTool('update_ui_theme', { css: sampleThemeCss }, 'update_ui_theme (write CSS)')
+    assert.notEqual(writeUiThemeCall.envelope.isError, true, 'update_ui_theme write failed')
+    const writtenUiTheme = parseToolJson<{ ok: boolean; exists: boolean; css: string }>(writeUiThemeCall.envelope)
+    assert.equal(writtenUiTheme.ok, true)
+    assert.equal(writtenUiTheme.exists, true)
+    assert.equal(writtenUiTheme.css, sampleThemeCss)
+    assert.equal(
+      readFileSync(path.join(workspaceRoot, '.canvas', 'ui-theme.css'), 'utf8'),
+      sampleThemeCss,
+      'Expected .canvas/ui-theme.css written to disk',
+    )
+
+    const readBackUiThemeCall = await callTool('get_ui_theme', {}, 'get_ui_theme (after write)')
+    const readBackUiTheme = parseToolJson<{ exists: boolean; css: string }>(readBackUiThemeCall.envelope)
+    assert.equal(readBackUiTheme.exists, true)
+    assert.equal(readBackUiTheme.css, sampleThemeCss)
+
+    const resetUiThemeCall = await callTool('update_ui_theme', { reset: true }, 'update_ui_theme (reset)')
+    assert.notEqual(resetUiThemeCall.envelope.isError, true, 'update_ui_theme reset failed')
+    const resetUiTheme = parseToolJson<{ ok: boolean; exists: boolean; css: string }>(resetUiThemeCall.envelope)
+    assert.equal(resetUiTheme.ok, true)
+    assert.equal(resetUiTheme.exists, false)
+    assert.equal(resetUiTheme.css, '')
+    assert.equal(
+      existsSync(path.join(workspaceRoot, '.canvas', 'ui-theme.css')),
+      false,
+      'Expected .canvas/ui-theme.css deleted on reset',
+    )
+
     await client.close()
     assert.equal(
       client.invalidStdoutLines.length,

@@ -823,6 +823,12 @@ export type ServerMessage =
       config: PluginConfig
       plugins: PluginSummary[]
     }
+  | {
+      type: 'ui-theme:updated'
+      css: string
+      exists: boolean
+      updatedAt: number | null
+    }
 
 export interface RecentWorkspaceEntry {
   path: string

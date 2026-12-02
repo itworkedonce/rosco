@@ -185,6 +185,8 @@ export const LOCAL_MCP_TOOLS = [
   'read_plugin',
   'write_plugin',
   'toggle_plugin',
+  'get_ui_theme',
+  'update_ui_theme',
 ] as const
 
 export type LocalMcpToolName = (typeof LOCAL_MCP_TOOLS)[number]

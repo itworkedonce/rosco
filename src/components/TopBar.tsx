@@ -25,7 +25,7 @@ const topBarVariants = cva('z-40 flex flex-none items-center', {
            columns, the pills flat inside it. The leading folder glyph lines
            up with the Layers panel's own icon, 14px in. */
       docked:
-        'absolute inset-x-0 top-0 h-11 items-center gap-2.5 border-b border-line-soft bg-surface pr-3.5 pl-0.5 [&_[data-slot=bar-pill]]:shadow-none',
+        'absolute inset-x-0 top-0 h-11 items-center gap-2.5 border-b border-[var(--ui-border-color)] bg-[var(--ui-surface-elevated)] pr-3.5 pl-0.5 [&_[data-slot=bar-pill]]:shadow-none',
     },
   },
   defaultVariants: { variant: 'solid' },
@@ -42,7 +42,14 @@ export function TopBar({
   variant,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof topBarVariants>) {
-  return <div data-slot="top-bar" className={cn(topBarVariants({ variant, className }))} {...props} />
+  return (
+    <div
+      data-slot="top-bar"
+      data-variant={variant ?? 'solid'}
+      className={cn(topBarVariants({ variant, className }))}
+      {...props}
+    />
+  )
 }
 
 /** The Doop mark at the left edge: the way back to the level above. */
@@ -152,7 +159,7 @@ export function BarPill({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="bar-pill"
       className={cn(
-        'flex h-9 min-w-0 items-center gap-0.5 rounded-[10px] bg-surface px-1 text-[12px] text-ink-soft shadow-ring',
+        'flex h-9 min-w-0 items-center gap-0.5 rounded-[max(0px,calc(var(--ui-radius,14px)-4px))] bg-[var(--ui-surface-elevated)] px-1 text-[12px] text-ink-soft shadow-ring',
         className,
       )}
       {...props}
