@@ -274,6 +274,7 @@ export function Stage({
   /* ⇧R — phones have no room for rulers (nor a keyboard to ask for them) */
   const isMobile = useIsMobile()
   const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
+  const stageOverlaySvg = useStore((s) => s.stageOverlaySvg)
   const tool = useStore((s) => s.tool)
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
@@ -1296,6 +1297,13 @@ export function Stage({
                 <PrototypeOverlay />
                 <SnapGuides />
                 <MeasureOverlay />
+                <svg
+                  id="stage-plugin-overlay"
+                  className="pointer-events-none absolute top-0 left-0 overflow-visible"
+                  width="1"
+                  height="1"
+                  dangerouslySetInnerHTML={stageOverlaySvg ? { __html: stageOverlaySvg } : undefined}
+                />
                 <CanvasComments composeAt={composeAt} onComposeDone={dismissCompose} />
                 {showCursors && <Cursors />}
                 {drawing.preview}

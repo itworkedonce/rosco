@@ -18,6 +18,10 @@ export interface DesignArtifact {
   htmlPath: string
   dataPath?: string
   sha256: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
 }
 
 export interface DomPatchOp {
@@ -35,7 +39,11 @@ export interface DomPatchResult {
 }
 
 export interface BatchPatchOperation {
-  id: string
+  id?: string
+  op?: 'patch' | 'clone_artboard'
+  source?: string
+  target?: string
+  position?: { x: number; y: number }
   styles?: Record<string, string | number | null>
   attrs?: Record<string, string | null>
   html?: string
@@ -75,6 +83,15 @@ export interface BatchPatchResult {
   failedNodeId?: string
   reason?: string
   updatedFiles: string[]
+  clonedArtifacts?: Array<{
+    source: string
+    target: string
+    x: number
+    y: number
+    width: number
+    height: number
+  }>
+  durationMs?: number
   diagnostics?: MutationDiagnostics
 }
 
@@ -161,6 +178,11 @@ export const LOCAL_MCP_TOOLS = [
   'get_computed_bounds',
   'get_selection',
   'capture_screenshot',
+  'get_plugin_contract',
+  'list_plugins',
+  'read_plugin',
+  'write_plugin',
+  'toggle_plugin',
 ] as const
 
 export type LocalMcpToolName = (typeof LOCAL_MCP_TOOLS)[number]

@@ -14,7 +14,7 @@ import { DoopMark } from '../components/Logo'
 import { BarPill, TopBar, TopBarTitle, barIconBtn, barPillBtn, barPillIconBtn } from '../components/TopBar'
 import { LivePresence } from '../components/LivePresence'
 import { ensureTab, openExternal } from '../lib/desktop'
-import { Stage } from '../components/Stage'
+import { CanvasStage } from '../components/CanvasStage'
 import {
   COMPONENT_DRAG_TYPE,
   LIBRARY_COMPONENT_DRAG_TYPE,
@@ -22,13 +22,6 @@ import {
   dropLibraryComponent,
   parseLibraryDrag,
 } from '../lib/components'
-import { Inspector } from '../components/Inspector'
-import { PagePanel } from '../components/PagePanel'
-import { ElementPanel } from '../components/ElementPanel'
-import { ActivityPanel } from '../components/ActivityPanel'
-import { WorkingNow } from '../components/WorkingNow'
-import { MobilePanelTabs, SideRail } from '../components/SideRail'
-import { LayersPanel, LayersRailToggle } from '../components/LayersPanel'
 import { ErrorBoundary } from '../components/ui/error-boundary'
 import { ExportModal } from '../components/ExportModal'
 import { pageFrames } from '../../shared/pages'
@@ -61,16 +54,13 @@ import { Button } from '../components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/ui/sheet'
 import { AuthCard, AuthCardText, AuthScreen } from '../components/ui/screen'
 import {
-  BrainIcon,
   CopyIcon,
   ExportIcon,
   GearIcon,
-  LayersIcon,
   LinkIcon,
   MoreHorizontalIcon,
   PlayIcon,
   PrototypeModeIcon,
-  XIcon,
 } from '../components/ui/icons'
 import { Badge, badgeVariants } from '../components/ui/badge'
 import { Pressable } from '../components/ui/pressable'
@@ -88,12 +78,13 @@ import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/mod
 import { createCenteredFrame } from '../lib/framePlacement'
 import { inspectElement } from '../lib/frameBridge'
 import { RULER_PX } from '../components/Rulers'
-import { AiUndoButton, EmptyWorkspaceStarter, WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
+import { AiUndoButton } from '../components/AiUndoButton'
+import { EmptyWorkspaceStarter, WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { SessionHeaderControls } from '../components/SessionHeaderControls'
 import { MissingTokenModal } from '../components/MissingTokenModal'
 import { PluginDock } from '../components/PluginDock'
+import { PluginSettingsModal } from '../components/PluginSettingsModal'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
-import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
 import { loadCanvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { NO_INSETS, type StageInsets } from '../lib/viewFit'
@@ -117,60 +108,20 @@ const ARROW_NUDGE: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 }
-const LAYERS_W = 264
 const RAIL_W = 40
-const INSPECTOR_W = 244
+const PLUGIN_DOCK_W = 352
 /* the bar's height on desktop */
 const BAR_H = 50
 /* the docked bar is a flat strip, so it can sit a little tighter */
 const DOCKED_BAR_H = 44
 /* how far what floats over the canvas keeps from a docked column */
 const FLOAT_GAP = 10
-/* the narrowest stage docked panels squeeze it to, while their minimums allow */
-const DOCKED_STAGE_MIN = 320
-const AGENTS_W = 280
-const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
 
-function readPanelWidths(): { layers: number; agents: number } {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(PANEL_WIDTH_KEY) ?? 'null')
-    if (saved && typeof saved === 'object' && 'layers' in saved && 'agents' in saved) {
-      return {
-        layers: typeof saved.layers === 'number' && Number.isFinite(saved.layers) ? saved.layers : LAYERS_W,
-        agents: typeof saved.agents === 'number' && Number.isFinite(saved.agents) ? saved.agents : AGENTS_W,
-      }
-    }
-  } catch {
-    /* Unavailable or invalid storage must not prevent opening a canvas. */
-  }
-  return { layers: LAYERS_W, agents: AGENTS_W }
-}
-
-function chromeLayout({
-  layersOpen,
-  propertiesShown,
-  agentsOpen,
-  layersWidth,
-  agentsWidth,
-  docked,
-}: {
-  layersOpen: boolean
-  propertiesShown: boolean
-  agentsOpen: boolean
-  layersWidth: number
-  agentsWidth: number
-  docked: boolean
-}) {
-  if (docked) {
-    const toolRail = layersOpen ? layersWidth : RAIL_W
-    const properties = agentsOpen ? agentsWidth : 0
-    const island = propertiesShown ? properties + INSPECTOR_W : properties
-    return { toolRail, properties, island, left: toolRail + RAIL_W, right: island + RAIL_W }
-  }
-  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + RAIL_W + 10
-  const properties = agentsOpen ? EDGE + agentsWidth + 8 : EDGE
-  const island = propertiesShown ? properties + INSPECTOR_W + 10 : agentsOpen ? EDGE + agentsWidth + 10 : EDGE
-  return { toolRail, properties, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
+function chromeLayout({ dockOpen, docked }: { dockOpen: boolean; docked: boolean }) {
+  const toolRail = docked ? RAIL_W : EDGE + RAIL_W + 10
+  const left = docked ? toolRail + RAIL_W : toolRail + RAIL_W + 16
+  const right = dockOpen ? PLUGIN_DOCK_W + EDGE : EDGE
+  return { toolRail, left, right }
 }
 
 const STARTER_HTML = `<!doctype html>
@@ -215,24 +166,8 @@ export function CanvasPage({
   const readOnly = useStore((s) => guest || !canEditOpenCanvas(s))
   const isMobile = useIsMobile()
   const prototypeMode = useStore((s) => s.prototypeMode)
-  const [panelWidths, setPanelWidths] = useState(readPanelWidths)
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
-  useEffect(() => {
-    const updateWidth = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', updateWidth)
-    return () => window.removeEventListener('resize', updateWidth)
-  }, [])
-  useEffect(() => {
-    try {
-      localStorage.setItem(PANEL_WIDTH_KEY, JSON.stringify(panelWidths))
-    } catch {
-      /* Resizing still works when preferences cannot be saved. */
-    }
-  }, [panelWidths])
-  /* open on desktop for anyone signed in: an editor gets the Agents panel,
-     a viewer or commenter its Comments tab alone (ActivityPanel). A guest has
-     no panel at all — the team's conversation is not sent to them. */
-  const [showActivity, setShowActivity] = useState(() => !guest && !window.matchMedia('(max-width: 900px)').matches)
+  const pluginDockOpen = useStore((s) => s.pluginDockOpen)
+  const setPluginDockOpen = useStore((s) => s.setPluginDockOpen)
   /* the frame the player was launched on, while presenting */
   const [presenting, setPresenting] = useState<string | null>(null)
   /* ⌘. acts only over the canvas view, outside PresentMode */
@@ -254,7 +189,6 @@ export function CanvasPage({
   }
   const [exporting, setExporting] = useState<{ frames: Frame[]; selected: string[] } | null>(null)
   const [showMobileActions, setShowMobileActions] = useState(false)
-  const [showMobileLayers, setShowMobileLayers] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   /* the action registry's surfaces: ⌘K, the shortcuts sheet, the find bar,
@@ -578,10 +512,8 @@ export function CanvasPage({
     const state = useStore.getState()
     /* the composer is an editor's: readers (and guests) have none */
     if (guest || !state.canvas || !canEditOpenCanvas(state)) return
-    setShowActivity(true)
+    setPluginDockOpen(true)
     if (state.uiHidden) state.toggleUiHidden()
-    state.setPanelTab('tasks')
-    state.requestComposerFocus()
   }
 
   /* lend the action registry what only this page holds, fresh every render */
@@ -591,7 +523,7 @@ export function CanvasPage({
       guest,
       presenting: !!presenting,
       hideUiActive,
-      agentsOpen: showActivity,
+      agentsOpen: pluginDockOpen,
       openPalette: () => setPaletteOpen(true),
       openAgent,
       openShortcuts: () => setShortcutsOpen(true),
@@ -632,36 +564,11 @@ export function CanvasPage({
         if (from) setPresenting(from)
       },
       toggleHideUi,
-      toggleAgents: () => setShowActivity((open) => !open),
+      toggleAgents: () => setPluginDockOpen(!useStore.getState().pluginDockOpen),
     }
     setActionHost(host)
   })
   useEffect(() => () => setActionHost(null), [])
-
-  /* a pending Memory suggestion gets its own toast beside the side panel;
-     clicking it jumps to the Memory tab, ✕ mutes it for this session */
-  const pendingProposal = useStore((s) => s.proposals.find((p) => p.status === 'pending'))
-  const panelTab = useStore((s) => s.panelTab)
-  const [mutedProposal, setMutedProposal] = useState<string | null>(null)
-
-  /* a decision landing in Memory is invisible work — surface it as its own
-     memory toast in the same top-right stack. Only decisions captured after
-     this page loaded count, so the ws-init batch stays silent. The summarizer
-     re-broadcasts the decision with a generalized summary a moment later; the
-     upsert re-fires this effect and the toast text swaps in place. */
-  const latestDecision = useStore((s) => s.decisions[0])
-  const [decisionToast, setDecisionToast] = useState<string | null>(null)
-  const loadedAt = useRef(0)
-  const decisionToastTimer = useRef<number | null>(null)
-  useEffect(() => {
-    if (!loadedAt.current) loadedAt.current = Date.now()
-    if (latestDecision && latestDecision.at > loadedAt.current) {
-      const line = latestDecision.summary ?? latestDecision.text
-      setDecisionToast(line.length > 64 ? line.slice(0, 61) + '…' : line)
-      if (decisionToastTimer.current) window.clearTimeout(decisionToastTimer.current)
-      decisionToastTimer.current = window.setTimeout(() => setDecisionToast(null), 6000)
-    }
-  }, [latestDecision])
 
   async function addFrame() {
     if (readOnly) return
@@ -676,82 +583,28 @@ export function CanvasPage({
     [presences, me.clientId],
   )
 
-  const selectedFrame = canvas?.frames.find((f) => f.id === selectedId) ?? null
-  /* the panel only shows when a frame-name click (or deep link) opened it —
-     selecting a frame by clicking its surface must not slide it in */
-  const inspectorOpen = useStore((s) => s.inspectorOpen)
-  /* a right-click that selected the frame keeps the Inspector out until the
-     context menu closes — it would slide in right under the open menu */
-  const deferPanel = useStore((s) => !!s.ctxMenu?.deferPanel)
-  const layersOpen = useStore((s) => s.layersOpen)
-  /* ⌘. — the canvas view with nothing over it; the board and PresentMode keep their chrome */
-  const uiHidden = useStore((s) => s.uiHidden) && hideUiActive
-  /* the element panel takes the frame inspector's spot once a pick opens
-     it; it follows the element selection until it is closed, and a person
-     who closed it keeps it closed across picks (`elementPanelClosed`) */
   const selectedElement = useStore((s) => s.selectedElement)
-  const elementPanelOpen = useStore((s) => s.elementPanelOpen)
-  const elementPicked = !!selectedFrame && selectedElement?.frameId === selectedFrame.id
-  const panelElement = elementPanelOpen && elementPicked ? selectedElement : null
-  /* with nothing selected the slot is the page's own settings, once opened
-     from the rail, until closed */
-  const pagePanelOpen = useStore((s) => s.pagePanelOpen)
-  const pageShown = !readOnly && !selectedFrame && pagePanelOpen && !deferPanel
-  /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
-  const propertiesShown =
-    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
-  /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
-     floating chrome step in past them (the same test Stage draws them by) */
+  const uiHidden = useStore((s) => s.uiHidden) && hideUiActive
   const rulers = useStore((s) => s.rulers)
   const chromeHidden = useStore((s) => s.uiHidden)
   const rulersShown = rulers && !chromeHidden && !isMobile
-  /* docked panels: the stage sits between the columns, under a solid bar */
   const docked = usePanelLayout() === 'docked' && !isMobile
-  const panelSurface = docked ? 'docked' : 'floating'
-  /* docked, the rulers sit on the stage's own edges inside the columns, so
-     nothing steps in past them */
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
-
-  const fixedChrome = chromeLayout({
-    layersOpen,
-    propertiesShown,
-    agentsOpen: showActivity,
-    layersWidth: 0,
-    agentsWidth: 0,
-    docked,
-  })
-  const panels = fitPanelWidths({
-    saved: panelWidths,
-    viewport: viewportWidth,
-    /* docked, the panels squeeze the stage itself, so it keeps a usable width */
-    reserved: fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
-    layersOpen,
-    agentsOpen: showActivity,
-  })
-  const layersWidth = panels.layers
-  const agentsWidth = panels.agents
   const chrome = chromeLayout({
-    layersOpen,
-    propertiesShown,
-    agentsOpen: showActivity,
-    layersWidth,
-    agentsWidth,
+    dockOpen: !guest && !isMobile && pluginDockOpen,
     docked,
   })
 
-  /* the desktop shell's View menu: its toggles act here, and it mirrors
-     their state; leaving the canvas disables its canvas items */
   useEffect(
     () =>
       onViewCommand((command) => {
         const s = useStore.getState()
         if (command === 'rulers') s.toggleRulers()
         else if (command === 'ui' && hideUiActive) toggleHideUi()
-        else if (command === 'layers') s.setLayersOpen(!s.layersOpen)
-        else if (command === 'agents') setShowActivity((open) => !open)
+        else if (command === 'agents') setPluginDockOpen(!s.pluginDockOpen)
       }),
-    [hideUiActive], // eslint-disable-line react-hooks/exhaustive-deps
+    [hideUiActive, setPluginDockOpen], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
@@ -813,11 +666,11 @@ export function CanvasPage({
       rulers,
       ui: !uiHidden,
       uiToggle: hideUiActive,
-      layers: layersOpen,
-      agents: showActivity,
+      layers: false,
+      agents: pluginDockOpen,
       selection: hasSelection,
     })
-  }, [rulers, uiHidden, hideUiActive, layersOpen, showActivity, hasSelection])
+  }, [rulers, uiHidden, hideUiActive, pluginDockOpen, hasSelection])
   useEffect(() => () => syncViewMenu(NO_CANVAS), [])
   const chromeVars = {
     '--chrome-top': isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
@@ -978,270 +831,71 @@ export function CanvasPage({
           bar, so every panel offset stays measured from there */}
       <div className="absolute inset-0 overflow-hidden" style={chromeVars}>
         {find && !presenting && !uiHidden && <FindBar mode={find} step={findStep} onClose={() => setFind(null)} />}
-        <Stage onAddFrame={addFrame} insets={stageInsets} bounds={stageBounds} docked={docked} />
+        <ErrorBoundary>
+          <CanvasStage onAddFrame={addFrame} insets={stageInsets} bounds={stageBounds} docked={docked} />
+        </ErrorBoundary>
         {!guest && <EmptyWorkspaceStarter onNotice={showToast} />}
-        <div
-          className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 top-[50px] max-md:top-14',
-            uiHidden && 'hidden',
-          )}
-          /* panel offsets are measured from this layer, so moving it past
-             the rulers moves every panel with it */
-          style={rulerInset || docked ? { top: 'var(--chrome-top)', left: rulerInset } : undefined}
-        >
-          {/* a panel or card that fails outside its own Panel boundary takes
-              the floating chrome down, not the board under it */}
-          <ErrorBoundary>
-            <div className="pointer-events-none absolute top-3.5 right-[var(--chrome-right)] z-30 flex flex-col items-end gap-2 transition-[right] duration-150 [&>*]:pointer-events-auto max-md:top-[56px] max-md:right-2 max-md:left-2">
-              {pendingProposal && mutedProposal !== pendingProposal.id && !(showActivity && panelTab === 'memory') && (
-                <div className="flex items-center rounded-[10px] bg-surface shadow-ring">
-                  <Button
-                    variant="bare"
-                    className="h-8 pr-1 pl-3 text-[12px] font-medium text-ink hover:bg-transparent hover:text-ink"
-                    onClick={() => {
-                      useStore.getState().setPanelTab('memory')
-                      setShowActivity(true)
-                    }}
-                  >
-                    <DoopMark size={12} /> {t('canvas.memorySuggestionReview')}
-                  </Button>
-                  <Button
-                    variant="bare"
-                    size="icon-sm"
-                    className="mr-1 size-6 rounded-[6px] text-ink-faint"
-                    title={t('canvas.hideForNow')}
-                    aria-label={t('canvas.hideForNow')}
-                    onClick={() => setMutedProposal(pendingProposal.id)}
-                  >
-                    <XIcon className="size-3" />
-                  </Button>
-                </div>
-              )}
-              {decisionToast && (
-                <Button
-                  variant="bare"
-                  className="max-w-full items-center gap-2.5 whitespace-normal rounded-[12px] bg-surface px-3.5 py-2.5 text-left font-normal shadow-pop transition-shadow hover:bg-surface hover:shadow-ring-hover sm:max-w-[320px] [&_svg]:text-ink-soft"
-                  title={t('canvas.openMemory')}
-                  onClick={() => {
-                    useStore.getState().setPanelTab('memory')
-                    setShowActivity(true)
-                    setDecisionToast(null)
-                  }}
-                >
-                  <BrainIcon className="size-4" />
-                  <span>
-                    <b className="block text-[12.5px] font-medium text-ink">{t('canvas.savedToMemory')}</b>
-                    <span className="mt-[1px] block text-[12px] leading-[1.4] text-ink-soft">{decisionToast}</span>
-                  </span>
-                </Button>
-              )}
-            </div>
-            {/* the presence pill in the bar already carries each agent's status
-                line; this per-agent stack is only for windows too narrow for it */}
-            <WorkingNow style={{ left: chrome.left }} className="min-[1180px]:hidden" />
-            {!isMobile &&
-              (layersOpen ? (
-                <LayersPanel
-                  onAddFrame={addFrame}
-                  surface={panelSurface}
-                  resize={{
-                    label: t('canvas.resizeLayers'),
-                    edge: 'right',
-                    width: layersWidth,
-                    min: LAYERS_MIN,
-                    max: panels.layersMax,
-                    /* the other panel keeps the width it shows, not a larger saved
-                       one the window had squeezed */
-                    onResize: (layers) =>
-                      setPanelWidths((widths) => ({ layers, agents: showActivity ? panels.agents : widths.agents })),
-                  }}
-                />
-              ) : (
-                <LayersRailToggle docked={docked} />
-              ))}
-            {isMobile && !showActivity && !guest && (
-              <MobilePanelTabs
-                onOpen={(tab) => {
-                  useStore.getState().setPanelTab(tab)
-                  setShowActivity(true)
-                }}
-              />
-            )}
-            {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
-              <ElementPanel
-                /* never keyed: picking the next element, in this frame or
-                   another, swaps the values in place instead of remounting */
-                frame={selectedFrame}
-                selector={panelElement.selector}
-                surface={panelSurface}
-                style={{ right: chrome.properties }}
-              />
-            )}
-            {!isMobile && !readOnly && selectedFrame && inspectorOpen && !panelElement && !deferPanel && (
-              <Inspector frame={selectedFrame} surface={panelSurface} style={{ right: chrome.properties }} />
-            )}
-            {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
-            {!isMobile && showActivity && (
-              <ActivityPanel
-                canvasId={canvasId}
-                onClose={() => setShowActivity(false)}
-                surface={panelSurface}
-                style={{ right: docked ? 0 : EDGE }}
-                resize={{
-                  label: t('canvas.resizeAgents'),
-                  edge: 'left',
-                  width: agentsWidth,
-                  min: AGENTS_MIN,
-                  max: panels.agentsMax,
-                  onResize: (agents) =>
-                    setPanelWidths((widths) => ({ agents, layers: layersOpen ? panels.layers : widths.layers })),
-                }}
-              />
-            )}
-            {!isMobile && (
-              <SideRail
-                style={{ right: chrome.island }}
-                docked={docked}
-                agentsOpen={showActivity}
-                onToggleAgents={() => setShowActivity((open) => !open)}
-                inspectorOpen={propertiesShown}
-                inspectorAvailable={!readOnly}
-                inspectTarget={selectedFrame ? (elementPicked ? 'element' : 'frame') : 'page'}
-                onToggleInspector={() => {
-                  const s = useStore.getState()
-                  if (!selectedFrame) {
-                    s.setPagePanelOpen(!s.pagePanelOpen)
-                    return
-                  }
-                  if (propertiesShown) {
-                    /* the element panel and the inspector share the slot —
-                       hiding it closes whichever is showing */
-                    if (panelElement) s.closeElementPanel()
-                    s.setInspectorOpen(false)
-                  } else if (elementPicked) s.openElementPanel()
-                  else s.setInspectorOpen(true)
-                }}
-                guest={guest}
-              />
-            )}
-          </ErrorBoundary>
-        </div>
       </div>
 
       {isMobile && (
-        <>
-          <Sheet open={showMobileActions} onOpenChange={setShowMobileActions}>
-            <SheetContent
-              side="bottom"
-              className="gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 pb-[env(safe-area-inset-bottom)] shadow-pop"
-            >
-              <div className="border-b border-line-soft px-5 py-4 pr-14">
-                <SheetTitle className="text-heading font-semibold">{t('canvas.canvasActions')}</SheetTitle>
-                <SheetDescription className="mt-1 text-copy text-ink-soft">
-                  {t('canvas.canvasActionsDescription')}
-                </SheetDescription>
-              </div>
-              {/* the same glyphs as the desktop bar and islands; pages live
-                  in the Layers sheet, as on desktop */}
-              <div className="grid gap-2 p-4 [&_svg]:size-3.5 [&_svg]:text-ink-soft">
-                <Button
-                  variant="ghost"
-                  className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
-                  onClick={() => {
-                    setShowMobileActions(false)
-                    setShowMobileLayers(true)
-                  }}
-                >
-                  <LayersIcon /> {t('canvas.layers')}
-                </Button>
-                {/* the phone's tool strip has no room for the Edit / Prototype
-                    switch, so Prototype mode toggles here */}
-                <Button
-                  variant="ghost"
-                  className="h-11 justify-start gap-2.5 border-line bg-surface px-4 aria-pressed:bg-paper-deep"
-                  aria-pressed={prototypeMode}
-                  onClick={() => {
-                    setShowMobileActions(false)
-                    useStore.getState().setPrototypeMode(!prototypeMode)
-                  }}
-                >
-                  <PrototypeModeIcon /> {prototypeMode ? t('canvas.leavePrototypeMode') : t('canvas.prototypeMode')}
-                </Button>
-                {/* the bar's Play button, from the selected frame or the start */}
-                <Button
-                  variant="ghost"
-                  className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
-                  disabled={!playFrom}
-                  onClick={() => {
-                    setShowMobileActions(false)
-                    present()
-                  }}
-                >
-                  <PlayIcon /> {presentLabel}
-                </Button>
-                {!guest && (
-                  <Button
-                    variant="ghost"
-                    className="h-11 justify-start gap-2.5 px-4 text-ink-soft"
-                    onClick={() => navigate('/settings')}
-                  >
-                    <GearIcon /> {t('shell.settings')}
-                  </Button>
-                )}
-              </div>
-            </SheetContent>
-          </Sheet>
-          <Sheet open={showMobileLayers && !uiHidden} onOpenChange={setShowMobileLayers}>
-            <SheetContent
-              side="bottom"
-              showCloseButton={false}
-              /* the first focusable is the panel's close button, whose
-                 tooltip would pop on the sheet's auto-focus; the finger is
-                 the focus on a phone anyway */
-              onOpenAutoFocus={(e) => e.preventDefault()}
-              className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
-            >
-              <SheetTitle className="sr-only">{t('canvas.layers')}</SheetTitle>
-              <LayersPanel onAddFrame={addFrame} surface="inline" onClose={() => setShowMobileLayers(false)} />
-            </SheetContent>
-          </Sheet>
-          {/* ⌘. closes both sheets (and their backdrops) for the moment only:
-              the open state they read from is untouched, so they are back
-              as they were when ⌘. restores the chrome */}
-          <Sheet
-            open={!readOnly && !!selectedFrame && inspectorOpen && !deferPanel && !uiHidden}
-            /* closing the sheet keeps the frame selected: tapping its name
-               brings the properties back, as it first opened them */
-            onOpenChange={(open) => {
-              if (!open) useStore.getState().setInspectorOpen(false)
-            }}
+        <Sheet open={showMobileActions} onOpenChange={setShowMobileActions}>
+          <SheetContent
+            side="bottom"
+            className="gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 pb-[env(safe-area-inset-bottom)] shadow-pop"
           >
-            <SheetContent
-              side="bottom"
-              showCloseButton={false}
-              /* no focus ring on the first tab or field as the sheet rises,
-                 as in the Layers sheet: the finger is the focus on a phone */
-              onOpenAutoFocus={(e) => e.preventDefault()}
-              className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
-            >
-              <SheetTitle className="sr-only">{t('canvas.frameInspector')}</SheetTitle>
-              {selectedFrame && <Inspector frame={selectedFrame} surface="inline" />}
-            </SheetContent>
-          </Sheet>
-          <Sheet open={showActivity && !uiHidden} onOpenChange={setShowActivity}>
-            <SheetContent
-              side="bottom"
-              showCloseButton={false}
-              /* no focus ring on the first tab or field as the sheet rises,
-                 as in the Layers sheet: the finger is the focus on a phone */
-              onOpenAutoFocus={(e) => e.preventDefault()}
-              className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
-            >
-              <SheetTitle className="sr-only">{t('canvas.canvasActivity')}</SheetTitle>
-              <ActivityPanel canvasId={canvasId} onClose={() => setShowActivity(false)} surface="inline" />
-            </SheetContent>
-          </Sheet>
-        </>
+            <div className="border-b border-line-soft px-5 py-4 pr-14">
+              <SheetTitle className="text-heading font-semibold">{t('canvas.canvasActions')}</SheetTitle>
+              <SheetDescription className="mt-1 text-copy text-ink-soft">
+                {t('canvas.canvasActionsDescription')}
+              </SheetDescription>
+            </div>
+            <div className="grid gap-2 p-4 [&_svg]:size-3.5 [&_svg]:text-ink-soft">
+              {!guest && (
+                <Button
+                  variant="ghost"
+                  className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
+                  onClick={() => {
+                    setShowMobileActions(false)
+                    setPluginDockOpen(true)
+                  }}
+                >
+                  Plugins
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                className="h-11 justify-start gap-2.5 border-line bg-surface px-4 aria-pressed:bg-paper-deep"
+                aria-pressed={prototypeMode}
+                onClick={() => {
+                  setShowMobileActions(false)
+                  useStore.getState().setPrototypeMode(!prototypeMode)
+                }}
+              >
+                <PrototypeModeIcon /> {prototypeMode ? t('canvas.leavePrototypeMode') : t('canvas.prototypeMode')}
+              </Button>
+              <Button
+                variant="ghost"
+                className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
+                disabled={!playFrom}
+                onClick={() => {
+                  setShowMobileActions(false)
+                  present()
+                }}
+              >
+                <PlayIcon /> {presentLabel}
+              </Button>
+              {!guest && (
+                <Button
+                  variant="ghost"
+                  className="h-11 justify-start gap-2.5 px-4 text-ink-soft"
+                  onClick={() => navigate('/settings')}
+                >
+                  <GearIcon /> {t('shell.settings')}
+                </Button>
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
 
       {renaming && <RenameSelfModal current={me.name} onClose={() => setRenaming(false)} />}
@@ -1266,6 +920,7 @@ export function CanvasPage({
         <MissingTokenModal onClose={() => useStore.getState().setMissingTokenModalOpen(false)} onNotice={showToast} />
       )}
       {!guest && !uiHidden && <PluginDock canvasId={canvasId} onNotice={showToast} />}
+      {!guest && <PluginSettingsModal onNotice={showToast} />}
       <Input
         ref={placeImageRef}
         type="file"

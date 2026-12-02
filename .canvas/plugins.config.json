@@ -1,0 +1,11 @@
+{
+  "enabled": [
+    "ai-copilot",
+    "node-inspector",
+    "token-inspector",
+    "file-explorer",
+    "a11y-layout-lens",
+    "responsive-viewport"
+  ],
+  "disabled": ["git-sync", "studio-buddy"]
+}

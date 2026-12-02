@@ -8,9 +8,11 @@ import { stringify as yamlStringify } from 'yaml'
 import {
   AiUndoRingBuffer,
   DesignEngine,
+  applyBatchDomPatch,
   artifactBaseName,
   checkTokens,
   findSiblingHtmlFiles,
+  flushFileToDisk,
   inferTokenType,
   isLeafTextElement,
   renderPreviewDocument,
@@ -19,7 +21,20 @@ import {
   validateDataFieldPath,
   type TokenLintResult,
 } from '../../design-engine/src/index.ts'
-import type { AiUndoState, TokenDiffReport } from '../../../shared/types.ts'
+import {
+  DEFAULT_ARTBOARD_HEIGHT,
+  DEFAULT_ARTBOARD_WIDTH,
+  LayoutStore,
+  computeAutoPlacement,
+} from '../../../server/layoutStore.ts'
+import { PluginHost, compilePluginCodeInMemory } from '../../../server/pluginHost.ts'
+import type {
+  AiUndoState,
+  PluginCompileDiagnostic,
+  PluginConfig,
+  PluginSummary,
+  TokenDiffReport,
+} from '../../../shared/types.ts'
 import type {
   BatchPatchOperation,
   BatchPatchResult,
@@ -532,6 +547,9 @@ export class LocalMcpBridge {
   readonly startDir: string
   readonly workspaceRoot: string
   private engine: DesignEngine | null = null
+  private layoutStore: LayoutStore | null = null
+  private pluginHost: PluginHost | null = null
+  private pluginHostRoot = ''
   private aiUndo = new AiUndoRingBuffer(20)
   private cachedDiscovery: { value: RuntimeDiscovery; at: number } | null = null
   private browserPromise: Promise<Browser> | null = null
@@ -549,6 +567,26 @@ export class LocalMcpBridge {
       this.engine = new DesignEngine(targetRoot)
     }
     return this.engine
+  }
+
+  private getLayoutStore(workspaceRoot?: string): LayoutStore {
+    const targetRoot = path.resolve(workspaceRoot ?? this.workspaceRoot)
+    if (!this.layoutStore || this.layoutStore.workspaceRoot !== targetRoot) {
+      this.layoutStore?.close()
+      this.layoutStore = new LayoutStore(targetRoot)
+    } else {
+      this.layoutStore.reloadFromDisk()
+    }
+    return this.layoutStore
+  }
+
+  private getPluginHost(workspaceRoot?: string): PluginHost {
+    const targetRoot = path.resolve(workspaceRoot ?? this.workspaceRoot)
+    if (!this.pluginHost || this.pluginHostRoot !== targetRoot) {
+      this.pluginHost = new PluginHost(targetRoot)
+      this.pluginHostRoot = targetRoot
+    }
+    return this.pluginHost
   }
 
   async resolveRuntime(forceRefresh = false): Promise<RuntimeDiscovery> {
@@ -601,10 +639,26 @@ export class LocalMcpBridge {
     }
     const engine = this.getEngine(discovery.workspaceRoot)
     engine.ensureLoaded()
+    const layoutStore = this.getLayoutStore(engine.workspaceRoot)
+    const rawArtifacts = engine.listArtifacts()
+    const placed = layoutStore.reconcileArtifacts(
+      rawArtifacts.map((a) => ({ id: a.id })),
+      false,
+    )
+    const byId = new Map(placed.map((p) => [p.id, p]))
     return {
       mode: 'headless',
       workspaceRoot: engine.workspaceRoot,
-      artifacts: engine.listArtifacts(),
+      artifacts: rawArtifacts.map((a) => {
+        const box = byId.get(a.id)
+        return {
+          ...a,
+          x: box?.x ?? 0,
+          y: box?.y ?? 0,
+          width: box?.width ?? DEFAULT_ARTBOARD_WIDTH,
+          height: box?.height ?? DEFAULT_ARTBOARD_HEIGHT,
+        }
+      }),
     }
   }
 
@@ -1106,11 +1160,12 @@ export class LocalMcpBridge {
   }
 
   async batchPatch(
-    artifactId: string,
+    artifactId: string | undefined,
     operations: readonly BatchPatchOperation[],
     intent: string,
+    position?: { x: number; y: number },
   ): Promise<BatchPatchResult> {
-    const safeId = validateArtifactId(artifactId)
+    const t0 = performance.now()
     if (!Array.isArray(operations) || operations.length === 0) {
       return {
         ok: false,
@@ -1132,6 +1187,28 @@ export class LocalMcpBridge {
       }
     }
 
+    const cloneOps = operations.filter((op) => op.op === 'clone_artboard')
+    const explicitArtifactId = typeof artifactId === 'string' && artifactId.trim().length > 0
+    let safeId = ''
+    if (explicitArtifactId) {
+      safeId = validateArtifactId(artifactId!)
+    } else if (cloneOps.length > 0) {
+      const candidate = typeof cloneOps[0]?.source === 'string' ? cloneOps[0].source.trim() : ''
+      if (!candidate) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: 0,
+          reason: 'clone_artboard requires valid "source" and "target" artifact ids.',
+          updatedFiles: [],
+        }
+      }
+      safeId = validateArtifactId(candidate)
+    } else {
+      throw new Error('Parameter "artifactId" must be a non-empty string unless operations includes clone_artboard.')
+    }
+
     const discovery = await this.resolveRuntime()
     const activeTokens = this.readActiveTokens(discovery)
     const hints: TokenHint[] = []
@@ -1147,7 +1224,12 @@ export class LocalMcpBridge {
         `http://127.0.0.1:${discovery.runtime.port}/api/frames/${encodeURIComponent(safeId)}/batch-patch`,
         {
           method: 'POST',
-          body: JSON.stringify({ operations, intent: cleanIntent }),
+          body: JSON.stringify({
+            operations,
+            intent: cleanIntent,
+            ...(position ? { position } : {}),
+            explicitArtifactId,
+          }),
         },
       )
       const diagnostics = await this.buildDiagnostics(discovery, cappedHints)
@@ -1156,33 +1238,229 @@ export class LocalMcpBridge {
 
     const engine = this.getEngine(discovery.workspaceRoot)
     engine.ensureLoaded()
-    const entry = engine.getArtifactEntry(safeId)
-    const beforeMap = new Map<string, string | null>()
-    if (entry) {
-      const candidates = [
-        entry.artifact.htmlPath,
-        ...findSiblingHtmlFiles(engine.artifactsDir, entry.artifact.name),
-        path.join(engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
-      ]
-      for (const candidate of candidates) {
-        const resolved = path.resolve(candidate)
-        if (beforeMap.has(resolved)) continue
-        beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+    const layoutStore = this.getLayoutStore(engine.workspaceRoot)
+
+    if (cloneOps.length === 0 && !position) {
+      const entry = engine.getArtifactEntry(safeId)
+      const beforeMap = new Map<string, string | null>()
+      if (entry) {
+        const candidates = [
+          entry.artifact.htmlPath,
+          ...findSiblingHtmlFiles(engine.artifactsDir, entry.artifact.name),
+          path.join(engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+        ]
+        for (const candidate of candidates) {
+          const resolved = path.resolve(candidate)
+          if (beforeMap.has(resolved)) continue
+          beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+        }
+      }
+
+      const { result, flushPromise } = engine.batchPatchArtifactImmediate(safeId, operations)
+      if (result.ok) {
+        const touched = new Map<string, string | null>()
+        for (const f of result.updatedFiles) {
+          const resolved = path.resolve(f)
+          touched.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+        }
+        if (touched.size > 0) this.aiUndo.push(cleanIntent, touched)
+      }
+      await flushPromise
+      const diagnostics = await this.buildDiagnostics(discovery, cappedHints)
+      return {
+        ...result,
+        durationMs: Number((performance.now() - t0).toFixed(3)),
+        diagnostics,
       }
     }
 
-    const { result, flushPromise } = engine.batchPatchArtifactImmediate(safeId, operations)
-    if (result.ok) {
-      const touched = new Map<string, string | null>()
-      for (const f of result.updatedFiles) {
-        const resolved = path.resolve(f)
-        touched.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+    const beforeMap = new Map<string, string | null>()
+    const resolvedLayoutPath = path.resolve(layoutStore.getFilePath())
+    beforeMap.set(resolvedLayoutPath, existsSync(resolvedLayoutPath) ? readFileSync(resolvedLayoutPath, 'utf8') : null)
+
+    const existingList = engine.listArtifacts()
+    const placedBoxes = layoutStore
+      .reconcileArtifacts(
+        existingList.map((a) => ({ id: a.id })),
+        false,
+      )
+      .map((p) => ({ id: p.id, x: p.x, width: p.width }))
+
+    const stagedWrites = new Map<string, string>()
+    const clonedArtifacts: NonNullable<BatchPatchResult['clonedArtifacts']> = []
+    const stagedArtifacts = new Map<string, { artifact: DesignArtifact; html: string }>()
+    const domOps: Array<{ op: BatchPatchOperation; originalIndex: number }> = []
+    let lastClonedId: string | null = null
+
+    for (let i = 0; i < operations.length; i += 1) {
+      const op = operations[i]!
+      if (op.op !== 'clone_artboard') {
+        domOps.push({ op, originalIndex: i })
+        continue
       }
-      if (touched.size > 0) this.aiUndo.push(cleanIntent, touched)
+      const sourceId = typeof op.source === 'string' ? op.source.trim() : ''
+      const targetId = typeof op.target === 'string' ? op.target.trim() : ''
+      const sourceInfo = sourceId ? artifactBaseName(`${sourceId}.html`) : null
+      const targetInfo = targetId ? artifactBaseName(`${targetId}.html`) : null
+      if (!sourceInfo || sourceInfo.id !== sourceId || !targetInfo || targetInfo.id !== targetId) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: i,
+          reason: `clone_artboard at index ${i} requires valid "source" and "target" artifact ids.`,
+          updatedFiles: [],
+        }
+      }
+
+      const sourceStaged = stagedArtifacts.get(sourceId)
+      const sourceEngine = engine.getArtifactEntry(sourceId)
+      const sourceHtml = sourceStaged?.html ?? sourceEngine?.html
+      if (sourceHtml === undefined) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: i,
+          reason: `Source artifact "${sourceId}" not found for clone_artboard.`,
+          updatedFiles: [],
+        }
+      }
+
+      const targetHtmlPath = path.resolve(path.join(engine.artifactsDir, `${targetId}.html`))
+      if (!beforeMap.has(targetHtmlPath)) {
+        beforeMap.set(targetHtmlPath, existsSync(targetHtmlPath) ? readFileSync(targetHtmlPath, 'utf8') : null)
+      }
+      stagedWrites.set(targetHtmlPath, sourceHtml)
+
+      const sourceDataPath = path.join(engine.artifactsDir, `${sourceInfo.baseName}.data.yaml`)
+      let targetDataPath: string | undefined
+      if (sourceInfo.baseName !== targetInfo.baseName && existsSync(sourceDataPath)) {
+        targetDataPath = path.resolve(path.join(engine.artifactsDir, `${targetInfo.baseName}.data.yaml`))
+        if (!beforeMap.has(targetDataPath)) {
+          beforeMap.set(targetDataPath, existsSync(targetDataPath) ? readFileSync(targetDataPath, 'utf8') : null)
+        }
+        stagedWrites.set(targetDataPath, readFileSync(sourceDataPath, 'utf8'))
+      }
+
+      const explicitPos = op.position ?? (cloneOps.length === 1 ? position : undefined)
+      const pos =
+        explicitPos && Number.isFinite(explicitPos.x) && Number.isFinite(explicitPos.y)
+          ? { x: explicitPos.x, y: explicitPos.y }
+          : computeAutoPlacement(placedBoxes)
+
+      placedBoxes.push({ id: targetId, x: pos.x, width: DEFAULT_ARTBOARD_WIDTH })
+      const targetArtifact: DesignArtifact = {
+        id: targetInfo.id,
+        name: targetInfo.baseName,
+        projection: targetInfo.projection,
+        htmlPath: targetHtmlPath,
+        ...(targetDataPath ? { dataPath: targetDataPath } : {}),
+        sha256: '',
+      }
+      stagedArtifacts.set(targetId, { artifact: targetArtifact, html: sourceHtml })
+      clonedArtifacts.push({
+        source: sourceId,
+        target: targetId,
+        x: pos.x,
+        y: pos.y,
+        width: DEFAULT_ARTBOARD_WIDTH,
+        height: DEFAULT_ARTBOARD_HEIGHT,
+      })
+      lastClonedId = targetId
     }
-    await flushPromise
+
+    const domTargetId = lastClonedId && (!explicitArtifactId || safeId === cloneOps[0]?.source) ? lastClonedId : safeId
+    if (domOps.length > 0) {
+      const stagedTarget = stagedArtifacts.get(domTargetId)
+      const existingTarget = engine.getArtifactEntry(domTargetId)
+      const targetArtifact = stagedTarget?.artifact ?? existingTarget?.artifact
+      const targetHtml = stagedTarget?.html ?? existingTarget?.html
+      if (!targetArtifact || targetHtml === undefined) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: domOps[0]!.originalIndex,
+          reason: `Artifact "${domTargetId}" not found.`,
+          updatedFiles: [],
+        }
+      }
+
+      const candidatePaths = [
+        targetArtifact.htmlPath,
+        ...findSiblingHtmlFiles(engine.artifactsDir, targetArtifact.name),
+        path.join(engine.artifactsDir, `${targetArtifact.name}.data.yaml`),
+      ]
+      for (const cp of candidatePaths) {
+        const resolved = path.resolve(cp)
+        if (!beforeMap.has(resolved)) {
+          beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+        }
+      }
+
+      const domResult = applyBatchDomPatch({
+        artifact: targetArtifact,
+        html: targetHtml,
+        operations: domOps.map((d) => d.op),
+        artifactsDir: engine.artifactsDir,
+        writeFile: (absPath, content) => {
+          stagedWrites.set(path.resolve(absPath), content)
+        },
+      })
+      if (!domResult.ok) {
+        const mappedFailedIndex =
+          domResult.failedIndex !== undefined
+            ? (domOps[domResult.failedIndex]?.originalIndex ?? domResult.failedIndex)
+            : undefined
+        return {
+          ...domResult,
+          ...(mappedFailedIndex !== undefined ? { failedIndex: mappedFailedIndex } : {}),
+        }
+      }
+    }
+
+    const flushes: Promise<void>[] = []
+    const updatedFiles: string[] = []
+    for (const [absPath, content] of stagedWrites) {
+      engine.recordSelfWrite(absPath, content)
+      engine.reloadFromDiskFile(absPath, content)
+      updatedFiles.push(absPath)
+      flushes.push(flushFileToDisk(absPath, content))
+    }
+
+    const layoutUpdates: Record<string, { x: number; y: number }> = {}
+    for (const cloned of clonedArtifacts) {
+      layoutUpdates[cloned.target] = { x: cloned.x, y: cloned.y }
+    }
+    if (cloneOps.length === 0 && position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+      layoutUpdates[safeId] = { x: position.x, y: position.y }
+    }
+    if (Object.keys(layoutUpdates).length > 0) {
+      layoutStore.setPositions(layoutUpdates, false)
+      updatedFiles.push(resolvedLayoutPath)
+      flushes.push(layoutStore.flushNow())
+    }
+
+    const touched = new Map<string, string | null>()
+    for (const resolved of updatedFiles) {
+      touched.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+    }
+    if (touched.size > 0) {
+      this.aiUndo.push(cleanIntent, touched)
+    }
+
+    await Promise.all(flushes)
     const diagnostics = await this.buildDiagnostics(discovery, cappedHints)
-    return { ...result, diagnostics }
+    return {
+      ok: true,
+      disposition: 'CARRIED',
+      appliedCount: operations.length,
+      updatedFiles,
+      ...(clonedArtifacts.length > 0 ? { clonedArtifacts } : {}),
+      durationMs: Number((performance.now() - t0).toFixed(3)),
+      diagnostics,
+    }
   }
 
   async undoLastAiEdit(): Promise<{
@@ -1206,10 +1484,21 @@ export class LocalMcpBridge {
       }
     }
     const engine = this.getEngine(discovery.workspaceRoot)
+    const layoutStore = this.getLayoutStore(engine.workspaceRoot)
+    const layoutFilePath = path.resolve(layoutStore.getFilePath())
     const flushes: Promise<void>[] = []
     const revertedFiles: string[] = []
     for (const [absPath, beforeContent] of snapshot.files) {
       revertedFiles.push(absPath)
+      if (path.resolve(absPath) === layoutFilePath) {
+        layoutStore.applyRawSnapshot(beforeContent)
+        if (beforeContent === null) {
+          rmSync(absPath, { force: true })
+        } else {
+          flushes.push(flushFileToDisk(absPath, beforeContent))
+        }
+        continue
+      }
       engine.reloadFromDiskFile(absPath, beforeContent)
       if (beforeContent === null) {
         engine.deleteFileImmediate(absPath)
@@ -1574,11 +1863,197 @@ export class LocalMcpBridge {
     })
   }
 
+  async getPluginContract(): Promise<{
+    mode: 'live' | 'headless'
+    version: string
+    contract: string
+  }> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ version: string; contract: string }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/plugins/contract`,
+      )
+      return { mode: 'live', version: res.version, contract: res.contract }
+    }
+    const host = this.getPluginHost(discovery.workspaceRoot)
+    return {
+      mode: 'headless',
+      version: '1.0',
+      contract: host.getContractText(discovery.workspaceRoot),
+    }
+  }
+
+  async listPlugins(): Promise<{
+    mode: 'live' | 'headless'
+    config: PluginConfig
+    plugins: PluginSummary[]
+  }> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ config: PluginConfig; plugins: PluginSummary[] }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/plugins`,
+      )
+      return { mode: 'live', config: res.config, plugins: res.plugins }
+    }
+    const host = this.getPluginHost(discovery.workspaceRoot)
+    const plugins = await host.reload(discovery.workspaceRoot)
+    return {
+      mode: 'headless',
+      config: host.getConfig(),
+      plugins,
+    }
+  }
+
+  async readPlugin(id: string): Promise<{
+    mode: 'live' | 'headless'
+    id: string
+    name: string
+    sourcePath: string
+    source: string
+    ok: boolean
+    error?: string
+  }> {
+    const cleanId = id.trim().replace(/\.ts$/i, '')
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(cleanId)) {
+      throw new Error(`Invalid plugin id "${id}".`)
+    }
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{
+        id: string
+        name: string
+        sourcePath: string
+        source: string
+        ok: boolean
+        error?: string
+      }>(`http://127.0.0.1:${discovery.runtime.port}/api/plugins/${encodeURIComponent(cleanId)}/source`)
+      return { mode: 'live', ...res }
+    }
+    const host = this.getPluginHost(discovery.workspaceRoot)
+    await host.reload(discovery.workspaceRoot)
+    const record = host.get(cleanId)
+    if (!record) {
+      throw new Error(`Plugin "${cleanId}" not found.`)
+    }
+    return {
+      mode: 'headless',
+      id: record.summary.id,
+      name: record.summary.name,
+      sourcePath: record.summary.sourcePath,
+      source: record.source,
+      ok: record.summary.ok,
+      ...(record.summary.error ? { error: record.summary.error } : {}),
+    }
+  }
+
+  async writePlugin(params: { id: string; code: string; enable?: boolean }): Promise<{
+    ok: boolean
+    mode: 'live' | 'headless'
+    plugin?: PluginSummary
+    config: PluginConfig
+    plugins: PluginSummary[]
+    error?: string
+    diagnostics?: PluginCompileDiagnostic[]
+  }> {
+    const cleanId = params.id.trim().replace(/\.ts$/i, '')
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(cleanId)) {
+      throw new Error(`Invalid plugin id "${params.id}".`)
+    }
+    const discovery = await this.resolveRuntime()
+    const compiled = await compilePluginCodeInMemory(cleanId, params.code, discovery.workspaceRoot)
+    if (!compiled.ok) {
+      return {
+        ok: false,
+        mode: discovery.mode,
+        config: this.getPluginHost(discovery.workspaceRoot).getConfig(),
+        plugins: this.getPluginHost(discovery.workspaceRoot).list(),
+        error: compiled.error ?? `Failed to compile plugin "${cleanId}".`,
+        diagnostics: compiled.diagnostics,
+      }
+    }
+
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await fetch(`http://127.0.0.1:${discovery.runtime.port}/api/plugins/${encodeURIComponent(cleanId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: params.code,
+          ...(params.enable !== undefined ? { enable: params.enable } : {}),
+        }),
+        signal: AbortSignal.timeout(5000),
+      })
+      const body = (await res.json()) as {
+        ok: boolean
+        plugin?: PluginSummary
+        config?: PluginConfig
+        plugins?: PluginSummary[]
+        error?: string
+        diagnostics?: PluginCompileDiagnostic[]
+      }
+      return {
+        ok: body.ok,
+        mode: 'live',
+        ...(body.plugin ? { plugin: body.plugin } : {}),
+        config: body.config ?? { enabled: [], disabled: [] },
+        plugins: body.plugins ?? [],
+        ...(body.error ? { error: body.error } : {}),
+        ...(body.diagnostics ? { diagnostics: body.diagnostics } : {}),
+      }
+    }
+
+    const host = this.getPluginHost(discovery.workspaceRoot)
+    const out = await host.writePlugin(cleanId, params.code, params.enable)
+    return {
+      ok: out.ok,
+      mode: 'headless',
+      ...(out.plugin ? { plugin: out.plugin } : {}),
+      config: out.config,
+      plugins: out.plugins,
+      ...(out.error ? { error: out.error } : {}),
+      ...(out.diagnostics ? { diagnostics: out.diagnostics } : {}),
+    }
+  }
+
+  async togglePlugin(
+    id: string,
+    enabled: boolean,
+  ): Promise<{
+    mode: 'live' | 'headless'
+    config: PluginConfig
+    plugins: PluginSummary[]
+  }> {
+    const cleanId = id.trim().replace(/\.ts$/i, '')
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ config: PluginConfig; plugins: PluginSummary[] }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/plugins/toggle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ id: cleanId, enabled }),
+        },
+      )
+      return { mode: 'live', config: res.config, plugins: res.plugins }
+    }
+    const host = this.getPluginHost(discovery.workspaceRoot)
+    await host.reload(discovery.workspaceRoot)
+    const res = await host.togglePlugin(cleanId, enabled)
+    return {
+      mode: 'headless',
+      config: res.config,
+      plugins: res.plugins,
+    }
+  }
+
   async close(): Promise<void> {
     if (this.engine) {
       this.engine.close()
       this.engine = null
     }
+    if (this.layoutStore) {
+      this.layoutStore.close()
+      this.layoutStore = null
+    }
+    this.pluginHost = null
     if (this.browserPromise) {
       const pending = this.browserPromise
       this.browserPromise = null

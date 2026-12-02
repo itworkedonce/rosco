@@ -654,7 +654,7 @@ async function main(): Promise<void> {
     // -------------------------------------------------------------------------
     const pluginsRes = await fetchJson<{ plugins: PluginSummary[] }>(`${baseUrl}/api/plugins`)
     assert.equal(pluginsRes.status, 200)
-    assert.equal(pluginsRes.data.plugins.length, 5, 'Expected 5 Omarchy starter plugins loaded')
+    assert.ok(pluginsRes.data.plugins.length >= 5, 'Expected >= 5 starter plugins loaded')
     assert.ok(
       pluginsRes.data.plugins.every((p) => p.ok),
       'All 5 starter plugins must compile cleanly in memory',
@@ -679,8 +679,8 @@ async function main(): Promise<void> {
     )
     assert.equal(
       reloadRes.data.plugins.filter((p) => p.ok).length,
-      5,
-      'Expected all 5 healthy plugins to keep running alongside broken plugin',
+      pluginsRes.data.plugins.length,
+      'Expected all healthy plugins to keep running alongside broken plugin',
     )
 
     const sourceRes = await fetchJson<{

@@ -8,6 +8,7 @@ import {
   DebouncedHashGuardedWriter,
   DesignEngine,
   STARTER_ARTIFACT_HTML,
+  applyBatchDomPatch,
   applyDomPatch,
   artifactBaseName,
   checkTokens,
@@ -19,6 +20,7 @@ import {
   type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
+import { LayoutStore, computeAutoPlacement } from './layoutStore.ts'
 import type {
   BatchPatchOperation,
   BatchPatchResult,
@@ -79,7 +81,6 @@ const ENGINE_ACTOR: Actor = {
 }
 const DEFAULT_FRAME_WIDTH = 960
 const DEFAULT_FRAME_HEIGHT = 640
-const DEFAULT_FRAME_GAP = 80
 
 export interface StoredAsset {
   id: string
@@ -157,6 +158,7 @@ class LocalStore {
   private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
   private aiUndo = new AiUndoRingBuffer(20)
   private debouncedWriter: DebouncedHashGuardedWriter | null = null
+  private layoutStore: LayoutStore | null = null
 
   onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
     this.broadcastListeners.add(listener)
@@ -196,23 +198,30 @@ class LocalStore {
 
     const engine = new DesignEngine(resolvedRoot)
     this.engine = engine
+    const layoutStore = new LayoutStore(resolvedRoot)
+    this.layoutStore = layoutStore
 
     const now = Date.now()
     const artifacts = engine.listArtifacts()
+    const placed = layoutStore.reconcileArtifacts(
+      artifacts.map((a) => ({ id: a.id, width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT })),
+      true,
+    )
     const frames: Frame[] = []
 
     for (let i = 0; i < artifacts.length; i++) {
       const artifact = artifacts[i]!
+      const pos = placed[i] ?? { x: 0, y: 0, width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT }
       const entry = engine.getArtifactEntry(artifact.id)
       const frame: Frame = {
         id: artifact.id,
         canvasId: DEFAULT_CANVAS_ID,
         pageId: DEFAULT_PAGE_ID,
         name: artifact.id,
-        x: 120 + i * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
-        y: 120,
-        width: DEFAULT_FRAME_WIDTH,
-        height: DEFAULT_FRAME_HEIGHT,
+        x: pos.x,
+        y: pos.y,
+        width: pos.width,
+        height: pos.height,
         html: entry?.html ?? '',
         createdAt: now,
         updatedAt: now,
@@ -262,13 +271,16 @@ class LocalStore {
             })
           } else {
             const z = frontOf(canvas.frames)
+            const pos = this.layoutStore
+              ? this.layoutStore.ensureArtifactPlaced(event.artifact.id, canvas.frames, true)
+              : computeAutoPlacement(canvas.frames)
             const created: Frame = {
               id: event.artifact.id,
               canvasId: DEFAULT_CANVAS_ID,
               pageId: DEFAULT_PAGE_ID,
               name: event.artifact.id,
-              x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
-              y: 120,
+              x: pos.x,
+              y: pos.y,
               width: DEFAULT_FRAME_WIDTH,
               height: DEFAULT_FRAME_HEIGHT,
               html: event.html,
@@ -290,6 +302,7 @@ class LocalStore {
           break
         }
         case 'artifact:deleted': {
+          this.layoutStore?.removeArtifact(event.artifactId, true)
           const idx = canvas.frames.findIndex((f) => f.id === event.artifactId)
           if (idx !== -1) {
             canvas.frames.splice(idx, 1)
@@ -345,6 +358,10 @@ class LocalStore {
     if (this.debouncedWriter) {
       this.debouncedWriter.close()
       this.debouncedWriter = null
+    }
+    if (this.layoutStore) {
+      this.layoutStore.close()
+      this.layoutStore = null
     }
     if (this.engineUnsub) {
       this.engineUnsub()
@@ -560,7 +577,103 @@ class LocalStore {
   }
 
   listArtifacts(): DesignArtifact[] {
-    return this.engine ? this.engine.listArtifacts() : []
+    if (!this.engine) return []
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    const frameById = new Map((canvas?.frames ?? []).map((f) => [f.id, f]))
+    return this.engine.listArtifacts().map((art) => {
+      const frame = frameById.get(art.id)
+      const persisted = this.layoutStore?.getFramePosition(art.id)
+      const x = frame?.x ?? persisted?.x ?? 0
+      const y = frame?.y ?? persisted?.y ?? 0
+      const width = frame?.width ?? DEFAULT_FRAME_WIDTH
+      const height = frame?.height ?? DEFAULT_FRAME_HEIGHT
+      return {
+        ...art,
+        x,
+        y,
+        width,
+        height,
+      }
+    })
+  }
+
+  getLayoutPositions(): Record<string, { x: number; y: number }> {
+    return this.layoutStore ? this.layoutStore.getPositions() : {}
+  }
+
+  async flushLayoutNow(): Promise<void> {
+    if (this.layoutStore) {
+      await this.layoutStore.flushNow()
+    }
+  }
+
+  async patchLayout(input: {
+    positions?: Record<string, { x: number; y: number }>
+    frameId?: string
+    x?: number
+    y?: number
+  }): Promise<{
+    positions: Record<string, { x: number; y: number }>
+    frames: Array<{ id: string; x: number; y: number }>
+  }> {
+    const updates: Record<string, { x: number; y: number }> = {}
+    if (input.positions && typeof input.positions === 'object') {
+      for (const [key, pos] of Object.entries(input.positions)) {
+        if (
+          pos &&
+          typeof pos.x === 'number' &&
+          Number.isFinite(pos.x) &&
+          typeof pos.y === 'number' &&
+          Number.isFinite(pos.y)
+        ) {
+          updates[key] = { x: pos.x, y: pos.y }
+        }
+      }
+    }
+    if (
+      typeof input.frameId === 'string' &&
+      input.frameId.trim() &&
+      typeof input.x === 'number' &&
+      Number.isFinite(input.x) &&
+      typeof input.y === 'number' &&
+      Number.isFinite(input.y)
+    ) {
+      updates[input.frameId.trim()] = { x: input.x, y: input.y }
+    }
+
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    const changedFrames: Array<{ id: string; x: number; y: number }> = []
+    const now = Date.now()
+
+    if (this.layoutStore) {
+      this.layoutStore.setPositions(updates, false)
+      await this.layoutStore.flushNow()
+    }
+
+    if (canvas) {
+      for (const [key, pos] of Object.entries(updates)) {
+        const cleanId = key.replace(/^(?:design-system\/)?artifacts\//, '').replace(/\.html$/i, '')
+        const frame = canvas.frames.find((f) => f.id === cleanId || f.id === key)
+        if (frame) {
+          frame.x = pos.x
+          frame.y = pos.y
+          frame.updatedAt = now
+          changedFrames.push({ id: frame.id, x: frame.x, y: frame.y })
+        }
+      }
+      if (changedFrames.length > 0) {
+        canvas.updatedAt = now
+      }
+    }
+
+    const positions = this.getLayoutPositions()
+    this.emitBroadcast(DEFAULT_CANVAS_ID, {
+      type: 'layout:updated',
+      positions,
+      frames: changedFrames,
+    })
+
+    return { positions, frames: changedFrames }
   }
 
   getArtifactDetails(id: string): {
@@ -603,13 +716,16 @@ class LocalStore {
         })
       } else {
         const z = frontOf(canvas.frames)
+        const pos = this.layoutStore
+          ? this.layoutStore.ensureArtifactPlaced(entry.artifact.id, canvas.frames, true)
+          : computeAutoPlacement(canvas.frames)
         const created: Frame = {
           id: entry.artifact.id,
           canvasId: DEFAULT_CANVAS_ID,
           pageId: DEFAULT_PAGE_ID,
           name: entry.artifact.id,
-          x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
-          y: 120,
+          x: pos.x,
+          y: pos.y,
           width: DEFAULT_FRAME_WIDTH,
           height: DEFAULT_FRAME_HEIGHT,
           html: entry.html,
@@ -676,13 +792,16 @@ class LocalStore {
       })
     } else {
       const z = frontOf(canvas.frames)
+      const pos = this.layoutStore
+        ? this.layoutStore.ensureArtifactPlaced(frameId, canvas.frames, true)
+        : computeAutoPlacement(canvas.frames)
       const created: Frame = {
         id: frameId,
         canvasId: DEFAULT_CANVAS_ID,
         pageId: DEFAULT_PAGE_ID,
         name: frameId,
-        x: 120 + canvas.frames.length * (DEFAULT_FRAME_WIDTH + DEFAULT_FRAME_GAP),
-        y: 120,
+        x: pos.x,
+        y: pos.y,
         width: DEFAULT_FRAME_WIDTH,
         height: DEFAULT_FRAME_HEIGHT,
         html,
@@ -1003,35 +1122,59 @@ class LocalStore {
     frameId: string,
     operations: readonly BatchPatchOperation[],
     intent: string,
+    options?: { position?: { x: number; y: number }; explicitArtifactId?: boolean },
   ): Promise<BatchPatchResult> {
-    const entry = this.engine?.getArtifactEntry(frameId)
-    if (!this.engine || !entry) {
+    const t0 = performance.now()
+    if (!this.engine) {
       return {
         ok: false,
         disposition: 'REFUSED',
         appliedCount: 0,
         failedIndex: 0,
-        reason: `Artifact "${frameId}" not found.`,
+        reason: 'Design engine is not initialized.',
+        updatedFiles: [],
+      }
+    }
+    const cleanIntent = intent.trim()
+    if (!cleanIntent) {
+      return {
+        ok: false,
+        disposition: 'REFUSED',
+        appliedCount: 0,
+        failedIndex: 0,
+        reason: 'batch_patch requires a non-empty intent.',
         updatedFiles: [],
       }
     }
 
-    const candidatePaths = [
-      entry.artifact.htmlPath,
-      ...findSiblingHtmlFiles(this.engine.artifactsDir, entry.artifact.name),
-      path.join(this.engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
-    ]
-    const beforeMap = new Map<string, string | null>()
-    for (const candidatePath of candidatePaths) {
-      const resolved = path.resolve(candidatePath)
-      if (beforeMap.has(resolved)) continue
-      beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
-    }
+    const cloneOps = operations.filter((op) => op.op === 'clone_artboard')
+    if (cloneOps.length === 0 && !options?.position) {
+      const entry = this.engine.getArtifactEntry(frameId)
+      if (!entry) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: 0,
+          reason: `Artifact "${frameId}" not found.`,
+          updatedFiles: [],
+        }
+      }
 
-    const { result, flushPromise } = this.engine.batchPatchArtifactImmediate(frameId, operations)
-    if (result.ok) {
-      const cleanIntent = intent.trim()
-      if (cleanIntent) {
+      const candidatePaths = [
+        entry.artifact.htmlPath,
+        ...findSiblingHtmlFiles(this.engine.artifactsDir, entry.artifact.name),
+        path.join(this.engine.artifactsDir, `${entry.artifact.name}.data.yaml`),
+      ]
+      const beforeMap = new Map<string, string | null>()
+      for (const candidatePath of candidatePaths) {
+        const resolved = path.resolve(candidatePath)
+        if (beforeMap.has(resolved)) continue
+        beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+      }
+
+      const { result, flushPromise } = this.engine.batchPatchArtifactImmediate(frameId, operations)
+      if (result.ok) {
         const updatedSet = new Set(result.updatedFiles.map((f) => path.resolve(f)))
         const touchedMap = new Map<string, string | null>()
         for (const resolved of updatedSet) {
@@ -1048,36 +1191,311 @@ class LocalStore {
           this.aiUndo.push(cleanIntent, touchedMap)
           this.broadcastAiUndo()
         }
-      }
 
-      const now = Date.now()
-      const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
-      if (canvas) {
-        const broadcastedFrames = new Set<string>()
-        for (const updatedPath of result.updatedFiles) {
-          const resolved = path.resolve(updatedPath)
-          for (const candidate of canvas.frames) {
-            if (broadcastedFrames.has(candidate.id)) continue
-            const candEntry = this.engine.getArtifactEntry(candidate.id)
-            if (candEntry && path.resolve(candEntry.artifact.htmlPath) === resolved) {
-              candidate.html = candEntry.html
-              candidate.updatedAt = now
-              candidate.updatedBy = DEFAULT_ACTOR_NAME
-              canvas.updatedAt = now
-              broadcastedFrames.add(candidate.id)
-              this.emitBroadcast(DEFAULT_CANVAS_ID, {
-                type: 'frame:updated',
-                frame: candidate,
-                actor: ENGINE_ACTOR,
-              })
+        const now = Date.now()
+        const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+        if (canvas) {
+          const broadcastedFrames = new Set<string>()
+          for (const updatedPath of result.updatedFiles) {
+            const resolved = path.resolve(updatedPath)
+            for (const candidate of canvas.frames) {
+              if (broadcastedFrames.has(candidate.id)) continue
+              const candEntry = this.engine.getArtifactEntry(candidate.id)
+              if (candEntry && path.resolve(candEntry.artifact.htmlPath) === resolved) {
+                candidate.html = candEntry.html
+                candidate.updatedAt = now
+                candidate.updatedBy = DEFAULT_ACTOR_NAME
+                canvas.updatedAt = now
+                broadcastedFrames.add(candidate.id)
+                this.emitBroadcast(DEFAULT_CANVAS_ID, {
+                  type: 'frame:updated',
+                  frame: candidate,
+                  actor: ENGINE_ACTOR,
+                })
+              }
             }
           }
         }
       }
+
+      await flushPromise
+      return { ...result, durationMs: Number((performance.now() - t0).toFixed(3)) }
     }
 
-    await flushPromise
-    return result
+    // Extended batch_patch with clone_artboard and/or artboard position updates.
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    const beforeMap = new Map<string, string | null>()
+    const layoutPath = this.layoutStore?.getFilePath() ?? path.join(this.workspaceRoot, '.canvas', 'layout.json')
+    const resolvedLayoutPath = path.resolve(layoutPath)
+    beforeMap.set(resolvedLayoutPath, existsSync(resolvedLayoutPath) ? readFileSync(resolvedLayoutPath, 'utf8') : null)
+
+    const stagedWrites = new Map<string, string>()
+    const clonedArtifacts: NonNullable<BatchPatchResult['clonedArtifacts']> = []
+    const placedBoxes: Array<{ id: string; x: number; width: number }> = (canvas?.frames ?? []).map((f) => ({
+      id: f.id,
+      x: f.x,
+      width: f.width,
+    }))
+    const stagedArtifacts = new Map<string, { artifact: DesignArtifact; html: string }>()
+    const domOps: Array<{ op: BatchPatchOperation; originalIndex: number }> = []
+    let lastClonedId: string | null = null
+
+    for (let i = 0; i < operations.length; i++) {
+      const op = operations[i]!
+      if (op.op !== 'clone_artboard') {
+        domOps.push({ op, originalIndex: i })
+        continue
+      }
+
+      const sourceId = typeof op.source === 'string' ? op.source.trim() : ''
+      const targetId = typeof op.target === 'string' ? op.target.trim() : ''
+      const sourceInfo = sourceId ? artifactBaseName(`${sourceId}.html`) : null
+      const targetInfo = targetId ? artifactBaseName(`${targetId}.html`) : null
+      if (!sourceInfo || sourceInfo.id !== sourceId || !targetInfo || targetInfo.id !== targetId) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: i,
+          reason: `clone_artboard at index ${i} requires valid "source" and "target" artifact ids.`,
+          updatedFiles: [],
+        }
+      }
+
+      const sourceStaged = stagedArtifacts.get(sourceId)
+      const sourceEngine = this.engine.getArtifactEntry(sourceId)
+      const sourceHtml = sourceStaged?.html ?? sourceEngine?.html
+      if (sourceHtml === undefined) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: i,
+          reason: `Source artifact "${sourceId}" not found for clone_artboard.`,
+          updatedFiles: [],
+        }
+      }
+
+      const targetHtmlPath = path.resolve(path.join(this.engine.artifactsDir, `${targetId}.html`))
+      if (!beforeMap.has(targetHtmlPath)) {
+        beforeMap.set(targetHtmlPath, existsSync(targetHtmlPath) ? readFileSync(targetHtmlPath, 'utf8') : null)
+      }
+      stagedWrites.set(targetHtmlPath, sourceHtml)
+
+      const sourceDataPath = path.join(this.engine.artifactsDir, `${sourceInfo.baseName}.data.yaml`)
+      let targetDataPath: string | undefined
+      if (sourceInfo.baseName !== targetInfo.baseName && existsSync(sourceDataPath)) {
+        targetDataPath = path.resolve(path.join(this.engine.artifactsDir, `${targetInfo.baseName}.data.yaml`))
+        if (!beforeMap.has(targetDataPath)) {
+          beforeMap.set(targetDataPath, existsSync(targetDataPath) ? readFileSync(targetDataPath, 'utf8') : null)
+        }
+        stagedWrites.set(targetDataPath, readFileSync(sourceDataPath, 'utf8'))
+      }
+
+      const explicitPos = op.position ?? (cloneOps.length === 1 ? options?.position : undefined)
+      const pos =
+        explicitPos && Number.isFinite(explicitPos.x) && Number.isFinite(explicitPos.y)
+          ? { x: explicitPos.x, y: explicitPos.y }
+          : computeAutoPlacement(placedBoxes)
+
+      const sourceFrame = canvas?.frames.find((f) => f.id === sourceId)
+      const width = sourceFrame?.width ?? DEFAULT_FRAME_WIDTH
+      const height = sourceFrame?.height ?? DEFAULT_FRAME_HEIGHT
+      placedBoxes.push({ id: targetId, x: pos.x, width })
+
+      const targetArtifact: DesignArtifact = {
+        id: targetInfo.id,
+        name: targetInfo.baseName,
+        projection: targetInfo.projection,
+        htmlPath: targetHtmlPath,
+        ...(targetDataPath ? { dataPath: targetDataPath } : {}),
+        sha256: '',
+      }
+      stagedArtifacts.set(targetId, { artifact: targetArtifact, html: sourceHtml })
+      clonedArtifacts.push({ source: sourceId, target: targetId, x: pos.x, y: pos.y, width, height })
+      lastClonedId = targetId
+    }
+
+    const domTargetId =
+      lastClonedId && (!options?.explicitArtifactId || frameId === cloneOps[0]?.source) ? lastClonedId : frameId
+
+    if (domOps.length > 0) {
+      const stagedTarget = stagedArtifacts.get(domTargetId)
+      const existingTarget = this.engine.getArtifactEntry(domTargetId)
+      const targetArtifact = stagedTarget?.artifact ?? existingTarget?.artifact
+      const targetHtml = stagedTarget?.html ?? existingTarget?.html
+      if (!targetArtifact || targetHtml === undefined) {
+        return {
+          ok: false,
+          disposition: 'REFUSED',
+          appliedCount: 0,
+          failedIndex: domOps[0]!.originalIndex,
+          reason: `Artifact "${domTargetId}" not found.`,
+          updatedFiles: [],
+        }
+      }
+
+      const candidatePaths = [
+        targetArtifact.htmlPath,
+        ...findSiblingHtmlFiles(this.engine.artifactsDir, targetArtifact.name),
+        path.join(this.engine.artifactsDir, `${targetArtifact.name}.data.yaml`),
+      ]
+      for (const cp of candidatePaths) {
+        const resolved = path.resolve(cp)
+        if (!beforeMap.has(resolved)) {
+          beforeMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+        }
+      }
+
+      const domResult = applyBatchDomPatch({
+        artifact: targetArtifact,
+        html: targetHtml,
+        operations: domOps.map((d) => d.op),
+        artifactsDir: this.engine.artifactsDir,
+        writeFile: (absPath, content) => {
+          stagedWrites.set(path.resolve(absPath), content)
+        },
+      })
+      if (!domResult.ok) {
+        const mappedFailedIndex =
+          domResult.failedIndex !== undefined
+            ? (domOps[domResult.failedIndex]?.originalIndex ?? domResult.failedIndex)
+            : undefined
+        return {
+          ...domResult,
+          ...(mappedFailedIndex !== undefined ? { failedIndex: mappedFailedIndex } : {}),
+        }
+      }
+    }
+
+    // Apply all staged file writes in memory and disk.
+    const flushes: Promise<void>[] = []
+    const updatedFiles: string[] = []
+    for (const [absPath, content] of stagedWrites) {
+      this.engine.recordSelfWrite(absPath, content)
+      this.engine.reloadFromDiskFile(absPath, content)
+      updatedFiles.push(absPath)
+      flushes.push(flushFileToDisk(absPath, content))
+    }
+
+    // Update layoutStore & canvas frames.
+    const layoutUpdates: Record<string, { x: number; y: number }> = {}
+    for (const cloned of clonedArtifacts) {
+      layoutUpdates[cloned.target] = { x: cloned.x, y: cloned.y }
+    }
+    if (
+      cloneOps.length === 0 &&
+      options?.position &&
+      Number.isFinite(options.position.x) &&
+      Number.isFinite(options.position.y)
+    ) {
+      layoutUpdates[frameId] = { x: options.position.x, y: options.position.y }
+    }
+
+    const layoutChanged = Object.keys(layoutUpdates).length > 0
+    if (layoutChanged && this.layoutStore) {
+      this.layoutStore.setPositions(layoutUpdates, false)
+      updatedFiles.push(resolvedLayoutPath)
+      flushes.push(this.layoutStore.flushNow())
+    }
+
+    const touchedMap = new Map<string, string | null>()
+    for (const resolved of updatedFiles) {
+      touchedMap.set(resolved, beforeMap.has(resolved) ? beforeMap.get(resolved)! : null)
+    }
+    if (touchedMap.size > 0) {
+      this.aiUndo.push(cleanIntent, touchedMap)
+      this.broadcastAiUndo()
+    }
+
+    const now = Date.now()
+    if (canvas) {
+      for (const cloned of clonedArtifacts) {
+        const entry = this.engine.getArtifactEntry(cloned.target)
+        const html =
+          entry?.html ??
+          stagedWrites.get(path.resolve(path.join(this.engine.artifactsDir, `${cloned.target}.html`))) ??
+          ''
+        const existing = canvas.frames.find((f) => f.id === cloned.target)
+        if (existing) {
+          existing.x = cloned.x
+          existing.y = cloned.y
+          existing.html = html
+          existing.updatedAt = now
+          existing.updatedBy = DEFAULT_ACTOR_NAME
+          this.emitBroadcast(DEFAULT_CANVAS_ID, { type: 'frame:updated', frame: existing, actor: ENGINE_ACTOR })
+        } else {
+          const z = frontOf(canvas.frames)
+          const created: Frame = {
+            id: cloned.target,
+            canvasId: DEFAULT_CANVAS_ID,
+            pageId: DEFAULT_PAGE_ID,
+            name: cloned.target,
+            x: cloned.x,
+            y: cloned.y,
+            width: cloned.width,
+            height: cloned.height,
+            html,
+            createdAt: now,
+            updatedAt: now,
+            updatedBy: DEFAULT_ACTOR_NAME,
+            ...(z !== undefined ? { z } : {}),
+          }
+          canvas.frames.push(created)
+          canvas.frames.sort(byStack)
+          this.frameIndex.set(created.id, DEFAULT_CANVAS_ID)
+          this.emitBroadcast(DEFAULT_CANVAS_ID, { type: 'frame:created', frame: created, actor: ENGINE_ACTOR })
+        }
+      }
+
+      if (cloneOps.length === 0 && options?.position) {
+        const targetFrame = canvas.frames.find((f) => f.id === frameId)
+        if (targetFrame) {
+          targetFrame.x = options.position.x
+          targetFrame.y = options.position.y
+          targetFrame.updatedAt = now
+        }
+      }
+
+      const clonedIdSet = new Set(clonedArtifacts.map((c) => c.target))
+      for (const updatedPath of updatedFiles) {
+        if (updatedPath === resolvedLayoutPath) continue
+        for (const candidate of canvas.frames) {
+          if (clonedIdSet.has(candidate.id)) continue
+          const candEntry = this.engine.getArtifactEntry(candidate.id)
+          if (candEntry && path.resolve(candEntry.artifact.htmlPath) === path.resolve(updatedPath)) {
+            candidate.html = candEntry.html
+            candidate.updatedAt = now
+            candidate.updatedBy = DEFAULT_ACTOR_NAME
+            this.emitBroadcast(DEFAULT_CANVAS_ID, { type: 'frame:updated', frame: candidate, actor: ENGINE_ACTOR })
+          }
+        }
+      }
+
+      if (layoutChanged) {
+        const changedLayoutFrames: Array<{ id: string; x: number; y: number }> = []
+        for (const key of Object.keys(layoutUpdates)) {
+          const f = canvas.frames.find((cand) => cand.id === key)
+          if (f) changedLayoutFrames.push({ id: f.id, x: f.x, y: f.y })
+        }
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'layout:updated',
+          positions: this.getLayoutPositions(),
+          frames: changedLayoutFrames,
+        })
+      }
+      canvas.updatedAt = now
+    }
+
+    await Promise.all(flushes)
+    return {
+      ok: true,
+      disposition: 'CARRIED',
+      appliedCount: operations.length,
+      updatedFiles,
+      ...(clonedArtifacts.length > 0 ? { clonedArtifacts } : {}),
+      durationMs: Number((performance.now() - t0).toFixed(3)),
+    }
   }
 
   async uiEditFrame(
@@ -1199,12 +1617,17 @@ class LocalStore {
     const revertedFiles: string[] = []
     const flushes: Promise<void>[] = []
     let tokensChanged = false
+    let layoutChanged = false
     const updatedFrames = new Set<string>()
     const deletedFrames = new Set<string>()
+    const resolvedLayoutPath = this.layoutStore ? path.resolve(this.layoutStore.getFilePath()) : null
 
     for (const [absPath, beforeContent] of snapshot.files) {
       revertedFiles.push(absPath)
-      if (this.engine) {
+      if (resolvedLayoutPath && path.resolve(absPath) === resolvedLayoutPath && this.layoutStore) {
+        this.layoutStore.applyRawSnapshot(beforeContent)
+        layoutChanged = true
+      } else if (this.engine) {
         const info = this.engine.reloadFromDiskFile(absPath, beforeContent)
         if (info.kind === 'tokens') tokensChanged = true
         if (info.kind === 'artifact' && info.artifactId) {
@@ -1257,6 +1680,23 @@ class LocalStore {
         const entry = this.engine.getArtifactEntry(frameId)
         if (!entry) continue
         this.syncFrameInCanvas(frameId, entry.html)
+      }
+
+      if (layoutChanged && this.layoutStore) {
+        const changedLayoutFrames: Array<{ id: string; x: number; y: number }> = []
+        for (const frame of canvas.frames) {
+          const restoredPos = this.layoutStore.getFramePosition(frame.id)
+          if (restoredPos && (frame.x !== restoredPos.x || frame.y !== restoredPos.y)) {
+            frame.x = restoredPos.x
+            frame.y = restoredPos.y
+            changedLayoutFrames.push({ id: frame.id, x: frame.x, y: frame.y })
+          }
+        }
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'layout:updated',
+          positions: this.getLayoutPositions(),
+          frames: changedLayoutFrames,
+        })
       }
     }
 
@@ -1447,6 +1887,14 @@ class LocalStore {
     }
     if (typeof patch.x === 'number' && Number.isFinite(patch.x)) frame.x = patch.x
     if (typeof patch.y === 'number' && Number.isFinite(patch.y)) frame.y = patch.y
+    if (
+      canvasId === DEFAULT_CANVAS_ID &&
+      this.layoutStore &&
+      ((typeof patch.x === 'number' && Number.isFinite(patch.x)) ||
+        (typeof patch.y === 'number' && Number.isFinite(patch.y)))
+    ) {
+      this.layoutStore.setPosition(frameId, { x: frame.x, y: frame.y }, true)
+    }
     if (typeof patch.width === 'number' && Number.isFinite(patch.width)) frame.width = patch.width
     if (typeof patch.height === 'number' && Number.isFinite(patch.height)) frame.height = patch.height
     if (patch.html !== undefined) {

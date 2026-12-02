@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { WorkspaceReadiness } from '../../../shared/types.ts'
-import { STARTER_PLUGIN_FILES } from './starterPlugins.ts'
+import { STARTER_PLUGIN_CONTRACT_DTS, STARTER_PLUGIN_FILES, STARTER_PLUGINS_CONFIG_JSON } from './starterPlugins.ts'
 import { artifactBaseName } from './sync.ts'
 
 export const STARTER_TOKENS_CSS = `:root {
@@ -224,6 +224,9 @@ export function initializeStarterWorkspace(workspaceRoot: string): {
   for (const pluginFile of STARTER_PLUGIN_FILES) {
     writeIfMissing(path.join(pluginsDir, pluginFile.filename), pluginFile.content)
   }
+  const canvasConfigDir = path.dirname(pluginsDir)
+  writeIfMissing(path.join(canvasConfigDir, 'plugin-contract.d.ts'), STARTER_PLUGIN_CONTRACT_DTS)
+  writeIfMissing(path.join(canvasConfigDir, 'plugins.config.json'), STARTER_PLUGINS_CONFIG_JSON)
 
   const preCheck = inspectWorkspaceReadiness(resolved)
   if (preCheck.artifactCount === 0) {

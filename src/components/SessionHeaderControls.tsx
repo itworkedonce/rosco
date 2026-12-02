@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Eye, GitBranch, Layers, Plug, Radio, Save } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio, Settings2 } from 'lucide-react'
 import type { DesignToken } from '../../shared/designTokens'
+import { exportRoomKey, generateRoomKey } from '../../shared/yjsCrypto'
 import { api, errorMessage } from '../lib/api'
 import { useStore } from '../lib/store'
-import { cn } from '@/lib/utils'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -25,10 +25,12 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
   const setCompareBaseline = useStore((s) => s.setCompareBaseline)
   const setMissingTokenModalOpen = useStore((s) => s.setMissingTokenModalOpen)
   const setPluginDockOpen = useStore((s) => s.setPluginDockOpen)
+  const setPluginSettingsOpen = useStore((s) => s.setPluginSettingsOpen)
 
-  const [open, setOpen] = useState(false)
-  const [branchDraft, setBranchDraft] = useState('')
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareUrl, setShareUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const savedActiveTokensRef = useRef<{ tokens: DesignToken[]; themes: string[] } | null>(null)
 
@@ -72,203 +74,48 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
     }
   }
 
-  async function handleCreateBranch(useWorktree: boolean): Promise<void> {
-    const clean = branchDraft.trim()
-    if (!clean || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await api.createParallelSession({ name: clean, useWorktree })
-      setSession(res.session)
-      setBranchDraft('')
-      setOpen(false)
-      onNotice?.(`Switched to ${useWorktree ? 'worktree' : 'branch'} ${res.session.branch ?? clean}`)
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to create parallel session'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleSwitchBranch(branch: string): Promise<void> {
+  async function handleStartEncryptedShare(): Promise<void> {
     if (busy) return
     setBusy(true)
     setError(null)
+    setCopied(false)
     try {
-      const res = await api.switchSession({ branch })
-      setSession(res.session)
-      setOpen(false)
-      onNotice?.(`Switched to branch ${branch}`)
+      const [key, roomRes] = await Promise.all([generateRoomKey(), api.createLiveSession()])
+      const exportedKey = await exportRoomKey(key)
+      setSession(roomRes.session)
+      const base = `${location.origin}${location.pathname}`
+      const nextUrl = `${base}#room=${encodeURIComponent(roomRes.roomId)},${encodeURIComponent(exportedKey)}`
+      setShareUrl(nextUrl)
+      if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+        history.replaceState(null, '', `#room=${encodeURIComponent(roomRes.roomId)},${encodeURIComponent(exportedKey)}`)
+      }
+      onNotice?.(`Encrypted live room ready: ${roomRes.roomId}`)
     } catch (err) {
-      setError(errorMessage(err, 'Failed to switch branch'))
+      setError(errorMessage(err, 'Failed to create encrypted live room'))
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleCheckpoint(): Promise<void> {
-    if (busy) return
-    setBusy(true)
-    setError(null)
+  async function handleCopyShareUrl(): Promise<void> {
+    if (!shareUrl) return
     try {
-      const res = await api.checkpointSession('checkpoint: studio session')
-      setSession(res.session)
-      onNotice?.(res.checkpoint.committed ? `Committed ${res.checkpoint.sha ?? ''}` : res.checkpoint.message)
-    } catch (err) {
-      setError(errorMessage(err, 'Checkpoint commit failed'))
-    } finally {
-      setBusy(false)
+      await navigator.clipboard.writeText(shareUrl)
+      setCopied(true)
+      onNotice?.('Copied encrypted room link')
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      onNotice?.('Copy failed')
     }
   }
 
-  async function handleCreateLiveRoom(): Promise<void> {
-    if (busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await api.createLiveSession()
-      setSession(res.session)
-      onNotice?.(`Started encrypted live room ${res.roomId}`)
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to create live room'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const sessionLabel =
-    session?.mode === 'live' && session.roomId ? `Live: ${session.roomId}` : session?.branch ? session.branch : 'Local'
   const diffLabel = tokenDiff?.summary ?? 'Tokens: +0 new · 0 edited'
   const hasTokenChanges = (tokenDiff?.added.length ?? 0) > 0 || (tokenDiff?.edited.length ?? 0) > 0
+  const isLive = session?.mode === 'live' && Boolean(session.roomId)
 
   return (
     <div className="flex items-center gap-1">
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (next) setError(null)
-        }}
-      >
-        <Tooltip label="Parallel Git sessions, live Yjs rooms & checkpoints" side="bottom">
-          <PopoverTrigger asChild>
-            <Button
-              variant="bare"
-              size="sm"
-              className="h-7 gap-1.5 rounded-control px-2 text-body font-medium text-ink"
-            >
-              {session?.mode === 'live' ? (
-                <Radio className="size-3.5 text-success-ink" />
-              ) : (
-                <GitBranch className="size-3.5 text-ink-soft" />
-              )}
-              <span className="max-w-28 truncate">{sessionLabel}</span>
-              <span className="max-w-40 truncate font-normal text-ink-faint max-xl:hidden">{diffLabel}</span>
-            </Button>
-          </PopoverTrigger>
-        </Tooltip>
-
-        <PopoverContent align="start" className="w-80 border border-line-soft p-3">
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-caption font-semibold text-ink">Session Engine</span>
-                <span className="text-micro text-ink-faint">{diffLabel}</span>
-              </div>
-              <Badge tone={session?.mode === 'live' ? 'success' : 'outline'} shape="tag">
-                {session?.mode ?? 'local'}
-              </Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="default"
-                size="sm"
-                className="gap-1.5"
-                disabled={busy || !session?.isGitRepo}
-                onClick={() => void handleCheckpoint()}
-              >
-                <Save className="size-3.5" />
-                Checkpoint
-              </Button>
-              <Button
-                variant="default"
-                size="sm"
-                className="gap-1.5"
-                disabled={busy}
-                onClick={() => void handleCreateLiveRoom()}
-              >
-                <Radio className="size-3.5" />
-                Live Room
-              </Button>
-            </div>
-
-            {session?.isGitRepo && (
-              <div className="flex flex-col gap-1.5 border-t border-line-soft pt-2.5">
-                <span className="text-label font-medium text-ink-soft">New parallel branch / worktree</span>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    variant="mono"
-                    inputSize="sm"
-                    placeholder="feat/new-look"
-                    value={branchDraft}
-                    disabled={busy}
-                    onChange={(e) => setBranchDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        void handleCreateBranch(false)
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={busy || !branchDraft.trim()}
-                    onClick={() => void handleCreateBranch(false)}
-                  >
-                    Branch
-                  </Button>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={busy || !branchDraft.trim()}
-                    onClick={() => void handleCreateBranch(true)}
-                  >
-                    Worktree
-                  </Button>
-                </div>
-
-                {session.branches.length > 0 && (
-                  <div className="mt-1 flex max-h-32 flex-col gap-0.5 overflow-y-auto">
-                    {session.branches.map((branchName) => {
-                      const active = branchName === session.branch
-                      return (
-                        <Button
-                          key={branchName}
-                          variant="bare"
-                          size="sm"
-                          disabled={busy}
-                          className={cn(
-                            'h-auto w-full justify-between rounded-row px-2 py-1 text-left font-normal',
-                            active && 'bg-sub font-medium text-ink',
-                          )}
-                          onClick={() => void handleSwitchBranch(branchName)}
-                        >
-                          <span className="truncate font-mono text-caption">{branchName}</span>
-                          {active && <Check className="size-3.5 shrink-0 text-ink-soft" />}
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {error && <p className="text-micro text-accent-ink">{error}</p>}
-          </div>
-        </PopoverContent>
-      </Popover>
+      <span className="max-w-44 truncate px-1.5 text-caption text-ink-faint max-xl:hidden">{diffLabel}</span>
 
       {hasTokenChanges && (
         <Tooltip label="Hold to compare baseline tokens" side="bottom">
@@ -282,7 +129,7 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
             onPointerCancel={endCompareBaseline}
           >
             <Eye className="size-3.5" />
-            <span className="max-lg:hidden">Baseline</span>
+            <span className="max-lg:hidden">Compare</span>
           </Button>
         </Tooltip>
       )}
@@ -301,7 +148,81 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
         </Tooltip>
       )}
 
-      <Tooltip label="Toggle single-file Plugin Dock" side="bottom">
+      <Popover
+        open={shareOpen}
+        onOpenChange={(next) => {
+          setShareOpen(next)
+          if (next) setError(null)
+        }}
+      >
+        <Tooltip label="Start an end-to-end encrypted live session" side="bottom">
+          <PopoverTrigger asChild>
+            <Button
+              variant="bare"
+              size="sm"
+              className="h-7 gap-1.5 rounded-control px-2 text-body font-medium text-ink"
+            >
+              <Radio className={isLive ? 'size-3.5 text-success-ink' : 'size-3.5 text-ink-soft'} />
+              <span>Share</span>
+            </Button>
+          </PopoverTrigger>
+        </Tooltip>
+
+        <PopoverContent align="end" className="w-80 border border-line-soft p-3">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-caption font-semibold text-ink">Live Encrypted Session</span>
+                <span className="text-micro text-ink-faint">AES-256-GCM key stays in the URL #fragment</span>
+              </div>
+              <Badge tone={isLive ? 'success' : 'outline'} shape="tag">
+                {isLive ? 'live' : 'ready'}
+              </Badge>
+            </div>
+
+            {!shareUrl ? (
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full justify-center gap-1.5"
+                disabled={busy}
+                onClick={() => void handleStartEncryptedShare()}
+              >
+                <Radio className="size-3.5" />
+                {busy ? 'Creating encrypted room…' : 'Create E2E Share Link'}
+              </Button>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Input readOnly variant="mono" inputSize="sm" value={shareUrl} aria-label="Encrypted room link" />
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="shrink-0 gap-1"
+                    onClick={() => void handleCopyShareUrl()}
+                  >
+                    {copied ? <Check className="size-3.5 text-success-ink" /> : <Copy className="size-3.5" />}
+                    <span>{copied ? 'Copied' : 'Copy Link'}</span>
+                  </Button>
+                </div>
+                <Button
+                  variant="bare"
+                  size="sm"
+                  disabled={busy}
+                  className="self-start text-caption text-ink-soft"
+                  onClick={() => void handleStartEncryptedShare()}
+                >
+                  Rotate room key
+                </Button>
+              </div>
+            )}
+
+            {error && <p className="text-micro text-accent-ink">{error}</p>}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      <Tooltip label="Toggle Plugin Dock sidebar" side="bottom">
         <Button
           variant={pluginDockOpen ? 'primary' : 'bare'}
           size="sm"
@@ -310,6 +231,12 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
         >
           {pluginDockOpen ? <Layers className="size-3.5" /> : <Plug className="size-3.5" />}
           <span className="max-lg:hidden">Plugins</span>
+        </Button>
+      </Tooltip>
+
+      <Tooltip label="Plugin Settings" side="bottom">
+        <Button variant="bare" size="icon-sm" aria-label="Plugin Settings" onClick={() => setPluginSettingsOpen(true)}>
+          <Settings2 className="size-3.5" />
         </Button>
       </Tooltip>
     </div>

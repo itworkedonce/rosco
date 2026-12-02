@@ -3,467 +3,51 @@ export interface StarterPluginFile {
   content: string
 }
 
-export const STARTER_TOKEN_INSPECTOR_PLUGIN = `interface TokenEntry {
-  name: string
-  type: string
-  value: string
-}
+export const STARTER_PLUGINS_CONFIG_JSON =
+  '{\n  "enabled": [\n    "ai-copilot",\n    "node-inspector",\n    "token-inspector",\n    "file-explorer",\n    "a11y-layout-lens",\n    "responsive-viewport"\n  ],\n  "disabled": ["git-sync", "studio-buddy"]\n}\n'
 
-interface PluginContext {
-  tokens: TokenEntry[]
-  tokenDiff: {
-    added: Array<{ name: string; value: string }>
-    edited: Array<{ name: string; baseValue: string; currentValue: string }>
-    unused: string[]
-    summary: string
-  }
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-const plugin = {
-  id: 'token-inspector',
-  name: 'Token Inspector',
-  version: '1.0.0',
-  contractVersion: '1.0' as const,
-  description: 'Inspect active CSS tokens, baseline deltas, and unused definitions.',
-  commands: [
-    {
-      id: 'clear-session-override',
-      label: 'Clear session @layer overrides',
-      run: () => [{ type: 'set-session-override' as const, css: '' }],
-    },
-  ],
-  panel(ctx: PluginContext) {
-    const editedMap = new Map(ctx.tokenDiff.edited.map((e) => [e.name, e.baseValue]))
-    const addedSet = new Set(ctx.tokenDiff.added.map((a) => a.name))
-    const rows = ctx.tokens
-      .slice(0, 24)
-      .map((t) => {
-        const baseVal = editedMap.get(t.name)
-        const isAdded = addedSet.has(t.name)
-        const badge = isAdded
-          ? '<span style="color:#0f7a45;font-weight:600">NEW</span>'
-          : baseVal
-            ? '<span style="color:#a8481a;font-weight:600" title="Baseline: ' +
-              escapeHtml(baseVal) +
-              '">EDITED</span>'
-            : ''
-        const swatch =
-          t.type === 'color' || t.value.startsWith('#') || t.value.startsWith('rgb')
-            ? '<span style="display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid rgba(0,0,0,.15);background:' +
-              escapeHtml(t.value) +
-              '"></span>'
-            : ''
-        return (
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid rgba(128,128,128,.15)">' +
-          '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
-          swatch +
-          '<code style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-          escapeHtml(t.name) +
-          '</code>' +
-          badge +
-          '</div>' +
-          '<code style="font-size:11px;opacity:.75">' +
-          escapeHtml(t.value) +
-          '</code>' +
-          '</div>'
-        )
-      })
-      .join('')
-
-    return {
-      title: 'Token Inspector',
-      html:
-        '<div style="font-family:system-ui,sans-serif;font-size:12px">' +
-        '<div style="display:flex;justify-content:space-between;margin-bottom:8px;opacity:.8">' +
-        '<span>' +
-        escapeHtml(ctx.tokenDiff.summary) +
-        '</span>' +
-        '<span>' +
-        String(ctx.tokens.length) +
-        ' total</span>' +
-        '</div>' +
-        (rows || '<p style="opacity:.6">No tokens defined in tokens.css.</p>') +
-        '</div>',
-    }
-  },
-}
-
-export default plugin
-`
-
-export const STARTER_MISSING_TOKEN_RESOLVER_PLUGIN = `interface MissingToken {
-  tokenName: string
-  artifactIds: string[]
-  occurrences: number
-  suggestions: Array<{ name: string; value: string; score: number }>
-}
-
-interface PluginContext {
-  missingTokens: MissingToken[]
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-const plugin = {
-  id: 'missing-token-resolver',
-  name: 'Missing Token Resolver',
-  version: '1.0.0',
-  contractVersion: '1.0' as const,
-  description: 'Detect unresolved var(--*) token references and apply bulk semantic replacements.',
-  commands: [
-    {
-      id: 'auto-resolve-all',
-      label: 'Auto-resolve all with top match',
-      run: (ctx: PluginContext) => {
-        const replacements: Record<string, string> = {}
-        for (const item of ctx.missingTokens) {
-          const top = item.suggestions[0]
-          if (top) replacements[item.tokenName] = top.name
-        }
-        if (Object.keys(replacements).length === 0) {
-          return [{ type: 'notify' as const, message: 'No missing token references found.' }]
-        }
-        return [
-          {
-            type: 'resolve-missing-tokens' as const,
-            replacements,
-            intent: 'Auto-resolve missing tokens via plugin',
-          },
-        ]
-      },
-    },
-  ],
-  panel(ctx: PluginContext) {
-    if (ctx.missingTokens.length === 0) {
-      return {
-        title: 'Missing Token Resolver',
-        html: '<div style="font-family:system-ui,sans-serif;font-size:12px;color:#0f7a45">All var(--*) token references resolve cleanly.</div>',
-      }
-    }
-
-    const rows = ctx.missingTokens
-      .map((m) => {
-        const best = m.suggestions[0]
-        const actionBtn = best
-          ? '<button data-patch="' +
-            escapeHtml(
-              JSON.stringify({
-                type: 'resolve-missing-tokens',
-                replacements: { [m.tokenName]: best.name },
-                intent: 'Resolve ' + m.tokenName + ' -> ' + best.name,
-              }),
-            ) +
-            '" style="padding:3px 8px;border-radius:6px;border:1px solid rgba(128,128,128,.3);background:transparent;cursor:pointer;font-size:11px">Replace with ' +
-            escapeHtml(best.name) +
-            '</button>'
-          : ''
-        return (
-          '<div style="padding:6px 0;border-bottom:1px solid rgba(128,128,128,.15)">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
-          '<code style="color:#d0341f;font-size:11px">' +
-          escapeHtml(m.tokenName) +
-          '</code>' +
-          '<span style="font-size:11px;opacity:.7">' +
-          String(m.occurrences) +
-          'x in ' +
-          escapeHtml(m.artifactIds.join(', ')) +
-          '</span>' +
-          '</div>' +
-          '<div style="margin-top:4px;display:flex;gap:6px;align-items:center">' +
-          actionBtn +
-          '</div>' +
-          '</div>'
-        )
-      })
-      .join('')
-
-    return {
-      title: 'Missing Token Resolver',
-      html:
-        '<div style="font-family:system-ui,sans-serif;font-size:12px">' +
-        rows +
-        '<div style="margin-top:8px">' +
-        '<button data-patch="' +
-        escapeHtml('{"type":"open-missing-token-modal"}') +
-        '" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(128,128,128,.35);background:transparent;cursor:pointer;font-size:11px">Open Bulk Resolver Modal</button>' +
-        '</div>' +
-        '</div>',
-    }
-  },
-}
-
-export default plugin
-`
-
-export const STARTER_SESSION_TIMELINE_PLUGIN = `interface PluginContext {
-  session: {
-    mode: 'local' | 'parallel' | 'live'
-    branch: string | null
-    roomId: string | null
-    peerCount: number
-    lastCheckpointAt: number | null
-  }
-  tokenDiff: {
-    summary: string
-    added: Array<{ name: string }>
-    edited: Array<{ name: string }>
-  }
-  artifacts: Array<{ id: string }>
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-const plugin = {
-  id: 'session-timeline',
-  name: 'Session Timeline',
-  version: '1.0.0',
-  contractVersion: '1.0' as const,
-  description: 'Track active Git branch / live room session state and create design-system checkpoints.',
-  commands: [
-    {
-      id: 'checkpoint',
-      label: 'Create Git checkpoint',
-      run: () => [{ type: 'session-checkpoint' as const, message: 'checkpoint: session timeline snapshot' }],
-    },
-  ],
-  panel(ctx: PluginContext) {
-    const label =
-      ctx.session.mode === 'live' && ctx.session.roomId
-        ? 'Live Room: ' + ctx.session.roomId + ' (' + String(ctx.session.peerCount) + ' peers)'
-        : ctx.session.branch
-          ? 'Branch: ' + ctx.session.branch
-          : 'Local Workspace'
-
-    const lastCheckpoint = ctx.session.lastCheckpointAt
-      ? new Date(ctx.session.lastCheckpointAt).toLocaleTimeString()
-      : 'None yet'
-
-    return {
-      title: 'Session Timeline',
-      html:
-        '<div style="font-family:system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;gap:8px">' +
-        '<div><strong>' +
-        escapeHtml(label) +
-        '</strong></div>' +
-        '<div style="opacity:.8">' +
-        escapeHtml(ctx.tokenDiff.summary) +
-        ' · ' +
-        String(ctx.artifacts.length) +
-        ' artboards</div>' +
-        '<div style="font-size:11px;opacity:.7">Last checkpoint: ' +
-        escapeHtml(lastCheckpoint) +
-        '</div>' +
-        '<div>' +
-        '<button data-patch="' +
-        escapeHtml('{"type":"session-checkpoint","message":"checkpoint: studio session"}') +
-        '" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(128,128,128,.35);background:transparent;cursor:pointer;font-size:11px">Save Checkpoint Commit</button>' +
-        '</div>' +
-        '</div>',
-    }
-  },
-}
-
-export default plugin
-`
-
-export const STARTER_CONTRAST_A11Y_LENS_PLUGIN = `interface TokenEntry {
-  name: string
-  type: string
-  value: string
-}
-
-interface PluginContext {
-  tokens: TokenEntry[]
-}
-
-function parseHexRgb(raw: string): [number, number, number] | null {
-  const hex = raw.trim().replace(/^#/, '')
-  if (hex.length === 3) {
-    const r = parseInt(hex[0]! + hex[0]!, 16)
-    const g = parseInt(hex[1]! + hex[1]!, 16)
-    const b = parseInt(hex[2]! + hex[2]!, 16)
-    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b]
-  }
-  if (hex.length >= 6) {
-    const r = parseInt(hex.slice(0, 2), 16)
-    const g = parseInt(hex.slice(2, 4), 16)
-    const b = parseInt(hex.slice(4, 6), 16)
-    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b]
-  }
-  return null
-}
-
-function luminance(rgb: [number, number, number]): number {
-  const channels = rgb.map((v) => {
-    const s = v / 255
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
-  })
-  return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
-}
-
-function contrastRatio(a: [number, number, number], b: [number, number, number]): number {
-  const l1 = luminance(a)
-  const l2 = luminance(b)
-  const hi = Math.max(l1, l2)
-  const lo = Math.min(l1, l2)
-  return (hi + 0.05) / (lo + 0.05)
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-const plugin = {
-  id: 'contrast-a11y-lens',
-  name: 'Contrast & A11y Lens',
-  version: '1.0.0',
-  contractVersion: '1.0' as const,
-  description: 'Audit WCAG AA/AAA contrast ratios across surface and ink color tokens.',
-  panel(ctx: PluginContext) {
-    const bgToken = ctx.tokens.find((t) => t.name === '--color-surface' || t.name === '--color-bg')
-    const bgRgb = bgToken ? parseHexRgb(bgToken.value) : null
-    if (!bgToken || !bgRgb) {
-      return {
-        title: 'Contrast & A11y Lens',
-        html: '<div style="font-family:system-ui,sans-serif;font-size:12px;opacity:.7">Define hex --color-surface or --color-bg tokens to measure contrast.</div>',
-      }
-    }
-
-    const pairs = ctx.tokens
-      .filter((t) => t.name !== bgToken.name && (t.type === 'color' || t.value.startsWith('#')))
-      .map((t) => {
-        const fgRgb = parseHexRgb(t.value)
-        if (!fgRgb) return null
-        const ratio = contrastRatio(bgRgb, fgRgb)
-        return { name: t.name, value: t.value, ratio }
-      })
-      .filter((item): item is { name: string; value: string; ratio: number } => item !== null)
-      .slice(0, 12)
-
-    const rows = pairs
-      .map((pair) => {
-        const passAA = pair.ratio >= 4.5
-        const badgeColor = passAA ? '#0f7a45' : pair.ratio >= 3 ? '#a8481a' : '#d0341f'
-        const grade = pair.ratio >= 7 ? 'AAA' : passAA ? 'AA' : pair.ratio >= 3 ? 'AA Large' : 'Fail'
-        return (
-          '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(128,128,128,.15)">' +
-          '<code style="font-size:11px">' +
-          escapeHtml(pair.name) +
-          '</code>' +
-          '<span style="font-size:11px;font-weight:600;color:' +
-          badgeColor +
-          '">' +
-          pair.ratio.toFixed(2) +
-          ':1 (' +
-          grade +
-          ')</span>' +
-          '</div>'
-        )
-      })
-      .join('')
-
-    return {
-      title: 'Contrast & A11y Lens',
-      html:
-        '<div style="font-family:system-ui,sans-serif;font-size:12px">' +
-        '<div style="margin-bottom:6px;opacity:.8">Against <code>' +
-        escapeHtml(bgToken.name) +
-        '</code> (' +
-        escapeHtml(bgToken.value) +
-        ')</div>' +
-        (rows || '<div style="opacity:.6">No comparable hex color tokens found.</div>') +
-        '</div>',
-    }
-  },
-}
-
-export default plugin
-`
-
-export const STARTER_RESPONSIVE_VIEWPORT_BAR_PLUGIN = `interface PluginContext {
-  selection: {
-    frameId: string | null
-  }
-  artifacts: Array<{ id: string; width?: number; height?: number }>
-}
-
-const PRESETS = [
-  { label: 'Mobile 375×812', width: 375, height: 812 },
-  { label: 'Tablet 768×1024', width: 768, height: 1024 },
-  { label: 'Desktop 1280×800', width: 1280, height: 800 },
-  { label: 'Wide 1440×900', width: 1440, height: 900 },
-]
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-const plugin = {
-  id: 'responsive-viewport-bar',
-  name: 'Responsive Viewport Bar',
-  version: '1.0.0',
-  contractVersion: '1.0' as const,
-  description: 'Resize the active artboard across responsive breakpoint presets.',
-  commands: PRESETS.map((preset) => ({
-    id: 'vp-' + String(preset.width),
-    label: preset.label,
-    run: (ctx: PluginContext) => [
-      {
-        type: 'set-viewport' as const,
-        width: preset.width,
-        height: preset.height,
-        ...(ctx.selection.frameId ? { frameId: ctx.selection.frameId } : {}),
-      },
-    ],
-  })),
-  panel(ctx: PluginContext) {
-    const targetId = ctx.selection.frameId ?? ctx.artifacts[0]?.id ?? null
-    const buttons = PRESETS.map((preset) => {
-      const payload = JSON.stringify({
-        type: 'set-viewport',
-        width: preset.width,
-        height: preset.height,
-        ...(targetId ? { frameId: targetId } : {}),
-      })
-      return (
-        '<button data-patch="' +
-        escapeHtml(payload) +
-        '" style="padding:5px 9px;border-radius:6px;border:1px solid rgba(128,128,128,.3);background:transparent;cursor:pointer;font-size:11px">' +
-        escapeHtml(preset.label) +
-        '</button>'
-      )
-    }).join('')
-
-    return {
-      title: 'Responsive Viewport Bar',
-      html:
-        '<div style="font-family:system-ui,sans-serif;font-size:12px">' +
-        '<div style="margin-bottom:8px;opacity:.8">Target frame: <code>' +
-        escapeHtml(targetId ?? 'none selected') +
-        '</code></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
-        buttons +
-        '</div>' +
-        '</div>',
-    }
-  },
-}
-
-export default plugin
-`
+export const STARTER_PLUGIN_CONTRACT_DTS =
+  "export const PLUGIN_CONTRACT_VERSION = '1.0' as const\n\nexport interface PluginArtifactSummary {\n  id: string\n  name: string\n  projection: 'web' | 'slides' | 'spec' | 'scratchpad'\n  html: string\n  x: number\n  y: number\n  width: number\n  height: number\n}\n\nexport interface PluginTokenEntry {\n  name: string\n  type: string\n  value: string\n  themes?: Record<string, string>\n}\n\nexport interface PluginTokenDiff {\n  added: Array<{ name: string; value: string }>\n  edited: Array<{ name: string; baseValue: string; currentValue: string }>\n  removed: Array<{ name: string; baseValue: string }>\n  unused: string[]\n  summary: string\n}\n\nexport interface PluginMissingToken {\n  tokenName: string\n  artifactIds: string[]\n  occurrences: number\n  suggestions: Array<{ name: string; value: string; score: number }>\n}\n\nexport interface PluginSelectedNode {\n  frameId: string\n  selector?: string\n  nodeId?: string\n  tag?: string\n  field?: string\n}\n\nexport interface PluginWorkspaceFile {\n  path: string\n  category: 'artboard' | 'token' | 'asset' | 'plugin' | 'doc'\n  size: number\n  lastModified: number\n  gitStatus?: 'M' | 'U' | 'A' | 'D'\n}\n\nexport interface PluginContext {\n  artifacts: PluginArtifactSummary[]\n  selectedNode: PluginSelectedNode | null\n  selection: { frameId: string | null; frameIds: string[]; nodeIds: string[] }\n  tokens: PluginTokenEntry[]\n  tokenDiff: PluginTokenDiff\n  missingTokens: PluginMissingToken[]\n  workspaceFiles: PluginWorkspaceFile[]\n  activePlugins: string[]\n  session: {\n    mode: 'local' | 'parallel' | 'live'\n    branch: string | null\n    roomId: string | null\n    peerCount: number\n    lastCheckpointAt: number | null\n  }\n  lastTelemetry: { batchPatchDurationMs?: number; lastEditedPath?: string; lastEditedAt?: number } | null\n}\n\nexport interface BatchPatchOpInput {\n  id?: string\n  op?: 'patch' | 'clone_artboard'\n  source?: string\n  target?: string\n  position?: { x: number; y: number }\n  styles?: Record<string, string | number | null>\n  attrs?: Record<string, string | null>\n  html?: string\n  text?: string\n  delete?: boolean\n  positionMode?: { mode: 'flow' | 'pinned'; x?: number; y?: number }\n}\n\nexport interface PluginBridge {\n  applyBatchPatch: (\n    artifactId: string,\n    operations: BatchPatchOpInput[],\n    intent: string,\n    position?: { x: number; y: number },\n  ) => Promise<unknown>\n  updateToken: (name: string, value: string, theme?: string) => Promise<unknown>\n  setArtboardPosition: (frameId: string, x: number, y: number) => Promise<unknown>\n  focusArtifact: (artifactId: string) => Promise<void>\n  renderStageOverlay: (svgMarkup: string | null) => Promise<void>\n  uploadAsset: (filename: string, mimeType: string, base64: string) => Promise<{ path: string; size: number }>\n  fetchLocal: (\n    url: string,\n    init?: { method?: string; headers?: Record<string, string>; body?: string },\n  ) => Promise<{ ok: boolean; status: number; body: string }>\n  bundleModule: (entryPath: string) => Promise<{ ok: boolean; code?: string; error?: string }>\n  notify: (message: string) => void\n}\n\nexport type PluginPatch =\n  | { type: 'update-token'; name: string; value: string; theme?: string; intent?: string }\n  | {\n      type: 'batch-patch'\n      artifactId: string\n      operations: BatchPatchOpInput[]\n      intent: string\n      position?: { x: number; y: number }\n    }\n  | { type: 'set-artboard-position'; frameId: string; x: number; y: number }\n  | { type: 'focus-artifact'; artifactId: string }\n  | { type: 'render-stage-overlay'; svg: string | null }\n  | { type: 'upload-asset'; filename: string; mimeType: string; base64: string; targetArtifactId?: string }\n  | { type: 'fetch-local'; url: string; method?: string }\n  | { type: 'bundle-module'; entryPath: string }\n  | { type: 'resolve-missing-tokens'; replacements: Record<string, string>; intent?: string }\n  | { type: 'set-session-override'; css: string }\n  | { type: 'session-checkpoint'; message?: string }\n  | { type: 'git-branch'; name: string; useWorktree?: boolean }\n  | { type: 'git-switch'; branch: string }\n  | { type: 'git-push' }\n  | { type: 'set-viewport'; width: number; height: number; frameId?: string }\n  | { type: 'open-missing-token-modal' }\n  | { type: 'notify'; message: string }\n\nexport interface PluginCommand {\n  id: string\n  label: string\n  description?: string\n  run: (ctx: PluginContext, bridge?: PluginBridge) => PluginPatch[] | Promise<PluginPatch[]>\n}\n\nexport interface SemanticCanvasPlugin {\n  id: string\n  name: string\n  version: string\n  contractVersion: '1.0'\n  category?: 'studio' | 'developer'\n  description?: string\n  commands?: PluginCommand[]\n  panel?: (ctx: PluginContext, bridge?: PluginBridge) => { title?: string; html: string } | string\n  hydrate?: (root: HTMLElement, ctx: PluginContext, bridge: PluginBridge) => void\n}\n"
 
 export const STARTER_PLUGIN_FILES: readonly StarterPluginFile[] = [
-  { filename: 'token-inspector.ts', content: STARTER_TOKEN_INSPECTOR_PLUGIN },
-  { filename: 'missing-token-resolver.ts', content: STARTER_MISSING_TOKEN_RESOLVER_PLUGIN },
-  { filename: 'session-timeline.ts', content: STARTER_SESSION_TIMELINE_PLUGIN },
-  { filename: 'contrast-a11y-lens.ts', content: STARTER_CONTRAST_A11Y_LENS_PLUGIN },
-  { filename: 'responsive-viewport-bar.ts', content: STARTER_RESPONSIVE_VIEWPORT_BAR_PLUGIN },
+  {
+    filename: 'ai-copilot.ts',
+    content:
+      "interface CopilotArtifact {\n  id: string\n  name: string\n  x: number\n  y: number\n  width: number\n  height: number\n}\n\ninterface CopilotContext {\n  artifacts: CopilotArtifact[]\n  selectedNode: { frameId: string; selector?: string; nodeId?: string; tag?: string } | null\n  tokens: Array<{ name: string; value: string }>\n  tokenDiff: { summary: string }\n  activePlugins: string[]\n}\n\ninterface CopilotBridge {\n  fetchLocal: (\n    url: string,\n    init?: { method?: string; headers?: Record<string, string>; body?: string },\n  ) => Promise<{ ok: boolean; status: number; body: string }>\n  applyBatchPatch: (artifactId: string, operations: Array<Record<string, unknown>>, intent: string) => Promise<unknown>\n  notify: (message: string) => void\n}\n\ninterface ChatEntry {\n  role: 'user' | 'assistant'\n  text: string\n}\n\nconst history: ChatEntry[] = []\nlet draftEndpoint = 'http://127.0.0.1:11434/api/chat'\nlet draftModel = 'llama3.2'\nlet draftPrompt = ''\nlet busy = false\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nconst plugin = {\n  id: 'ai-copilot',\n  name: 'AI Copilot',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Local LLM studio assistant connected over loopback endpoints.',\n  commands: [\n    {\n      id: 'summarize-canvas-context',\n      label: 'Summarize studio context',\n      run: (ctx: CopilotContext) => [\n        {\n          type: 'notify' as const,\n          message: `Context: ${ctx.artifacts.length} artboard(s), ${ctx.tokens.length} token(s), ${ctx.activePlugins.length} plugin(s).`,\n        },\n      ],\n    },\n  ],\n  panel(ctx: CopilotContext) {\n    const selectedLabel = ctx.selectedNode\n      ? `${ctx.selectedNode.frameId} / ${ctx.selectedNode.nodeId ?? ctx.selectedNode.selector ?? 'node'}`\n      : (ctx.artifacts[0]?.name ?? 'No artboard')\n\n    const messagesHtml =\n      history.length === 0\n        ? '<div style=\"padding:8px;border:1px dashed rgba(120,120,130,.35);border-radius:8px;opacity:.75\">Send a prompt to your local Ollama / LM Studio loopback server, or use a quick studio action below.</div>'\n        : history\n            .slice(-10)\n            .map(\n              (entry) =>\n                '<div style=\"padding:6px 8px;border-radius:8px;margin-bottom:6px;background:' +\n                (entry.role === 'user' ? 'rgba(37,99,235,.08)' : 'rgba(113,113,122,.10)') +\n                '\">' +\n                '<div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:2px\">' +\n                (entry.role === 'user' ? 'YOU' : 'COPILOT') +\n                '</div>' +\n                '<div style=\"white-space:pre-wrap\">' +\n                esc(entry.text) +\n                '</div>' +\n                '</div>',\n            )\n            .join('')\n\n    return {\n      title: 'AI Copilot',\n      html:\n        '<div style=\"display:flex;flex-direction:column;gap:8px\">' +\n        '<div style=\"padding:6px 8px;border-radius:8px;background:rgba(113,113,122,.08);font-size:11px\">' +\n        '<div><strong>Focus:</strong> ' +\n        esc(selectedLabel) +\n        '</div>' +\n        '<div style=\"opacity:.75\">' +\n        esc(ctx.tokenDiff.summary) +\n        ' · ' +\n        String(ctx.artifacts.length) +\n        ' artboards</div>' +\n        '</div>' +\n        '<div style=\"display:grid;grid-template-columns:1fr 96px;gap:6px\">' +\n        '<input id=\"copilot-endpoint\" type=\"text\" value=\"' +\n        esc(draftEndpoint) +\n        '\" placeholder=\"http://127.0.0.1:11434/api/chat\" style=\"padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px\" />' +\n        '<input id=\"copilot-model\" type=\"text\" value=\"' +\n        esc(draftModel) +\n        '\" placeholder=\"llama3.2\" style=\"padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px\" />' +\n        '</div>' +\n        '<div id=\"copilot-history\" style=\"max-height:220px;overflow:auto\">' +\n        messagesHtml +\n        '</div>' +\n        '<div style=\"display:flex;gap:4px;flex-wrap:wrap\">' +\n        '<button type=\"button\" data-quick=\"Audit artboard spacing and contrast.\" style=\"padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:999px;background:transparent;cursor:pointer;font-size:10px\">Audit spacing</button>' +\n        '<button type=\"button\" data-quick=\"Suggest CSS token improvements from tokens.css.\" style=\"padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:999px;background:transparent;cursor:pointer;font-size:10px\">Suggest tokens</button>' +\n        '</div>' +\n        '<div style=\"display:flex;gap:6px\">' +\n        '<input id=\"copilot-prompt\" type=\"text\" value=\"' +\n        esc(draftPrompt) +\n        '\" placeholder=\"Ask local copilot about selected frame...\" style=\"flex:1;padding:6px 8px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px\" />' +\n        '<button id=\"copilot-send\" type=\"button\" style=\"padding:6px 10px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px\">' +\n        (busy ? 'Sending…' : 'Send') +\n        '</button>' +\n        '</div>' +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, ctx: CopilotContext, bridge: CopilotBridge) {\n    const endpointEl = root.querySelector('#copilot-endpoint') as HTMLInputElement | null\n    const modelEl = root.querySelector('#copilot-model') as HTMLInputElement | null\n    const promptEl = root.querySelector('#copilot-prompt') as HTMLInputElement | null\n    const sendBtn = root.querySelector('#copilot-send') as HTMLButtonElement | null\n\n    const rerender = () => {\n      const rendered = plugin.panel(ctx)\n      root.innerHTML = rendered.html\n      plugin.hydrate(root, ctx, bridge)\n    }\n\n    endpointEl?.addEventListener('input', () => {\n      draftEndpoint = endpointEl.value\n    })\n    modelEl?.addEventListener('input', () => {\n      draftModel = modelEl.value\n    })\n    promptEl?.addEventListener('input', () => {\n      draftPrompt = promptEl.value\n    })\n\n    for (const btn of Array.from(root.querySelectorAll('[data-quick]'))) {\n      btn.addEventListener('click', () => {\n        const text = btn.getAttribute('data-quick') ?? ''\n        draftPrompt = text\n        if (promptEl) promptEl.value = text\n      })\n    }\n\n    const submit = async () => {\n      const prompt = (promptEl?.value ?? draftPrompt).trim()\n      if (!prompt || busy) return\n      const endpoint = (endpointEl?.value ?? draftEndpoint).trim()\n      const model = (modelEl?.value ?? draftModel).trim() || 'llama3.2'\n      history.push({ role: 'user', text: prompt })\n      draftPrompt = ''\n      busy = true\n      rerender()\n\n      try {\n        const systemSummary = `Artifacts: ${ctx.artifacts.map((a) => `${a.id}(${a.x},${a.y} ${a.width}x${a.height})`).join(', ')}; Selected: ${ctx.selectedNode ? `${ctx.selectedNode.frameId}:${ctx.selectedNode.nodeId ?? ctx.selectedNode.selector}` : 'none'}; Tokens: ${ctx.tokens\n          .slice(0, 12)\n          .map((t) => `${t.name}=${t.value}`)\n          .join(', ')}`\n        const res = await bridge.fetchLocal(endpoint, {\n          method: 'POST',\n          headers: { 'Content-Type': 'application/json' },\n          body: JSON.stringify({\n            model,\n            stream: false,\n            messages: [\n              { role: 'system', content: systemSummary },\n              { role: 'user', content: prompt },\n            ],\n          }),\n        })\n        if (res.ok) {\n          let reply = res.body\n          try {\n            const parsed = JSON.parse(res.body) as {\n              message?: { content?: string }\n              response?: string\n              choices?: Array<{ message?: { content?: string } }>\n            }\n            reply = parsed.message?.content ?? parsed.response ?? parsed.choices?.[0]?.message?.content ?? res.body\n          } catch {\n            /* keep raw body */\n          }\n          history.push({ role: 'assistant', text: reply })\n        } else {\n          history.push({\n            role: 'assistant',\n            text: `Loopback endpoint returned HTTP ${res.status}. Summary for local model (${model}):\\n${systemSummary}`,\n          })\n        }\n      } catch (err) {\n        history.push({\n          role: 'assistant',\n          text: `Local endpoint unreachable (${err instanceof Error ? err.message : String(err)}). Start Ollama on 127.0.0.1:11434 or enter any loopback URL.`,\n        })\n      } finally {\n        busy = false\n        rerender()\n      }\n    }\n\n    sendBtn?.addEventListener('click', () => {\n      void submit()\n    })\n    promptEl?.addEventListener('keydown', (ev) => {\n      if (ev.key === 'Enter') {\n        ev.preventDefault()\n        void submit()\n      }\n    })\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'node-inspector.ts',
+    content:
+      "interface InspectorArtifact {\n  id: string\n  name: string\n  x: number\n  y: number\n  width: number\n  height: number\n}\n\ninterface InspectorContext {\n  artifacts: InspectorArtifact[]\n  selectedNode: { frameId: string; selector?: string; nodeId?: string; tag?: string } | null\n  selection: { frameId: string | null; frameIds: string[]; nodeIds: string[] }\n}\n\ninterface InspectorBridge {\n  applyBatchPatch: (artifactId: string, operations: Array<Record<string, unknown>>, intent: string) => Promise<unknown>\n  setArtboardPosition: (frameId: string, x: number, y: number) => Promise<unknown>\n  focusArtifact: (artifactId: string) => Promise<void>\n  notify: (message: string) => void\n}\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nconst plugin = {\n  id: 'node-inspector',\n  name: 'Node Inspector',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Inspect and patch artboard coordinates, DOM nodes, typography, spacing, and text.',\n  commands: [\n    {\n      id: 'snap-selected-grid',\n      label: 'Snap selected artboard to 8px grid',\n      run: (ctx: InspectorContext) => {\n        const targetId = ctx.selectedNode?.frameId ?? ctx.selection.frameId ?? ctx.artifacts[0]?.id\n        const artboard = ctx.artifacts.find((a) => a.id === targetId)\n        if (!artboard) return []\n        return [\n          {\n            type: 'set-artboard-position' as const,\n            frameId: artboard.id,\n            x: Math.round(artboard.x / 8) * 8,\n            y: Math.round(artboard.y / 8) * 8,\n          },\n        ]\n      },\n    },\n  ],\n  panel(ctx: InspectorContext) {\n    const activeFrameId = ctx.selectedNode?.frameId ?? ctx.selection.frameId ?? ctx.artifacts[0]?.id ?? null\n    const artboard = activeFrameId ? ctx.artifacts.find((a) => a.id === activeFrameId) : undefined\n    const nodeTarget = ctx.selectedNode?.nodeId ?? ctx.selectedNode?.selector ?? null\n\n    const artboardList = ctx.artifacts\n      .map((a) => {\n        const selected = a.id === activeFrameId\n        return (\n          '<button type=\"button\" data-patch=\\'' +\n          esc(JSON.stringify({ type: 'focus-artifact', artifactId: a.id })) +\n          '\\' style=\"display:flex;justify-content:space-between;align-items:center;width:100%;padding:5px 7px;margin-bottom:4px;border-radius:6px;border:1px solid ' +\n          (selected ? '#2563eb' : 'rgba(113,113,122,.25)') +\n          ';background:' +\n          (selected ? 'rgba(37,99,235,.08)' : 'transparent') +\n          ';cursor:pointer;font-size:11px;text-align:left\">' +\n          '<span>' +\n          esc(a.name) +\n          '</span>' +\n          '<code style=\"font-size:10px;opacity:.7\">(' +\n          String(a.x) +\n          ', ' +\n          String(a.y) +\n          ')</code>' +\n          '</button>'\n        )\n      })\n      .join('')\n\n    const spatialEditor = artboard\n      ? '<div style=\"padding:8px;border:1px solid rgba(113,113,122,.25);border-radius:8px;margin-bottom:8px\">' +\n        '<div style=\"font-weight:600;margin-bottom:6px\">Artboard Layout · ' +\n        esc(artboard.name) +\n        '</div>' +\n        '<div style=\"display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center\">' +\n        '<label style=\"font-size:10px\">X <input id=\"ni-x\" type=\"number\" value=\"' +\n        String(artboard.x) +\n        '\" style=\"width:100%;padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px\" /></label>' +\n        '<label style=\"font-size:10px\">Y <input id=\"ni-y\" type=\"number\" value=\"' +\n        String(artboard.y) +\n        '\" style=\"width:100%;padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px\" /></label>' +\n        '<button id=\"ni-move\" type=\"button\" data-frame=\"' +\n        esc(artboard.id) +\n        '\" style=\"align-self:end;padding:5px 9px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px\">Apply</button>' +\n        '</div>' +\n        '<div style=\"margin-top:5px;font-size:10px;opacity:.65\">Size: ' +\n        String(artboard.width) +\n        ' × ' +\n        String(artboard.height) +\n        ' px</div>' +\n        '</div>'\n      : '<p style=\"opacity:.65\">No artboards loaded.</p>'\n\n    const nodeEditor =\n      artboard && nodeTarget\n        ? '<div style=\"padding:8px;border:1px solid rgba(113,113,122,.25);border-radius:8px;margin-bottom:8px\">' +\n          '<div style=\"font-weight:600;margin-bottom:6px\">Selected Node · <code>' +\n          esc(nodeTarget) +\n          '</code></div>' +\n          '<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px\">' +\n          '<input id=\"ni-color\" type=\"text\" placeholder=\"color (e.g. var(--ink))\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n          '<input id=\"ni-bg\" type=\"text\" placeholder=\"background\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n          '<input id=\"ni-pad\" type=\"text\" placeholder=\"padding (e.g. 16px)\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n          '<input id=\"ni-radius\" type=\"text\" placeholder=\"border-radius\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n          '</div>' +\n          '<input id=\"ni-text\" type=\"text\" placeholder=\"Replace leaf text (optional)\" style=\"width:100%;padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px;margin-bottom:6px\" />' +\n          '<button id=\"ni-patch\" type=\"button\" data-frame=\"' +\n          esc(artboard.id) +\n          '\" data-node=\"' +\n          esc(nodeTarget) +\n          '\" style=\"width:100%;padding:6px 8px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px\">Apply Node Patch</button>' +\n          '</div>'\n        : '<div style=\"padding:8px;border:1px dashed rgba(113,113,122,.3);border-radius:8px;margin-bottom:8px;opacity:.75\">Click any element inside an artboard to inspect and patch styles or leaf text.</div>'\n\n    return {\n      title: 'Node Inspector',\n      html:\n        '<div>' +\n        spatialEditor +\n        nodeEditor +\n        '<div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">ARTBOARDS (' +\n        String(ctx.artifacts.length) +\n        ')</div>' +\n        artboardList +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, _ctx: InspectorContext, bridge: InspectorBridge) {\n    const moveBtn = root.querySelector('#ni-move') as HTMLButtonElement | null\n    moveBtn?.addEventListener('click', () => {\n      const frameId = moveBtn.getAttribute('data-frame') ?? ''\n      const x = Number((root.querySelector('#ni-x') as HTMLInputElement | null)?.value ?? 0)\n      const y = Number((root.querySelector('#ni-y') as HTMLInputElement | null)?.value ?? 0)\n      if (!frameId || !Number.isFinite(x) || !Number.isFinite(y)) return\n      void bridge.setArtboardPosition(frameId, x, y).then(() => bridge.notify(`Moved ${frameId} to (${x}, ${y})`))\n    })\n\n    const patchBtn = root.querySelector('#ni-patch') as HTMLButtonElement | null\n    patchBtn?.addEventListener('click', () => {\n      const frameId = patchBtn.getAttribute('data-frame') ?? ''\n      const nodeId = patchBtn.getAttribute('data-node') ?? ''\n      if (!frameId || !nodeId) return\n      const styles: Record<string, string> = {}\n      const color = (root.querySelector('#ni-color') as HTMLInputElement | null)?.value.trim()\n      const bg = (root.querySelector('#ni-bg') as HTMLInputElement | null)?.value.trim()\n      const pad = (root.querySelector('#ni-pad') as HTMLInputElement | null)?.value.trim()\n      const radius = (root.querySelector('#ni-radius') as HTMLInputElement | null)?.value.trim()\n      const text = (root.querySelector('#ni-text') as HTMLInputElement | null)?.value.trim()\n      if (color) styles.color = color\n      if (bg) styles.background = bg\n      if (pad) styles.padding = pad\n      if (radius) styles['border-radius'] = radius\n      const op: Record<string, unknown> = { id: nodeId }\n      if (Object.keys(styles).length > 0) op.styles = styles\n      if (text) op.text = text\n      if (!op.styles && !op.text) {\n        bridge.notify('Enter at least one style value or text replacement.')\n        return\n      }\n      void bridge\n        .applyBatchPatch(frameId, [op], `Node Inspector patch on ${nodeId}`)\n        .then(() => bridge.notify(`Patched ${nodeId} on ${frameId}`))\n    })\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'token-inspector.ts',
+    content:
+      "interface TokenEntry {\n  name: string\n  type: string\n  value: string\n  themes?: Record<string, string>\n}\n\ninterface MissingTokenItem {\n  tokenName: string\n  artifactIds: string[]\n  occurrences: number\n  suggestions: Array<{ name: string; value: string; score: number }>\n}\n\ninterface TokenInspectorContext {\n  tokens: TokenEntry[]\n  tokenDiff: {\n    added: Array<{ name: string; value: string }>\n    edited: Array<{ name: string; baseValue: string; currentValue: string }>\n    unused: string[]\n    summary: string\n  }\n  missingTokens: MissingTokenItem[]\n}\n\ninterface TokenInspectorBridge {\n  updateToken: (name: string, value: string, theme?: string) => Promise<unknown>\n  notify: (message: string) => void\n}\n\nfunction escapeHtml(text: string): string {\n  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nconst plugin = {\n  id: 'token-inspector',\n  name: 'Token Inspector',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Inspect CSS tokens, edit values live, and resolve missing var(--*) token references.',\n  commands: [\n    {\n      id: 'clear-session-override',\n      label: 'Clear session @layer overrides',\n      run: () => [{ type: 'set-session-override' as const, css: '' }],\n    },\n    {\n      id: 'open-missing-token-resolver',\n      label: 'Open missing token resolver modal',\n      run: () => [{ type: 'open-missing-token-modal' as const }],\n    },\n  ],\n  panel(ctx: TokenInspectorContext) {\n    const editedMap = new Map(ctx.tokenDiff.edited.map((e) => [e.name, e.baseValue]))\n    const addedSet = new Set(ctx.tokenDiff.added.map((a) => a.name))\n\n    const missingHtml =\n      ctx.missingTokens.length > 0\n        ? '<div style=\"padding:8px;border:1px solid rgba(180,83,9,.35);border-radius:8px;background:rgba(245,158,11,.08);margin-bottom:8px\">' +\n          '<div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:6px\">' +\n          '<strong style=\"font-size:11px\">Missing Tokens (' +\n          String(ctx.missingTokens.length) +\n          ')</strong>' +\n          '<button type=\"button\" data-patch=\\'{\"type\":\"open-missing-token-modal\"}\\' style=\"padding:3px 7px;border:none;border-radius:5px;background:#b45309;color:#fff;cursor:pointer;font-size:10px\">Open Modal</button>' +\n          '</div>' +\n          ctx.missingTokens\n            .slice(0, 6)\n            .map((m) => {\n              const first = m.suggestions[0]\n              const fixBtn = first\n                ? '<button type=\"button\" data-patch=\\'' +\n                  escapeHtml(\n                    JSON.stringify({\n                      type: 'resolve-missing-tokens',\n                      replacements: { [m.tokenName]: first.name },\n                      intent: `Map ${m.tokenName} to ${first.name}`,\n                    }),\n                  ) +\n                  '\\' style=\"padding:2px 6px;border:1px solid rgba(180,83,9,.45);border-radius:4px;background:#fff;cursor:pointer;font-size:10px\">Fix -> ' +\n                  escapeHtml(first.name) +\n                  '</button>'\n                : '<span style=\"font-size:10px;opacity:.7\">' + String(m.occurrences) + 'x</span>'\n              return (\n                '<div style=\"display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0\">' +\n                '<code style=\"font-size:11px\">' +\n                escapeHtml(m.tokenName) +\n                '</code>' +\n                fixBtn +\n                '</div>'\n              )\n            })\n            .join('') +\n          '</div>'\n        : ''\n\n    const rows = ctx.tokens\n      .slice(0, 30)\n      .map((t, index) => {\n        const baseVal = editedMap.get(t.name)\n        const isAdded = addedSet.has(t.name)\n        const badge = isAdded\n          ? '<span style=\"color:#0f7a45;font-weight:600;font-size:10px\">NEW</span>'\n          : baseVal\n            ? '<span style=\"color:#a8481a;font-weight:600;font-size:10px\" title=\"Baseline: ' +\n              escapeHtml(baseVal) +\n              '\">EDITED</span>'\n            : ''\n        const swatch =\n          t.type === 'color' || t.value.startsWith('#') || t.value.startsWith('rgb')\n            ? '<span style=\"display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid rgba(0,0,0,.15);flex:none;background:' +\n              escapeHtml(t.value) +\n              '\"></span>'\n            : ''\n        return (\n          '<div style=\"display:grid;grid-template-columns:minmax(0,1fr) 92px auto;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid rgba(128,128,128,.15)\">' +\n          '<div style=\"display:flex;align-items:center;gap:5px;min-width:0\">' +\n          swatch +\n          '<code style=\"font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">' +\n          escapeHtml(t.name) +\n          '</code>' +\n          badge +\n          '</div>' +\n          '<input data-token-input=\"' +\n          String(index) +\n          '\" type=\"text\" value=\"' +\n          escapeHtml(t.value) +\n          '\" style=\"padding:2px 5px;border:1px solid rgba(113,113,122,.28);border-radius:4px;font-size:11px;font-family:ui-monospace,monospace\" />' +\n          '<button data-token-save=\"' +\n          String(index) +\n          '\" data-token-name=\"' +\n          escapeHtml(t.name) +\n          '\" type=\"button\" style=\"padding:2px 6px;border:1px solid rgba(113,113,122,.3);border-radius:4px;background:transparent;cursor:pointer;font-size:10px\">Save</button>' +\n          '</div>'\n        )\n      })\n      .join('')\n\n    return {\n      title: 'Token Inspector',\n      html:\n        '<div>' +\n        '<div style=\"display:flex;justify-content:space-between;margin-bottom:8px;opacity:.8;font-size:11px\">' +\n        '<span>' +\n        escapeHtml(ctx.tokenDiff.summary) +\n        '</span>' +\n        '<span>' +\n        String(ctx.tokens.length) +\n        ' total</span>' +\n        '</div>' +\n        missingHtml +\n        (rows || '<p style=\"opacity:.6\">No tokens defined in tokens.css.</p>') +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, _ctx: TokenInspectorContext, bridge: TokenInspectorBridge) {\n    for (const btn of Array.from(root.querySelectorAll('[data-token-save]'))) {\n      btn.addEventListener('click', () => {\n        const idx = btn.getAttribute('data-token-save')\n        const name = btn.getAttribute('data-token-name')\n        if (!idx || !name) return\n        const input = root.querySelector(`[data-token-input=\"${idx}\"]`) as HTMLInputElement | null\n        const value = input?.value.trim() ?? ''\n        if (!value) return\n        void bridge.updateToken(name, value).then(() => bridge.notify(`Updated ${name} = ${value}`))\n      })\n    }\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'file-explorer.ts',
+    content:
+      "interface FileEntry {\n  path: string\n  category: 'artboard' | 'token' | 'asset' | 'plugin' | 'doc'\n  size: number\n  lastModified: number\n  gitStatus?: 'M' | 'U' | 'A' | 'D'\n}\n\ninterface ExplorerContext {\n  artifacts: Array<{ id: string; name: string }>\n  selectedNode: { frameId: string; selector?: string; nodeId?: string; tag?: string } | null\n  selection: { frameId: string | null }\n  workspaceFiles: FileEntry[]\n  activePlugins: string[]\n  lastTelemetry: { lastEditedPath?: string; lastEditedAt?: number } | null\n}\n\ninterface ExplorerBridge {\n  uploadAsset: (filename: string, mimeType: string, base64: string) => Promise<{ path: string; size: number }>\n  applyBatchPatch: (artifactId: string, operations: Array<Record<string, unknown>>, intent: string) => Promise<unknown>\n  focusArtifact: (artifactId: string) => Promise<void>\n  notify: (message: string) => void\n}\n\nconst pulseUntil = new Map<string, number>()\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nfunction baseName(path: string): string {\n  const parts = path.split('/')\n  return parts[parts.length - 1] ?? path\n}\n\nfunction toBase64(buffer: ArrayBuffer): string {\n  const bytes = new Uint8Array(buffer)\n  let binary = ''\n  for (let i = 0; i < bytes.length; i += 1) {\n    binary += String.fromCharCode(bytes[i] ?? 0)\n  }\n  return btoa(binary)\n}\n\nconst plugin = {\n  id: 'file-explorer',\n  name: 'File Explorer',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Workspace files, assets with drag-and-drop upload, tokens, and artboard navigation.',\n  commands: [\n    {\n      id: 'focus-first-artboard',\n      label: 'Focus primary artboard',\n      run: (ctx: ExplorerContext) => {\n        const first = ctx.artifacts[0]\n        return first ? [{ type: 'focus-artifact' as const, artifactId: first.id }] : []\n      },\n    },\n  ],\n  panel(ctx: ExplorerContext) {\n    const now = Date.now()\n    if (ctx.lastTelemetry?.lastEditedPath && ctx.lastTelemetry.lastEditedAt) {\n      if (now - ctx.lastTelemetry.lastEditedAt < 900) {\n        pulseUntil.set(ctx.lastTelemetry.lastEditedPath, ctx.lastTelemetry.lastEditedAt + 800)\n      }\n    }\n\n    const showGit = ctx.activePlugins.includes('git-sync')\n    const artboards = ctx.workspaceFiles.filter((f) => f.category === 'artboard')\n    const tokens = ctx.workspaceFiles.filter((f) => f.category === 'token')\n    const assets = ctx.workspaceFiles.filter((f) => f.category === 'asset')\n    const plugins = ctx.workspaceFiles.filter((f) => f.category === 'plugin')\n\n    const renderRow = (entry: FileEntry, extraHtml = '') => {\n      const pulsing = (pulseUntil.get(entry.path) ?? 0) > now\n      const gitBadge =\n        showGit && entry.gitStatus\n          ? '<span style=\"font-size:10px;font-weight:600;padding:1px 4px;border-radius:4px;background:rgba(37,99,235,.12);color:#1d4ed8\">' +\n            esc(entry.gitStatus) +\n            '</span>'\n          : ''\n      const rowBg = pulsing ? 'rgba(16,185,129,.16)' : 'transparent'\n      const rowBorder = pulsing ? '#10b981' : 'rgba(113,113,122,.2)'\n      return (\n        '<div style=\"display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;margin-bottom:3px;border-radius:6px;border:1px solid ' +\n        rowBorder +\n        ';background:' +\n        rowBg +\n        ';transition:background 300ms ease,border-color 300ms ease\">' +\n        '<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px\" title=\"' +\n        esc(entry.path) +\n        '\">' +\n        esc(baseName(entry.path)) +\n        '</span>' +\n        '<span style=\"display:flex;align-items:center;gap:4px;flex:none\">' +\n        gitBadge +\n        extraHtml +\n        '</span>' +\n        '</div>'\n      )\n    }\n\n    const artboardRows = artboards\n      .map((entry) => {\n        const artifactId = baseName(entry.path).replace(/\\.html$/i, '')\n        const btn =\n          '<button type=\"button\" data-patch=\\'' +\n          esc(JSON.stringify({ type: 'focus-artifact', artifactId })) +\n          '\\' style=\"padding:2px 6px;border:1px solid rgba(113,113,122,.3);border-radius:4px;background:transparent;cursor:pointer;font-size:10px\">Focus</button>'\n        return renderRow(entry, btn)\n      })\n      .join('')\n\n    const assetRows = assets\n      .map((entry) => {\n        const filename = baseName(entry.path)\n        const btn =\n          '<button type=\"button\" data-insert-asset=\"' +\n          esc(filename) +\n          '\" style=\"padding:2px 6px;border:1px solid rgba(113,113,122,.3);border-radius:4px;background:transparent;cursor:pointer;font-size:10px\">Insert</button>'\n        return renderRow(entry, btn)\n      })\n      .join('')\n\n    const tokenRows = tokens.map((entry) => renderRow(entry)).join('')\n    const pluginRows = plugins.map((entry) => renderRow(entry)).join('')\n\n    return {\n      title: 'File Explorer',\n      html:\n        '<div style=\"display:flex;flex-direction:column;gap:8px\">' +\n        '<div id=\"fe-dropzone\" style=\"padding:9px;border:1px dashed rgba(113,113,122,.4);border-radius:8px;text-align:center;font-size:11px\">' +\n        'Drop image/SVG asset here or <label style=\"text-decoration:underline;cursor:pointer\">browse<input id=\"fe-file-input\" type=\"file\" accept=\"image/png,image/jpeg,image/webp,image/svg+xml\" style=\"display:none\" /></label>' +\n        '</div>' +\n        '<div><div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">ARTBOARDS (' +\n        String(artboards.length) +\n        ')</div>' +\n        (artboardRows || '<div style=\"opacity:.6;font-size:11px\">None</div>') +\n        '</div>' +\n        '<div><div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">TOKENS (' +\n        String(tokens.length) +\n        ')</div>' +\n        (tokenRows || '<div style=\"opacity:.6;font-size:11px\">None</div>') +\n        '</div>' +\n        '<div><div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">ASSETS (' +\n        String(assets.length) +\n        ')</div>' +\n        (assetRows || '<div style=\"opacity:.6;font-size:11px\">No assets yet</div>') +\n        '</div>' +\n        '<details><summary style=\"font-size:10px;font-weight:600;opacity:.65;cursor:pointer\">PLUGINS (' +\n        String(plugins.length) +\n        ')</summary><div style=\"margin-top:4px\">' +\n        pluginRows +\n        '</div></details>' +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, ctx: ExplorerContext, bridge: ExplorerBridge) {\n    const dropzone = root.querySelector('#fe-dropzone') as HTMLElement | null\n    const fileInput = root.querySelector('#fe-file-input') as HTMLInputElement | null\n\n    const uploadFile = async (file: File) => {\n      const buf = await file.arrayBuffer()\n      const base64 = toBase64(buf)\n      const res = await bridge.uploadAsset(file.name, file.type || 'image/png', base64)\n      bridge.notify(`Uploaded ${res.path} (${res.size} bytes)`)\n    }\n\n    dropzone?.addEventListener('dragover', (ev) => {\n      ev.preventDefault()\n      dropzone.style.borderColor = '#10b981'\n    })\n    dropzone?.addEventListener('dragleave', () => {\n      dropzone.style.borderColor = 'rgba(113,113,122,.4)'\n    })\n    dropzone?.addEventListener('drop', (ev) => {\n      ev.preventDefault()\n      dropzone.style.borderColor = 'rgba(113,113,122,.4)'\n      const file = ev.dataTransfer?.files?.[0]\n      if (file) void uploadFile(file)\n    })\n    fileInput?.addEventListener('change', () => {\n      const file = fileInput.files?.[0]\n      if (file) void uploadFile(file)\n    })\n\n    for (const btn of Array.from(root.querySelectorAll('[data-insert-asset]'))) {\n      btn.addEventListener('click', () => {\n        const filename = btn.getAttribute('data-insert-asset') ?? ''\n        if (!filename) return\n        const targetFrameId = ctx.selectedNode?.frameId ?? ctx.selection.frameId ?? ctx.artifacts[0]?.id\n        const nodeId = ctx.selectedNode?.nodeId ?? ctx.selectedNode?.selector\n        if (!targetFrameId) {\n          bridge.notify('No artboard selected to insert asset into.')\n          return\n        }\n        const assetSrc = `./assets/${filename}`\n        if (nodeId && ctx.selectedNode?.tag?.toLowerCase() === 'img') {\n          void bridge\n            .applyBatchPatch(\n              targetFrameId,\n              [{ id: nodeId, attrs: { src: assetSrc, alt: filename } }],\n              `Set src=${assetSrc}`,\n            )\n            .then(() => bridge.notify(`Inserted ${assetSrc} on ${targetFrameId}`))\n          return\n        }\n        void bridge\n          .applyBatchPatch(\n            targetFrameId,\n            [\n              {\n                id: nodeId ?? 'body',\n                html: `<img src=\"${assetSrc}\" alt=\"${filename}\" style=\"max-width:100%;height:auto;display:block\" />`,\n              },\n            ],\n            `Insert asset ${assetSrc}`,\n          )\n          .then(() => bridge.notify(`Updated ${targetFrameId} with ${assetSrc}`))\n          .catch(() => bridge.notify(`Asset URL ready: ${assetSrc}`))\n      })\n    }\n\n    const activePulse = Array.from(pulseUntil.values()).some((until) => until > Date.now())\n    if (activePulse) {\n      window.setTimeout(() => {\n        const rendered = plugin.panel(ctx)\n        root.innerHTML = rendered.html\n        plugin.hydrate(root, ctx, bridge)\n      }, 820)\n    }\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'a11y-layout-lens.ts',
+    content:
+      "interface LensArtifact {\n  id: string\n  name: string\n  html: string\n  x: number\n  y: number\n  width: number\n  height: number\n}\n\ninterface LensToken {\n  name: string\n  value: string\n}\n\ninterface LensContext {\n  artifacts: LensArtifact[]\n  tokens: LensToken[]\n}\n\ninterface LensBridge {\n  renderStageOverlay: (svgMarkup: string | null) => Promise<void>\n  notify: (message: string) => void\n}\n\nlet overlayEnabled = false\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nfunction parseHexRgb(hexRaw: string): [number, number, number] | null {\n  const hex = hexRaw.trim().replace(/^#/, '')\n  if (hex.length === 3) {\n    const r = Number.parseInt((hex[0] ?? '0') + (hex[0] ?? '0'), 16)\n    const g = Number.parseInt((hex[1] ?? '0') + (hex[1] ?? '0'), 16)\n    const b = Number.parseInt((hex[2] ?? '0') + (hex[2] ?? '0'), 16)\n    return [r, g, b]\n  }\n  if (hex.length === 6) {\n    const r = Number.parseInt(hex.slice(0, 2), 16)\n    const g = Number.parseInt(hex.slice(2, 4), 16)\n    const b = Number.parseInt(hex.slice(4, 6), 16)\n    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b]\n  }\n  return null\n}\n\nfunction luminance([r, g, b]: [number, number, number]): number {\n  const channel = (v: number) => {\n    const s = v / 255\n    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4\n  }\n  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)\n}\n\nfunction contrastRatio(a: [number, number, number], b: [number, number, number]): number {\n  const la = luminance(a)\n  const lb = luminance(b)\n  const lighter = Math.max(la, lb)\n  const darker = Math.min(la, lb)\n  return (lighter + 0.05) / (darker + 0.05)\n}\n\ninterface LensFindings {\n  contrastPairs: Array<{ fg: string; bg: string; ratio: number }>\n  overlaps: Array<{ a: string; b: string }>\n  missingAltCount: number\n  minWidthIssues: string[]\n}\n\nfunction analyze(ctx: LensContext): LensFindings {\n  const hexTokens = ctx.tokens\n    .map((t) => ({ name: t.name, rgb: parseHexRgb(t.value) }))\n    .filter((t): t is { name: string; rgb: [number, number, number] } => t.rgb !== null)\n\n  const fgs = hexTokens.filter((t) => /text|ink|fg|accent|primary/i.test(t.name))\n  const bgs = hexTokens.filter((t) => /bg|surface|paper|canvas|card/i.test(t.name))\n\n  const contrastPairs: Array<{ fg: string; bg: string; ratio: number }> = []\n  for (const fg of fgs.slice(0, 4)) {\n    for (const bg of bgs.slice(0, 4)) {\n      const ratio = contrastRatio(fg.rgb, bg.rgb)\n      contrastPairs.push({ fg: fg.name, bg: bg.name, ratio })\n    }\n  }\n\n  const overlaps: Array<{ a: string; b: string }> = []\n  for (let i = 0; i < ctx.artifacts.length; i += 1) {\n    const a = ctx.artifacts[i]\n    if (!a) continue\n    for (let j = i + 1; j < ctx.artifacts.length; j += 1) {\n      const b = ctx.artifacts[j]\n      if (!b) continue\n      const intersects = a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y\n      if (intersects) overlaps.push({ a: a.id, b: b.id })\n    }\n  }\n\n  let missingAltCount = 0\n  const minWidthIssues: string[] = []\n  for (const artboard of ctx.artifacts) {\n    const imgTags = artboard.html.match(/<img\\b[^>]*>/gi) ?? []\n    for (const tag of imgTags) {\n      if (!/\\balt\\s*=\\s*(['\"]).*?\\1/i.test(tag)) missingAltCount += 1\n    }\n    const widthMatch = artboard.html.match(/min-width\\s*:\\s*(\\d+)px/i)\n    const minPx = widthMatch?.[1] ? Number(widthMatch[1]) : 0\n    if (minPx > artboard.width) {\n      minWidthIssues.push(`${artboard.id} has min-width:${minPx}px > width ${artboard.width}px`)\n    }\n  }\n\n  return { contrastPairs, overlaps, missingAltCount, minWidthIssues }\n}\n\nfunction buildOverlaySvg(ctx: LensContext, findings: LensFindings): string {\n  const overlapIds = new Set(findings.overlaps.flatMap((o) => [o.a, o.b]))\n  const rects = ctx.artifacts\n    .map((a) => {\n      const isOverlap = overlapIds.has(a.id)\n      const stroke = isOverlap ? '#dc2626' : '#0284c7'\n      const fill = isOverlap ? 'rgba(220,38,38,0.08)' : 'rgba(2,132,199,0.04)'\n      const label = `${a.id} (${a.width}x${a.height}) @ ${a.x},${a.y}`\n      return (\n        `<rect x=\"${a.x}\" y=\"${a.y}\" width=\"${a.width}\" height=\"${a.height}\" fill=\"${fill}\" stroke=\"${stroke}\" stroke-width=\"2\" stroke-dasharray=\"6 4\" rx=\"6\" />` +\n        `<text x=\"${a.x + 8}\" y=\"${a.y - 8}\" fill=\"${stroke}\" font-size=\"11\" font-family=\"ui-monospace,monospace\">${esc(label)}</text>`\n      )\n    })\n    .join('')\n  return rects\n}\n\nconst plugin = {\n  id: 'a11y-layout-lens',\n  name: 'A11y & Layout Lens',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Audit WCAG 2.1 contrast, artboard overlaps, alt attributes, and render stage bounds SVG overlay.',\n  commands: [\n    {\n      id: 'toggle-stage-bounds-overlay',\n      label: 'Render stage bounds SVG overlay',\n      run: (ctx: LensContext) => {\n        const findings = analyze(ctx)\n        return [{ type: 'render-stage-overlay' as const, svg: buildOverlaySvg(ctx, findings) }]\n      },\n    },\n    {\n      id: 'clear-stage-bounds-overlay',\n      label: 'Clear stage bounds SVG overlay',\n      run: () => [{ type: 'render-stage-overlay' as const, svg: null }],\n    },\n  ],\n  panel(ctx: LensContext) {\n    const findings = analyze(ctx)\n    const contrastRows = findings.contrastPairs\n      .map((p) => {\n        const passAA = p.ratio >= 4.5\n        const color = passAA ? '#0f7a45' : '#b45309'\n        return (\n          '<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(128,128,128,.15)\">' +\n          '<span style=\"font-size:11px\"><code>' +\n          esc(p.fg) +\n          '</code> / <code>' +\n          esc(p.bg) +\n          '</code></span>' +\n          '<strong style=\"font-size:11px;color:' +\n          color +\n          '\">' +\n          p.ratio.toFixed(2) +\n          ':1 ' +\n          (passAA ? 'AA' : 'LOW') +\n          '</strong>' +\n          '</div>'\n        )\n      })\n      .join('')\n\n    const overlapText =\n      findings.overlaps.length > 0\n        ? findings.overlaps.map((o) => `${o.a} <-> ${o.b}`).join(', ')\n        : 'Zero overlapping artboards'\n\n    return {\n      title: 'A11y & Layout Lens',\n      html:\n        '<div style=\"display:flex;flex-direction:column;gap:8px\">' +\n        '<div style=\"display:flex;gap:6px\">' +\n        '<button id=\"lens-toggle-overlay\" type=\"button\" style=\"flex:1;padding:6px 8px;border:none;border-radius:6px;background:' +\n        (overlayEnabled ? '#0284c7' : '#18181b') +\n        ';color:#fff;cursor:pointer;font-size:11px\">' +\n        (overlayEnabled ? 'Overlay Active · Click to Refresh' : 'Show Stage Bounds Overlay') +\n        '</button>' +\n        '<button id=\"lens-clear-overlay\" type=\"button\" style=\"padding:6px 8px;border:1px solid rgba(113,113,122,.3);border-radius:6px;background:transparent;cursor:pointer;font-size:11px\">Clear</button>' +\n        '</div>' +\n        '<div style=\"padding:7px;border:1px solid rgba(113,113,122,.22);border-radius:8px;font-size:11px\">' +\n        '<div><strong>Overlaps:</strong> ' +\n        esc(overlapText) +\n        '</div>' +\n        '<div><strong>Missing img alt:</strong> ' +\n        String(findings.missingAltCount) +\n        '</div>' +\n        (findings.minWidthIssues.length > 0\n          ? '<div style=\"color:#b45309\"><strong>Overflow:</strong> ' +\n            esc(findings.minWidthIssues.join('; ')) +\n            '</div>'\n          : '') +\n        '</div>' +\n        '<div>' +\n        '<div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">CONTRAST PAIRS</div>' +\n        (contrastRows ||\n          '<div style=\"opacity:.6;font-size:11px\">Add fg/bg hex tokens in tokens.css to audit contrast.</div>') +\n        '</div>' +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, ctx: LensContext, bridge: LensBridge) {\n    const toggleBtn = root.querySelector('#lens-toggle-overlay') as HTMLButtonElement | null\n    const clearBtn = root.querySelector('#lens-clear-overlay') as HTMLButtonElement | null\n    toggleBtn?.addEventListener('click', () => {\n      overlayEnabled = true\n      const findings = analyze(ctx)\n      void bridge\n        .renderStageOverlay(buildOverlaySvg(ctx, findings))\n        .then(() => bridge.notify('Stage bounds SVG overlay rendered.'))\n    })\n    clearBtn?.addEventListener('click', () => {\n      overlayEnabled = false\n      void bridge.renderStageOverlay(null).then(() => bridge.notify('Stage overlay cleared.'))\n    })\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'responsive-viewport.ts',
+    content:
+      "interface ViewportArtifact {\n  id: string\n  name: string\n  width: number\n  height: number\n}\n\ninterface ViewportContext {\n  artifacts: ViewportArtifact[]\n  selectedNode: { frameId: string } | null\n  selection: { frameId: string | null }\n}\n\nconst PRESETS = [\n  { id: 'mobile', label: 'Mobile', width: 390, height: 844 },\n  { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },\n  { id: 'desktop', label: 'Desktop', width: 1440, height: 900 },\n  { id: 'wide', label: 'Wide', width: 1920, height: 1080 },\n] as const\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nconst plugin = {\n  id: 'responsive-viewport',\n  name: 'Responsive Viewport',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'studio' as const,\n  description: 'Resize active artboards across Mobile, Tablet, Desktop, and custom viewport presets.',\n  commands: PRESETS.map((preset) => ({\n    id: `viewport-${preset.id}`,\n    label: `Set viewport: ${preset.label} (${preset.width}x${preset.height})`,\n    run: (ctx: ViewportContext) => {\n      const targetId = ctx.selectedNode?.frameId ?? ctx.selection.frameId ?? ctx.artifacts[0]?.id\n      if (!targetId) return []\n      return [{ type: 'set-viewport' as const, frameId: targetId, width: preset.width, height: preset.height }]\n    },\n  })),\n  panel(ctx: ViewportContext) {\n    const targetId = ctx.selectedNode?.frameId ?? ctx.selection.frameId ?? ctx.artifacts[0]?.id\n    const target = ctx.artifacts.find((a) => a.id === targetId)\n\n    const buttons = PRESETS.map((preset) => {\n      const active = target && target.width === preset.width && target.height === preset.height\n      const patch = target\n        ? { type: 'set-viewport', frameId: target.id, width: preset.width, height: preset.height }\n        : { type: 'notify', message: 'Select an artboard first.' }\n      return (\n        '<button type=\"button\" data-patch=\\'' +\n        esc(JSON.stringify(patch)) +\n        '\\' style=\"display:flex;justify-content:space-between;align-items:center;width:100%;padding:6px 8px;margin-bottom:5px;border-radius:6px;border:1px solid ' +\n        (active ? '#2563eb' : 'rgba(113,113,122,.28)') +\n        ';background:' +\n        (active ? 'rgba(37,99,235,.08)' : 'transparent') +\n        ';cursor:pointer;font-size:11px\">' +\n        '<span>' +\n        preset.label +\n        '</span>' +\n        '<code style=\"font-size:10px;opacity:.75\">' +\n        String(preset.width) +\n        ' × ' +\n        String(preset.height) +\n        '</code>' +\n        '</button>'\n      )\n    }).join('')\n\n    return {\n      title: 'Responsive Viewport',\n      html:\n        '<div>' +\n        '<div style=\"margin-bottom:8px;font-size:11px;opacity:.8\">Target: <strong>' +\n        esc(target ? `${target.name} (${target.width}×${target.height})` : 'No artboard') +\n        '</strong></div>' +\n        buttons +\n        (target\n          ? '<div style=\"margin-top:8px;display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center\">' +\n            '<input id=\"rv-w\" type=\"number\" value=\"' +\n            String(target.width) +\n            '\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n            '<input id=\"rv-h\" type=\"number\" value=\"' +\n            String(target.height) +\n            '\" style=\"padding:4px 6px;border:1px solid rgba(113,113,122,.3);border-radius:5px;font-size:11px\" />' +\n            '<button id=\"rv-apply\" type=\"button\" data-frame=\"' +\n            esc(target.id) +\n            '\" style=\"padding:5px 9px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px\">Apply</button>' +\n            '</div>'\n          : '') +\n        '</div>',\n    }\n  },\n  hydrate(\n    root: HTMLElement,\n    _ctx: ViewportContext,\n    bridge: { notify: (msg: string) => void } & { sendPatch?: (p: Record<string, unknown>) => void },\n  ) {\n    const applyBtn = root.querySelector('#rv-apply') as HTMLButtonElement | null\n    applyBtn?.addEventListener('click', () => {\n      const frameId = applyBtn.getAttribute('data-frame') ?? ''\n      const width = Number((root.querySelector('#rv-w') as HTMLInputElement | null)?.value ?? 0)\n      const height = Number((root.querySelector('#rv-h') as HTMLInputElement | null)?.value ?? 0)\n      if (!frameId || width < 120 || height < 120) {\n        bridge.notify('Enter valid width and height (>= 120px).')\n        return\n      }\n      parent.postMessage(\n        {\n          source: 'sc-plugin-host',\n          pluginId: 'responsive-viewport',\n          type: 'patch',\n          patch: { type: 'set-viewport', frameId, width, height },\n        },\n        '*',\n      )\n    })\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'git-sync.ts',
+    content:
+      "interface GitWorkspaceFile {\n  path: string\n  gitStatus?: 'M' | 'U' | 'A' | 'D'\n}\n\ninterface GitSyncContext {\n  session: {\n    mode: 'local' | 'parallel' | 'live'\n    branch: string | null\n    lastCheckpointAt: number | null\n  }\n  workspaceFiles: GitWorkspaceFile[]\n}\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nfunction sendPatch(patch: Record<string, unknown>) {\n  parent.postMessage({ source: 'sc-plugin-host', pluginId: 'git-sync', type: 'patch', patch }, '*')\n}\n\nconst plugin = {\n  id: 'git-sync',\n  name: 'Git & Session Sync',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'developer' as const,\n  description: 'Branches, worktrees, checkpoints, git file badges, and push controls.',\n  commands: [\n    {\n      id: 'checkpoint-now',\n      label: 'Create design checkpoint',\n      run: () => [{ type: 'session-checkpoint' as const, message: 'studio: save design checkpoint' }],\n    },\n    {\n      id: 'push-branch',\n      label: 'Push current branch',\n      run: () => [{ type: 'git-push' as const }],\n    },\n  ],\n  panel(ctx: GitSyncContext) {\n    const dirtyFiles = ctx.workspaceFiles.filter((f) => Boolean(f.gitStatus))\n    const dirtyHtml = dirtyFiles\n      .slice(0, 15)\n      .map(\n        (f) =>\n          '<div style=\"display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(128,128,128,.12);font-size:11px\">' +\n          '<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">' +\n          esc(f.path) +\n          '</span>' +\n          '<strong style=\"color:#1d4ed8\">' +\n          esc(f.gitStatus ?? '') +\n          '</strong>' +\n          '</div>',\n      )\n      .join('')\n\n    return {\n      title: 'Git & Session Sync',\n      html:\n        '<div style=\"display:flex;flex-direction:column;gap:8px\">' +\n        '<div style=\"padding:8px;border:1px solid rgba(113,113,122,.25);border-radius:8px;font-size:11px\">' +\n        '<div><strong>Branch:</strong> <code>' +\n        esc(ctx.session.branch ?? 'detached / local') +\n        '</code></div>' +\n        '<div><strong>Mode:</strong> ' +\n        esc(ctx.session.mode) +\n        ' · <strong>Dirty:</strong> ' +\n        String(dirtyFiles.length) +\n        '</div>' +\n        '</div>' +\n        '<div style=\"display:flex;gap:6px\">' +\n        '<input id=\"gs-branch-name\" type=\"text\" placeholder=\"feat/explore-v2\" style=\"flex:1;padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px\" />' +\n        '<button id=\"gs-create-branch\" type=\"button\" style=\"padding:5px 8px;border:none;border-radius:6px;background:#18181b;color:#fff;cursor:pointer;font-size:11px\">Branch</button>' +\n        '</div>' +\n        '<label style=\"display:flex;align-items:center;gap:6px;font-size:11px\"><input id=\"gs-worktree\" type=\"checkbox\" checked /> Create isolated worktree</label>' +\n        '<div style=\"display:flex;gap:6px\">' +\n        '<input id=\"gs-commit-msg\" type=\"text\" value=\"studio: design checkpoint\" style=\"flex:1;padding:5px 7px;border:1px solid rgba(113,113,122,.3);border-radius:6px;font-size:11px\" />' +\n        '<button type=\"button\" id=\"gs-checkpoint\" style=\"padding:5px 8px;border:1px solid rgba(113,113,122,.35);border-radius:6px;background:transparent;cursor:pointer;font-size:11px\">Checkpoint</button>' +\n        '</div>' +\n        '<button type=\"button\" data-patch=\\'{\"type\":\"git-push\"}\\' style=\"padding:6px 8px;border:1px solid rgba(113,113,122,.35);border-radius:6px;background:transparent;cursor:pointer;font-size:11px\">Push Branch</button>' +\n        '<div><div style=\"font-size:10px;font-weight:600;opacity:.65;margin-bottom:4px\">WORKING TREE (' +\n        String(dirtyFiles.length) +\n        ')</div>' +\n        (dirtyHtml || '<div style=\"opacity:.6;font-size:11px\">Clean working tree</div>') +\n        '</div>' +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement) {\n    const createBtn = root.querySelector('#gs-create-branch') as HTMLButtonElement | null\n    createBtn?.addEventListener('click', () => {\n      const name = (root.querySelector('#gs-branch-name') as HTMLInputElement | null)?.value.trim() ?? ''\n      const useWorktree = Boolean((root.querySelector('#gs-worktree') as HTMLInputElement | null)?.checked)\n      if (!name) return\n      sendPatch({ type: 'git-branch', name, useWorktree })\n    })\n\n    const checkpointBtn = root.querySelector('#gs-checkpoint') as HTMLButtonElement | null\n    checkpointBtn?.addEventListener('click', () => {\n      const message = (root.querySelector('#gs-commit-msg') as HTMLInputElement | null)?.value.trim() || undefined\n      sendPatch({ type: 'session-checkpoint', message })\n    })\n  },\n}\n\nexport default plugin\n",
+  },
+  {
+    filename: 'studio-buddy.ts',
+    content:
+      "interface BuddyArtifact {\n  id: string\n  name: string\n  x: number\n  y: number\n  width: number\n  height: number\n}\n\ninterface BuddyContext {\n  artifacts: BuddyArtifact[]\n  tokenDiff: { unused: string[] }\n  missingTokens: Array<{ tokenName: string; suggestions: Array<{ name: string }> }>\n  lastTelemetry: { batchPatchDurationMs?: number; lastEditedPath?: string } | null\n}\n\ninterface BuddyBridge {\n  setArtboardPosition: (frameId: string, x: number, y: number) => Promise<unknown>\n  notify: (message: string) => void\n}\n\nfunction esc(value: string): string {\n  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\n}\n\nconst plugin = {\n  id: 'studio-buddy',\n  name: 'Studio Buddy',\n  version: '1.0.0',\n  contractVersion: '1.0' as const,\n  category: 'developer' as const,\n  description: 'Experimental proactive studio companion reacting to edit telemetry with 1-click fixes.',\n  commands: [\n    {\n      id: 'snap-all-artboards',\n      label: 'Snap all artboards to 8px grid',\n      run: (ctx: BuddyContext) =>\n        ctx.artifacts.map((a) => ({\n          type: 'set-artboard-position' as const,\n          frameId: a.id,\n          x: Math.round(a.x / 8) * 8,\n          y: Math.round(a.y / 8) * 8,\n        })),\n    },\n  ],\n  panel(ctx: BuddyContext) {\n    const offGrid = ctx.artifacts.filter((a) => a.x % 8 !== 0 || a.y % 8 !== 0)\n    const duration = ctx.lastTelemetry?.batchPatchDurationMs\n\n    const suggestions: Array<{ title: string; detail: string; actionHtml: string }> = []\n\n    if (ctx.missingTokens.length > 0) {\n      suggestions.push({\n        title: `${ctx.missingTokens.length} unresolved var(--*) token(s)`,\n        detail: `First missing: ${ctx.missingTokens[0]?.tokenName ?? ''}`,\n        actionHtml:\n          '<button type=\"button\" data-patch=\\'{\"type\":\"open-missing-token-modal\"}\\' style=\"padding:3px 7px;border:none;border-radius:5px;background:#18181b;color:#fff;cursor:pointer;font-size:10px\">Fix</button>',\n      })\n    }\n\n    if (offGrid.length > 0) {\n      suggestions.push({\n        title: `${offGrid.length} off-grid artboard(s)`,\n        detail: offGrid.map((a) => `${a.id}(${a.x},${a.y})`).join(', '),\n        actionHtml:\n          '<button id=\"sb-fix-grid\" type=\"button\" style=\"padding:3px 7px;border:none;border-radius:5px;background:#18181b;color:#fff;cursor:pointer;font-size:10px\">Fix</button>',\n      })\n    }\n\n    if (ctx.tokenDiff.unused.length > 0) {\n      suggestions.push({\n        title: `${ctx.tokenDiff.unused.length} unused token(s) in tokens.css`,\n        detail: ctx.tokenDiff.unused.slice(0, 4).join(', '),\n        actionHtml:\n          '<button type=\"button\" data-patch=\\'{\"type\":\"notify\",\"message\":\"Open Token Inspector to inspect unused tokens.\"}\\' style=\"padding:3px 7px;border:1px solid rgba(113,113,122,.3);border-radius:5px;background:transparent;cursor:pointer;font-size:10px\">Review</button>',\n      })\n    }\n\n    const itemsHtml =\n      suggestions.length > 0\n        ? suggestions\n            .map(\n              (s) =>\n                '<div style=\"display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px;border:1px solid rgba(113,113,122,.22);border-radius:8px\">' +\n                '<div style=\"min-width:0\">' +\n                '<div style=\"font-weight:600;font-size:11px\">' +\n                esc(s.title) +\n                '</div>' +\n                '<div style=\"font-size:10px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">' +\n                esc(s.detail) +\n                '</div>' +\n                '</div>' +\n                s.actionHtml +\n                '</div>',\n            )\n            .join('')\n        : '<div style=\"padding:8px;border:1px solid rgba(16,185,129,.3);border-radius:8px;font-size:11px;color:#0f7a45\">All artboards aligned on 8px grid and tokens resolved.</div>'\n\n    return {\n      title: 'Studio Buddy',\n      html:\n        '<div style=\"display:flex;flex-direction:column;gap:8px\">' +\n        '<div style=\"padding:7px;border-radius:8px;background:rgba(113,113,122,.08);font-size:11px\">' +\n        '<strong>Telemetry:</strong> ' +\n        (duration !== undefined ? `Last batch_patch ${duration.toFixed(2)}ms` : 'Waiting for batch_patch telemetry') +\n        (ctx.lastTelemetry?.lastEditedPath ? ` · ${esc(ctx.lastTelemetry.lastEditedPath)}` : '') +\n        '</div>' +\n        itemsHtml +\n        '</div>',\n    }\n  },\n  hydrate(root: HTMLElement, ctx: BuddyContext, bridge: BuddyBridge) {\n    const fixGrid = root.querySelector('#sb-fix-grid') as HTMLButtonElement | null\n    fixGrid?.addEventListener('click', () => {\n      const offGrid = ctx.artifacts.filter((a) => a.x % 8 !== 0 || a.y % 8 !== 0)\n      void Promise.all(\n        offGrid.map((a) => bridge.setArtboardPosition(a.id, Math.round(a.x / 8) * 8, Math.round(a.y / 8) * 8)),\n      ).then(() => bridge.notify(`Snapped ${offGrid.length} artboard(s) to 8px grid.`))\n    })\n  },\n}\n\nexport default plugin\n",
+  },
 ]

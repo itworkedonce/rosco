@@ -490,5 +490,12 @@ function handle(msg: ServerMessage) {
     case 'session:updated':
       s.setSession(msg.session)
       break
+    case 'layout:updated':
+      s.patchLayoutLocal(msg.frames)
+      break
+    case 'plugins:updated':
+      s.setPluginConfig(msg.config)
+      s.setPlugins(msg.plugins)
+      break
   }
 }

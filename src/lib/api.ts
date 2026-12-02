@@ -29,6 +29,7 @@ import type {
   LibraryPublishPolicy,
   LinkSharingPolicy,
   MissingTokenReference,
+  PluginConfig,
   PluginSummary,
   SessionStateInfo,
   TokenDiffReport,
@@ -753,10 +754,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...op, ...(intent ? { intent } : {}) }),
     }),
-  batchPatch: (frameId: string, operations: readonly BatchPatchOperation[], intent: string) =>
+  batchPatch: (
+    frameId: string,
+    operations: readonly BatchPatchOperation[],
+    intent: string,
+    position?: { x: number; y: number },
+  ) =>
     req<BatchPatchResult>(`/api/frames/${encodeURIComponent(frameId)}/batch-patch`, {
       method: 'POST',
-      body: JSON.stringify({ operations, intent }),
+      body: JSON.stringify({ operations, intent, ...(position ? { position } : {}) }),
     }),
   debouncedFrameEdit: (frameId: string, patch: Partial<Frame> & { baseHash?: string | null; flush?: boolean }) =>
     req<{ ok: boolean; frame?: Frame; write?: { ok: boolean; conflict?: boolean; reason?: string } }>(
@@ -826,8 +832,66 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  listPlugins: () => req<{ plugins: PluginSummary[] }>('/api/plugins'),
-  reloadPlugins: () => req<{ ok: boolean; plugins: PluginSummary[] }>('/api/plugins/reload', { method: 'POST' }),
+  listPlugins: () => req<{ config: PluginConfig; plugins: PluginSummary[] }>('/api/plugins'),
+  reloadPlugins: () =>
+    req<{ ok: boolean; config: PluginConfig; plugins: PluginSummary[] }>('/api/plugins/reload', { method: 'POST' }),
+  togglePlugin: (id: string, enabled: boolean) =>
+    req<{ ok: boolean; config: PluginConfig; plugins: PluginSummary[] }>('/api/plugins/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ id, enabled }),
+    }),
+  getPluginContract: () => req<{ version: string; contract: string }>('/api/plugins/contract'),
+  getWorkspaceFiles: () =>
+    req<{
+      files: Array<{
+        path: string
+        category: 'artboard' | 'token' | 'asset' | 'plugin' | 'doc'
+        size: number
+        lastModified: number
+        gitStatus?: 'M' | 'U' | 'A' | 'D'
+      }>
+      gitSyncEnabled: boolean
+    }>('/api/plugins/workspace-files'),
+  uploadWorkspaceAsset: (input: { filename: string; mimeType: string; base64: string }) =>
+    req<{ ok: boolean; path: string; filename: string; mimeType: string; size: number }>('/api/assets', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  pluginFetch: (input: { url: string; method?: string; headers?: Record<string, string>; body?: string }) =>
+    req<{ ok: boolean; status: number; contentType: string; body: string }>('/api/plugins/fetch', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  pluginBundle: (entryPath: string) =>
+    req<{ ok: boolean; code: string }>('/api/plugins/bundle', {
+      method: 'POST',
+      body: JSON.stringify({ entryPath }),
+    }),
+  getLayout: () =>
+    req<{
+      positions: Record<string, { x: number; y: number }>
+      frames: Array<{ id: string; x: number; y: number; width: number; height: number }>
+    }>('/api/layout'),
+  patchLayout: (input: {
+    positions?: Record<string, { x: number; y: number }>
+    frameId?: string
+    x?: number
+    y?: number
+  }) =>
+    req<{
+      ok: boolean
+      positions: Record<string, { x: number; y: number }>
+      frames: Array<{ id: string; x: number; y: number }>
+    }>('/api/layout', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  getGitDiff: () =>
+    req<{ isGitRepo: boolean; branch: string | null; files: Array<{ status: string; path: string }>; summary: string }>(
+      '/api/sessions/diff',
+    ),
+  pushGitBranch: () =>
+    req<{ ok: boolean; branch: string | null; output: string }>('/api/sessions/push', { method: 'POST' }),
   getPluginSource: (id: string) =>
     req<{
       id: string

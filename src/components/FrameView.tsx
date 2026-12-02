@@ -211,7 +211,14 @@ export function HiddenFrameView({ frame, stack }: { frame: Frame; stack?: number
   return (
     <div
       className="pointer-events-none absolute"
-      style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height, zIndex: stack }}
+      style={{
+        left: 0,
+        top: 0,
+        transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
+        width: frame.width,
+        height: frame.height,
+        zIndex: stack,
+      }}
     >
       <div
         className={cn(
@@ -235,7 +242,14 @@ export function FrameFailed({ frame, stack, retry }: { frame: Frame; stack?: num
     <div
       data-frame-failed
       className="absolute grid place-items-center border border-dashed border-line bg-surface"
-      style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height, zIndex: stack }}
+      style={{
+        left: 0,
+        top: 0,
+        transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
+        width: frame.width,
+        height: frame.height,
+        zIndex: stack,
+      }}
     >
       <div className={cn('w-max', COUNTER_SCALE)} onPointerDown={(e) => e.stopPropagation()}>
         <ErrorFallback retry={retry} />
@@ -794,6 +808,7 @@ export const FrameView = memo(function FrameView({
         }
       }
       const updates: { frameId: string; before: typeof orig; after: typeof orig }[] = []
+      const moveOnlyUpdates: Array<{ frameId: string; x: number; y: number }> = []
       /* a click leaves every frame where it was: nothing to save, and no
          update for the room to announce. A drag under the click threshold
          still changed the frame on every move, so what counts is the rect */
@@ -808,8 +823,16 @@ export const FrameView = memo(function FrameView({
           after.height === g.orig.height
         )
           continue
-        trackSave(api.updateFrame(f.id, after).catch(console.error))
+        if (after.width === g.orig.width && after.height === g.orig.height) {
+          moveOnlyUpdates.push({ frameId: f.id, x: after.x, y: after.y })
+        } else {
+          trackSave(api.updateFrame(f.id, after).catch(console.error))
+        }
         updates.push({ frameId: f.id, before: g.orig, after })
+      }
+      if (moveOnlyUpdates.length > 0) {
+        const positions = Object.fromEntries(moveOnlyUpdates.map((u) => [u.frameId, { x: u.x, y: u.y }]))
+        trackSave(api.patchLayout({ positions }).catch(console.error))
       }
       const [only, ...more] = updates
       if (only && !more.length) recordUpdate(only.frameId, only.before, only.after)
@@ -2000,12 +2023,12 @@ export const FrameView = memo(function FrameView({
           )}
           style={
             {
-              left: frame.x,
-              top: frame.y,
+              left: 0,
+              top: 0,
               width: frame.width,
               height: frame.height,
-              /* the whole frame turns about its centre: surface, name, grips */
-              transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
+              /* 60fps GPU-composited positioning + optional turn about centre */
+              transform: `translate3d(${frame.x}px, ${frame.y}px, 0)${frame.rotation ? ` rotate(${frame.rotation}deg)` : ''}`,
               zIndex: wrapperZ,
               '--editing-color': stream?.color ?? remoteEditor?.color ?? flash?.color,
             } as React.CSSProperties
