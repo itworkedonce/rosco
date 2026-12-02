@@ -654,16 +654,16 @@ async function main(): Promise<void> {
     // -------------------------------------------------------------------------
     const pluginsRes = await fetchJson<{ plugins: PluginSummary[] }>(`${baseUrl}/api/plugins`)
     assert.equal(pluginsRes.status, 200)
-    assert.ok(pluginsRes.data.plugins.length >= 5, 'Expected >= 5 starter plugins loaded')
+    assert.ok(pluginsRes.data.plugins.length >= 4, 'Expected >= 4 starter plugins loaded')
     assert.ok(
       pluginsRes.data.plugins.every((p) => p.ok),
-      'All 5 starter plugins must compile cleanly in memory',
+      'All starter plugins must compile cleanly in memory',
     )
 
-    const bundleRes = await fetch(`${baseUrl}/api/plugins/token-inspector/bundle.js`)
+    const bundleRes = await fetch(`${baseUrl}/api/plugins/responsive-viewport/bundle.js`)
     assert.equal(bundleRes.status, 200)
     const bundleText = await bundleRes.text()
-    assert.ok(bundleText.includes('token-inspector'), 'Expected in-memory ESM bundle output')
+    assert.ok(bundleText.includes('responsive-viewport'), 'Expected in-memory ESM bundle output')
 
     // Drop a broken plugin into .canvas/plugins/ -> must not crash host or other plugins
     const brokenPath = path.join(worktreePath, '.canvas', 'plugins', 'broken-plugin.ts')

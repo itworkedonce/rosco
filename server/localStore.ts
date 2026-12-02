@@ -30,7 +30,26 @@ import type {
   DomPatchOp,
   DomPatchResult,
 } from '../packages/local-contracts/src/index.ts'
-import { withWireComponents } from '../shared/components.ts'
+import {
+  wireComponent,
+  withWireComponents,
+  type ComponentDef,
+  type ComponentProp,
+  type WireComponentDef,
+} from '../shared/components.ts'
+import {
+  buildComponentInfos,
+  changeComponentInstancesInHtml,
+  expandDoopUseTagsInHtml,
+  extractComponentFromFrameHtml,
+  insertComponentInstanceInHtml,
+  parseComponentFile,
+  renderComponentPreviewHtml,
+  serializeComponentFile,
+  slugifyComponentName,
+  type ComponentInfoOut,
+  type InstanceChangePayload,
+} from './componentStore.ts'
 import {
   DEFAULT_THEME,
   MAX_TOKENS,
@@ -241,6 +260,7 @@ class LocalStore {
       pages: [{ id: DEFAULT_PAGE_ID, name: 'Page 1' }],
       frames,
       guides: [],
+      components: [],
       tokens: engine.getTokens(),
       tokenThemes: engine.getTokenThemes(),
       createdAt: now,
@@ -251,6 +271,7 @@ class LocalStore {
     for (const frame of frames) {
       this.frameIndex.set(frame.id, defaultCanvas.id)
     }
+    this.syncComponentsFromEngine()
 
     recordRecentWorkspace(resolvedRoot, this.registryPathOverride)
 
@@ -327,6 +348,16 @@ class LocalStore {
             type: 'tokens',
             tokens: event.tokens,
             themes: event.tokenThemes,
+            actor: ENGINE_ACTOR,
+          })
+          break
+        }
+        case 'components:updated': {
+          const updatedDef = this.syncSingleComponentFromEngine(event.tag)
+          this.emitBroadcast(DEFAULT_CANVAS_ID, {
+            type: 'component',
+            id: event.tag,
+            component: updatedDef ? wireComponent(updatedDef) : null,
             actor: ENGINE_ACTOR,
           })
           break
@@ -1647,6 +1678,7 @@ class LocalStore {
     let layoutChanged = false
     const updatedFrames = new Set<string>()
     const deletedFrames = new Set<string>()
+    const changedComponents = new Set<string>()
     const resolvedLayoutPath = this.layoutStore ? path.resolve(this.layoutStore.getFilePath()) : null
 
     for (const [absPath, beforeContent] of snapshot.files) {
@@ -1657,6 +1689,7 @@ class LocalStore {
       } else if (this.engine) {
         const info = this.engine.reloadFromDiskFile(absPath, beforeContent)
         if (info.kind === 'tokens') tokensChanged = true
+        if (info.kind === 'component' && info.componentTag) changedComponents.add(info.componentTag)
         if (info.kind === 'artifact' && info.artifactId) {
           if (info.deleted) deletedFrames.add(info.artifactId)
           else updatedFrames.add(info.artifactId)
@@ -1707,6 +1740,16 @@ class LocalStore {
         const entry = this.engine.getArtifactEntry(frameId)
         if (!entry) continue
         this.syncFrameInCanvas(frameId, entry.html)
+      }
+
+      for (const tag of changedComponents) {
+        const synced = this.syncSingleComponentFromEngine(tag)
+        this.emitBroadcast(DEFAULT_CANVAS_ID, {
+          type: 'component',
+          id: tag,
+          component: synced ? wireComponent(synced) : null,
+          actor: ENGINE_ACTOR,
+        })
       }
 
       if (layoutChanged && this.layoutStore) {
@@ -1871,6 +1914,10 @@ class LocalStore {
     const now = Date.now()
     const existingOnPage = pageFrames(canvas, targetPageId)
     const defaultZ = frontOf(existingOnPage)
+    const expandedHtml =
+      input.html && canvas.components?.length
+        ? expandDoopUseTagsInHtml(input.html, canvas.components).html
+        : (input.html ?? '')
     const frame: Frame = {
       id: nanoid(10),
       canvasId,
@@ -1880,7 +1927,7 @@ class LocalStore {
       y: typeof input.y === 'number' && Number.isFinite(input.y) ? input.y : 120,
       width: typeof input.width === 'number' && Number.isFinite(input.width) ? input.width : 640,
       height: typeof input.height === 'number' && Number.isFinite(input.height) ? input.height : 480,
-      html: input.html ?? '',
+      html: expandedHtml,
       createdAt: now,
       updatedAt: now,
       updatedBy,
@@ -2487,6 +2534,326 @@ class LocalStore {
       tokens: out.tokens,
       ...(out.result.result === 'error' && out.result.message ? { message: out.result.message } : {}),
     }
+  }
+
+  private syncComponentsFromEngine(): void {
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (!canvas || !this.engine) return
+    const list: ComponentDef[] = []
+    for (const [tag, rawHtml] of this.engine.getComponents()) {
+      try {
+        list.push(parseComponentFile(tag, rawHtml, canvas.frames))
+      } catch {
+        /* ignore malformed component files */
+      }
+    }
+    canvas.components = list
+  }
+
+  private syncSingleComponentFromEngine(tag: string): ComponentDef | null {
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (!canvas || !this.engine) return null
+    const cleanTag = tag.toLowerCase()
+    const rawHtml = this.engine.getComponents().get(cleanTag)
+    const current = [...(canvas.components ?? [])].filter((c) => c.id !== cleanTag)
+    if (rawHtml === undefined) {
+      canvas.components = current
+      canvas.updatedAt = Date.now()
+      return null
+    }
+    const parsed = parseComponentFile(cleanTag, rawHtml, canvas.frames)
+    current.push(parsed)
+    canvas.components = current
+    canvas.updatedAt = Date.now()
+    return parsed
+  }
+
+  listComponents(canvasId: string): ComponentInfoOut[] {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return []
+    return buildComponentInfos(canvas.components ?? [], canvas.frames)
+  }
+
+  getComponentPreview(
+    canvasId: string,
+    componentId: string,
+  ): { html: string; width: number; height: number; variants: number } | null {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return null
+    const def = (canvas.components ?? []).find((c) => c.id === componentId.toLowerCase())
+    if (!def) return null
+    const tokensCss = this.engine?.getTokensCss() ?? ''
+    const map = this.engine?.getComponents() ?? new Map<string, string>()
+    return renderComponentPreviewHtml(def, tokensCss, map)
+  }
+
+  async createComponentAsync(
+    canvasId: string,
+    input: { name: string; frameId: string; element: string; description?: string },
+  ): Promise<{ component: WireComponentDef; frames: Frame[] }> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) throw new Error('Canvas not found.')
+    const frame = canvas.frames.find((f) => f.id === input.frameId)
+    if (!frame) throw new Error(`Frame "${input.frameId}" not found.`)
+
+    const existingSlugs = new Set((canvas.components ?? []).map((c) => c.id))
+    const slug = slugifyComponentName(input.name, existingSlugs)
+    const { def, fileHtml, updatedFrameHtml } = extractComponentFromFrameHtml({
+      name: input.name,
+      slug,
+      frameHtml: frame.html,
+      selector: input.element,
+      description: input.description,
+      frameId: frame.id,
+    })
+
+    const nextComponents = [...(canvas.components ?? []).filter((c) => c.id !== def.id), def]
+    canvas.components = nextComponents
+    frame.html = updatedFrameHtml
+    frame.updatedAt = Date.now()
+    frame.updatedBy = DEFAULT_ACTOR_NAME
+    canvas.updatedAt = frame.updatedAt
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const compPath = this.engine.getComponentPath(def.id)
+      const artifact = this.engine.getArtifact(frame.id)
+      const snapshotMap = new Map<string, string | null>([
+        [compPath, existsSync(compPath) ? readFileSync(compPath, 'utf8') : null],
+      ])
+      if (artifact) {
+        snapshotMap.set(
+          artifact.htmlPath,
+          existsSync(artifact.htmlPath) ? readFileSync(artifact.htmlPath, 'utf8') : null,
+        )
+      }
+      this.aiUndo.push(`Create component ${def.name}`, snapshotMap)
+      this.broadcastAiUndo()
+
+      const { flushPromise: compFlush } = this.engine.upsertComponentImmediate(def.id, fileHtml)
+      if (artifact) {
+        const updatedArt = this.engine.upsertArtifactHtmlImmediate(frame.id, updatedFrameHtml)
+        await Promise.all([compFlush, updatedArt?.flushPromise ?? Promise.resolve()])
+      } else {
+        await compFlush
+      }
+    }
+
+    const wire = wireComponent(def)
+    this.emitBroadcast(canvasId, { type: 'component', id: def.id, component: wire, actor: ENGINE_ACTOR })
+    this.emitBroadcast(canvasId, { type: 'frame:updated', frame, actor: ENGINE_ACTOR })
+    return { component: wire, frames: [frame] }
+  }
+
+  async updateComponentAsync(
+    canvasId: string,
+    componentId: string,
+    patch: { name?: string; description?: string; props?: ComponentProp[] },
+  ): Promise<{
+    component: WireComponentDef
+    impact: {
+      instances: number
+      frames: { id: string; name: string; instances: number; approved: boolean }[]
+      approvals_affected: number
+    }
+  } | null> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return null
+    const cleanId = componentId.toLowerCase()
+    const list = [...(canvas.components ?? [])]
+    const idx = list.findIndex((c) => c.id === cleanId)
+    if (idx === -1) return null
+
+    const existing = list[idx]!
+    const next: ComponentDef = {
+      ...existing,
+      ...(patch.name !== undefined && patch.name.trim() ? { name: patch.name.trim() } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}),
+      ...(patch.props !== undefined ? { props: patch.props } : {}),
+      rev: existing.rev + 1,
+      updatedAt: Date.now(),
+      updatedBy: DEFAULT_ACTOR_NAME,
+    }
+    list[idx] = next
+    canvas.components = list
+    canvas.updatedAt = next.updatedAt
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const compPath = this.engine.getComponentPath(next.id)
+      const before = existsSync(compPath) ? readFileSync(compPath, 'utf8') : null
+      this.aiUndo.push(`Update component ${next.name}`, new Map([[compPath, before]]))
+      this.broadcastAiUndo()
+      const fileHtml = serializeComponentFile(next)
+      await this.engine.upsertComponentImmediate(next.id, fileHtml).flushPromise
+    }
+
+    const wire = wireComponent(next)
+    this.emitBroadcast(canvasId, { type: 'component', id: next.id, component: wire, actor: ENGINE_ACTOR })
+    const info = buildComponentInfos([next], canvas.frames)[0]
+    return {
+      component: wire,
+      impact: {
+        instances: info?.instances ?? 0,
+        frames: info?.usage_by_frame ?? [],
+        approvals_affected: info?.usage_by_frame.filter((f) => f.approved).length ?? 0,
+      },
+    }
+  }
+
+  async deleteComponentAsync(
+    canvasId: string,
+    componentId: string,
+  ): Promise<{ deleted: string; instances_kept: number; frames: number } | null> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return null
+    const cleanId = componentId.toLowerCase()
+    const list = [...(canvas.components ?? [])]
+    const idx = list.findIndex((c) => c.id === cleanId)
+    if (idx === -1) return null
+
+    const existing = list[idx]!
+    const info = buildComponentInfos([existing], canvas.frames)[0]
+    const instancesKept = info?.instances ?? 0
+    const frameCount = info?.usage_by_frame.length ?? 0
+
+    const deletedDef: ComponentDef = {
+      ...existing,
+      status: 'deleted',
+      deletedAt: Date.now(),
+      deletedBy: DEFAULT_ACTOR_NAME,
+      updatedAt: Date.now(),
+    }
+    list[idx] = deletedDef
+    canvas.components = list
+    canvas.updatedAt = deletedDef.updatedAt
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const compPath = this.engine.getComponentPath(deletedDef.id)
+      const before = existsSync(compPath) ? readFileSync(compPath, 'utf8') : null
+      this.aiUndo.push(`Delete component ${deletedDef.name}`, new Map([[compPath, before]]))
+      this.broadcastAiUndo()
+      await this.engine.upsertComponentImmediate(deletedDef.id, serializeComponentFile(deletedDef)).flushPromise
+    }
+
+    const wire = wireComponent(deletedDef)
+    this.emitBroadcast(canvasId, { type: 'component', id: deletedDef.id, component: wire, actor: ENGINE_ACTOR })
+    return { deleted: deletedDef.id, instances_kept: instancesKept, frames: frameCount }
+  }
+
+  async undeleteComponentAsync(
+    canvasId: string,
+    componentId: string,
+  ): Promise<{ component: WireComponentDef; main: 'kept' | 'written' | 'none' } | null> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return null
+    const cleanId = componentId.toLowerCase()
+    const list = [...(canvas.components ?? [])]
+    const idx = list.findIndex((c) => c.id === cleanId)
+    if (idx === -1) return null
+
+    const existing = list[idx]!
+    const { status: _s, deletedAt: _da, deletedBy: _db, ...rest } = existing
+    const restored: ComponentDef = {
+      ...rest,
+      status: 'active',
+      updatedAt: Date.now(),
+    }
+    list[idx] = restored
+    canvas.components = list
+    canvas.updatedAt = restored.updatedAt
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const compPath = this.engine.getComponentPath(restored.id)
+      const before = existsSync(compPath) ? readFileSync(compPath, 'utf8') : null
+      this.aiUndo.push(`Restore component ${restored.name}`, new Map([[compPath, before]]))
+      this.broadcastAiUndo()
+      await this.engine.upsertComponentImmediate(restored.id, serializeComponentFile(restored)).flushPromise
+    }
+
+    const wire = wireComponent(restored)
+    this.emitBroadcast(canvasId, { type: 'component', id: restored.id, component: wire, actor: ENGINE_ACTOR })
+    const mainExists = Boolean(restored.mainFrameId && canvas.frames.some((f) => f.id === restored.mainFrameId))
+    return { component: wire, main: mainExists ? 'kept' : 'none' }
+  }
+
+  async insertComponentInstanceAsync(
+    frameId: string,
+    input: { component: string; props?: Record<string, string>; target?: string; position?: string },
+  ): Promise<{ frame: Frame; instanceId: string }> {
+    const canvasId = this.frameIndex.get(frameId)
+    if (!canvasId) throw new Error(`Frame "${frameId}" not found.`)
+    const canvas = this.canvases.get(canvasId)
+    const frame = canvas?.frames.find((f) => f.id === frameId)
+    if (!canvas || !frame) throw new Error(`Frame "${frameId}" not found.`)
+
+    const def = (canvas.components ?? []).find((c) => c.id === input.component.toLowerCase() && c.status !== 'deleted')
+    if (!def) throw new Error(`Component "${input.component}" not found.`)
+
+    const { updatedFrameHtml, instanceId } = insertComponentInstanceInHtml({
+      frameHtml: frame.html,
+      def,
+      targetSelector: input.target,
+      position: input.position,
+      props: input.props,
+    })
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const artifact = this.engine.getArtifact(frameId)
+      if (artifact) {
+        const before = existsSync(artifact.htmlPath) ? readFileSync(artifact.htmlPath, 'utf8') : frame.html
+        this.aiUndo.push(`Insert ${def.name} instance`, new Map([[artifact.htmlPath, before]]))
+        this.broadcastAiUndo()
+        const updated = this.engine.upsertArtifactHtmlImmediate(frameId, updatedFrameHtml)
+        if (updated) {
+          await updated.flushPromise
+        }
+      }
+    }
+
+    frame.html = updatedFrameHtml
+    frame.updatedAt = Date.now()
+    frame.updatedBy = DEFAULT_ACTOR_NAME
+    canvas.updatedAt = frame.updatedAt
+    this.emitBroadcast(canvasId, { type: 'frame:updated', frame, actor: ENGINE_ACTOR })
+    return { frame, instanceId }
+  }
+
+  async changeComponentInstancesAsync(
+    frameId: string,
+    changes: readonly InstanceChangePayload[],
+  ): Promise<{ frame: Frame; missing: string[] }> {
+    const canvasId = this.frameIndex.get(frameId)
+    if (!canvasId) throw new Error(`Frame "${frameId}" not found.`)
+    const canvas = this.canvases.get(canvasId)
+    const frame = canvas?.frames.find((f) => f.id === frameId)
+    if (!canvas || !frame) throw new Error(`Frame "${frameId}" not found.`)
+
+    const { updatedFrameHtml, missing } = changeComponentInstancesInHtml({
+      frameHtml: frame.html,
+      defs: canvas.components ?? [],
+      changes,
+    })
+
+    if (updatedFrameHtml !== frame.html) {
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+        const artifact = this.engine.getArtifact(frameId)
+        if (artifact) {
+          const before = existsSync(artifact.htmlPath) ? readFileSync(artifact.htmlPath, 'utf8') : frame.html
+          this.aiUndo.push('Update component instance', new Map([[artifact.htmlPath, before]]))
+          this.broadcastAiUndo()
+          const updated = this.engine.upsertArtifactHtmlImmediate(frameId, updatedFrameHtml)
+          if (updated) {
+            await updated.flushPromise
+          }
+        }
+      }
+      frame.html = updatedFrameHtml
+      frame.updatedAt = Date.now()
+      frame.updatedBy = DEFAULT_ACTOR_NAME
+      canvas.updatedAt = frame.updatedAt
+      this.emitBroadcast(canvasId, { type: 'frame:updated', frame, actor: ENGINE_ACTOR })
+    }
+
+    return { frame, missing }
   }
 
   saveAsset(bytes: Buffer, mime: string): StoredAsset {

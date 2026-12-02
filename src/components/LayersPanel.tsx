@@ -53,6 +53,7 @@ import {
 } from '../lib/layerEdits'
 import { cn } from '@/lib/utils'
 import { AgentIcon } from './AgentIcon'
+import { AssetsSection } from './AssetsSection'
 import { LayerKindIcon } from './LayerKindIcon'
 import { ComponentsPanel } from './ComponentsPanel'
 import { FrameContextMenu } from './FrameContextMenu'
@@ -103,6 +104,28 @@ const INDENT = 16
 const sectionBtn = 'size-5 rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink'
 const editorChip =
   'inline-flex h-4 flex-none items-center gap-[3px] rounded-full px-1.5 text-[10px] font-medium leading-none text-white'
+
+const EXPANDED_STORAGE_PREFIX = 'doop:layers-expanded:'
+
+function readExpandedKeys(canvasId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(`${EXPANDED_STORAGE_PREFIX}${canvasId}`)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+function writeExpandedKeys(canvasId: string, keys: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(`${EXPANDED_STORAGE_PREFIX}${canvasId}`, JSON.stringify([...keys].slice(-500)))
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 function rowKey(frameId: string, selector: string) {
   return `${frameId}|${selector}`
@@ -277,9 +300,13 @@ export function LayersPanel({
   )
   const pickedRows = useMemo(() => new Set(pickedKeys.split('\n')), [pickedKeys])
   const setLayersOpen = useStore((s) => s.setLayersOpen)
+  const canvasKey = useStore((s) => s.canvas?.id ?? 'default')
   const t = useT()
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [expanded, setExpanded] = useState<Set<string>>(() => readExpandedKeys(canvasKey))
+  useEffect(() => {
+    writeExpandedKeys(canvasKey, expanded)
+  }, [canvasKey, expanded])
   /* the row being dragged and where it would land; the pointer handlers are
      bound to the window for the length of the press, so they read the rows
      through a ref rather than a stale closure */
@@ -904,6 +931,7 @@ export function LayersPanel({
               <div aria-hidden className="pointer-events-none mx-1.5 h-0.5 rounded-full bg-brand" />
             )}
           </PanelBody>
+          <AssetsSection />
           <PanelSearch value={query} placeholder={t('panels.layersSearch')} onChange={setQuery} />
         </>
       )}

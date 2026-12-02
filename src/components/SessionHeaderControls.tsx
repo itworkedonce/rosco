@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio, Settings2 } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio, Sliders } from 'lucide-react'
 import type { DesignToken } from '../../shared/designTokens'
 import { exportRoomKey, generateRoomKey } from '../../shared/yjsCrypto'
 import { api, errorMessage } from '../lib/api'
 import { useStore } from '../lib/store'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
+import { GearIcon } from './ui/icons'
 import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Tooltip } from './ui/tooltip'
@@ -16,6 +17,7 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
   const missingTokens = useStore((s) => s.missingTokens)
   const compareBaseline = useStore((s) => s.compareBaseline)
   const pluginDockOpen = useStore((s) => s.pluginDockOpen)
+  const plugins = useStore((s) => s.plugins)
   const tokenTick = useStore((s) => s.tokenTick)
   const workspaceRoot = useStore((s) => s.workspace?.workspaceRoot ?? '')
 
@@ -25,7 +27,7 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
   const setCompareBaseline = useStore((s) => s.setCompareBaseline)
   const setMissingTokenModalOpen = useStore((s) => s.setMissingTokenModalOpen)
   const setPluginDockOpen = useStore((s) => s.setPluginDockOpen)
-  const setPluginSettingsOpen = useStore((s) => s.setPluginSettingsOpen)
+  const openSettings = useStore((s) => s.openSettings)
 
   const [shareOpen, setShareOpen] = useState(false)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
@@ -112,6 +114,9 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
   const diffLabel = tokenDiff?.summary ?? 'Tokens: +0 new · 0 edited'
   const hasTokenChanges = (tokenDiff?.added.length ?? 0) > 0 || (tokenDiff?.edited.length ?? 0) > 0
   const isLive = session?.mode === 'live' && Boolean(session.roomId)
+  const hasCustomDockPlugins = plugins.some(
+    (p) => p.enabled && ((p.zone ?? 'right') === 'left' || (p.zone ?? 'right') === 'right'),
+  )
 
   return (
     <div className="flex items-center gap-1">
@@ -222,21 +227,36 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
         </PopoverContent>
       </Popover>
 
-      <Tooltip label="Toggle Plugin Dock sidebar" side="bottom">
+      {hasCustomDockPlugins && (
+        <Tooltip label="Toggle Custom Plugin Drawer" side="bottom">
+          <Button
+            variant={pluginDockOpen ? 'primary' : 'bare'}
+            size="sm"
+            className="h-7 gap-1 rounded-control px-2 text-caption"
+            onClick={() => setPluginDockOpen(!pluginDockOpen)}
+          >
+            {pluginDockOpen ? <Layers className="size-3.5" /> : <Plug className="size-3.5" />}
+            <span className="max-lg:hidden">Plugins</span>
+          </Button>
+        </Tooltip>
+      )}
+
+      <Tooltip label="Plugins" side="bottom">
         <Button
-          variant={pluginDockOpen ? 'primary' : 'bare'}
+          variant="bare"
           size="sm"
           className="h-7 gap-1 rounded-control px-2 text-caption"
-          onClick={() => setPluginDockOpen(!pluginDockOpen)}
+          aria-label="Plugin Settings"
+          onClick={() => openSettings('plugins')}
         >
-          {pluginDockOpen ? <Layers className="size-3.5" /> : <Plug className="size-3.5" />}
+          <Sliders className="size-3.5" />
           <span className="max-lg:hidden">Plugins</span>
         </Button>
       </Tooltip>
 
-      <Tooltip label="Plugin Settings" side="bottom">
-        <Button variant="bare" size="icon-sm" aria-label="Plugin Settings" onClick={() => setPluginSettingsOpen(true)}>
-          <Settings2 className="size-3.5" />
+      <Tooltip label="Settings" side="bottom">
+        <Button variant="bare" size="icon-sm" aria-label="Settings" onClick={() => openSettings('general')}>
+          <GearIcon className="size-3.5" />
         </Button>
       </Tooltip>
     </div>

@@ -1314,13 +1314,112 @@ app.get('/a/:id', (req, res) => {
   res.send(asset.bytes)
 })
 
+/* ---- Local File-Backed Components (design-system/components/*.html) ---- */
+
+app.get('/api/canvases/:id/components', (req, res) => {
+  res.json(localStore.listComponents(req.params.id))
+})
+
+app.get('/api/canvases/:id/components/:componentId/preview', (req, res) => {
+  const preview = localStore.getComponentPreview(req.params.id, req.params.componentId)
+  if (!preview) {
+    res.status(404).json({ error: 'component not found' })
+    return
+  }
+  res.json(preview)
+})
+
+app.post('/api/canvases/:id/components', async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+  const frameId = typeof req.body?.frameId === 'string' ? req.body.frameId.trim() : ''
+  const element = typeof req.body?.element === 'string' ? req.body.element.trim() : ''
+  const description = typeof req.body?.description === 'string' ? req.body.description : undefined
+  if (!name || !frameId || !element) {
+    res.status(400).json({ error: 'name, frameId, and element are required.' })
+    return
+  }
+  try {
+    const out = await localStore.createComponentAsync(req.params.id, {
+      name,
+      frameId,
+      element,
+      ...(description !== undefined ? { description } : {}),
+    })
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create component.' })
+  }
+})
+
+app.patch('/api/canvases/:id/components/:componentId', async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  try {
+    const out = await localStore.updateComponentAsync(req.params.id, req.params.componentId, {
+      ...(typeof body.name === 'string' ? { name: body.name } : {}),
+      ...(typeof body.description === 'string' ? { description: body.description } : {}),
+      ...(Array.isArray(body.props) ? { props: body.props } : {}),
+    })
+    if (!out) {
+      res.status(404).json({ error: 'component not found' })
+      return
+    }
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update component.' })
+  }
+})
+
+app.delete('/api/canvases/:id/components/:componentId', async (req, res) => {
+  const out = await localStore.deleteComponentAsync(req.params.id, req.params.componentId)
+  if (!out) {
+    res.status(404).json({ error: 'component not found' })
+    return
+  }
+  res.json(out)
+})
+
+app.post('/api/canvases/:id/components/:componentId/undelete', async (req, res) => {
+  const out = await localStore.undeleteComponentAsync(req.params.id, req.params.componentId)
+  if (!out) {
+    res.status(404).json({ error: 'component not found' })
+    return
+  }
+  res.json(out)
+})
+
+app.post('/api/frames/:frameId/instances', async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const component = typeof body.component === 'string' ? body.component.trim() : ''
+  if (!component) {
+    res.status(400).json({ error: 'component is required.' })
+    return
+  }
+  try {
+    const out = await localStore.insertComponentInstanceAsync(req.params.frameId, {
+      component,
+      ...(body.props && typeof body.props === 'object' ? { props: body.props as Record<string, string> } : {}),
+      ...(typeof body.target === 'string' ? { target: body.target } : {}),
+      ...(typeof body.position === 'string' ? { position: body.position } : {}),
+    })
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to insert component instance.' })
+  }
+})
+
+app.patch('/api/frames/:frameId/instances', async (req, res) => {
+  const changes = Array.isArray(req.body?.changes) ? req.body.changes : []
+  try {
+    const out = await localStore.changeComponentInstancesAsync(req.params.frameId, changes)
+    res.json(out)
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update instances.' })
+  }
+})
+
 /* ---- Local 200 Stub Routes ---- */
 
 app.get('/api/canvases/:id/fonts', (_req, res) => {
-  res.json([])
-})
-
-app.get('/api/canvases/:id/components', (_req, res) => {
   res.json([])
 })
 

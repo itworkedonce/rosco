@@ -1,7 +1,6 @@
 import type { CSSProperties } from 'react'
 import { canEditOpenCanvas, useStore, type PanelTab } from '../lib/store'
 import { useOpenThreadCount } from '../lib/comments'
-import { navigate } from '../App'
 import { cn } from '@/lib/utils'
 import { Tooltip } from './ui/tooltip'
 import { Toolbar, ToolbarButton, ToolbarControl, ToolbarDot } from './ui/toolbar'
@@ -87,7 +86,7 @@ export function SideRail({
         style={islandStyle}
       >
         {!guest && (
-          <ToolbarControl label={t('shell.settings')} onClick={() => navigate('/settings')}>
+          <ToolbarControl label={t('shell.settings')} onClick={() => useStore.getState().openSettings('general')}>
             <GearIcon />
           </ToolbarControl>
         )}

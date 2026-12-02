@@ -27,3 +27,12 @@ These rules apply permanently across all phases, orchestrators, and subagents in
 - **Leaf-Only Text Protection:** Text-bound `data-field` attributes may only target leaf elements with no child HTML tags. Refuse text write-backs (`disposition: "REFUSED"`) if the element contains child elements.
 - **Tag-Aware Bindings:** Update `src` on `<img>`, `href` on `<a>`, and `textContent` on leaf text elements.
 - **Graceful Fallback:** If a sibling `<name>.data.yaml` is missing or deleted, preserve the inline HTML fallback content and emit a non-fatal warning.
+
+## 5. Native Core vs. Sandboxed Plugin Microkernel Boundary
+
+- **Native Core (`src/components/`):** Directly authors canonical project artifacts (`design-system/artifacts/*.html`, `design-system/tokens.css`, `design-system/components/<tag>.html`, `.canvas/layout.json`) at 60fps, requires rich browser ergonomics (collapsible drag-and-drop trees, unclipped portal color pickers/popovers, drag-to-canvas insertion, global shortcuts `Cmd+Z` / `Cmd+K` / arrow nudging), or controls global workspace state (verbatim Doop Settings, Workspace Switcher, AI Undo, Compare, Share).
+  - Canonical React core panels (`LayersPanel`, `PagesPanel`, `TokensSection`, `ComponentsPanel`, `Inspector`, `ElementPanel`, `PagePanel`, `ActivityPanel`, `SideRail`, `SettingsModal`) live natively in `src/components/` and mount directly in `src/pages/CanvasPage.tsx`.
+  - Core panel mutations route through `LocalStore` and `DesignEngine`, recording snapshots in `AiUndoRingBuffer` for sub-millisecond `< 1 ms` rollback and keeping `.canvas/layout.json` authoritative without iframe reload loops.
+- **Sandboxed Plugin Microkernel (`PluginDock` with `sandbox="allow-scripts"`, strictly NO `allow-same-origin`):** Hosts additive diagnostic overlays (`a11y-layout-lens`), viewport presets (`responsive-viewport`), opt-in integrations (`git-sync`, `studio-buddy`), Phase 8 developer plugins, and custom extensions authored via MCP `write_plugin`.
+  - Plugins execute inside isolated `<iframe sandbox="allow-scripts">` frames fed by `ActiveTabContextGate`, with `plugin-contract.d.ts` synced byte-for-byte between `.canvas/plugin-contract.d.ts` and `packages/plugin-contract/plugin-contract.d.ts` (`< 150` lines).
+  - Stage SVG overlays emitted via `renderStageOverlay` mount inside `<svg id="stage-plugin-overlay">` inside `.world` (`Stage.tsx`) with `overflow: visible` and `pointer-events: none` so overlays lock 1:1 with pan/zoom transforms.

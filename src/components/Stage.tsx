@@ -1299,7 +1299,7 @@ export function Stage({
                 <MeasureOverlay />
                 <svg
                   id="stage-plugin-overlay"
-                  className="pointer-events-none absolute top-0 left-0 overflow-visible"
+                  className="pointer-events-none absolute top-0 left-0 z-[40] overflow-visible"
                   width="1"
                   height="1"
                   dangerouslySetInnerHTML={stageOverlaySvg ? { __html: stageOverlaySvg } : undefined}

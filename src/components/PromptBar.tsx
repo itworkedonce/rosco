@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
-import { api } from '../lib/api'
 import { uploadImageFrames } from '../lib/frameClipboard'
-import { arrivedDeliverable } from '../lib/composerFlight'
+import { submitLocalCopilotPrompt } from '../lib/localCopilot'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
@@ -10,8 +9,6 @@ import { Tooltip } from './ui/tooltip'
 import { DoopMark } from './Logo'
 import { ArrowUpIcon, AttachmentIcon, BookOpenIcon, FrameIcon, XIcon } from './ui/icons'
 import { useSkillMenu } from './SkillMenu'
-import { currentRunnerPick } from '../lib/runnerPick'
-import { AGENT_ROLES, DEFAULT_ROLE_ID, mentionedRoles } from '../../shared/agents'
 import { LayerKindIcon } from './LayerKindIcon'
 import { buildLayerTree, findLayer, layerName } from '../lib/layers'
 import type { CardScope, CardTarget } from '../../shared/types'
@@ -56,44 +53,6 @@ function clip(text: string): string {
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024 // mirrors the server's asset cap
 
-/** How long after a submit a newly created frame still gets the camera. */
-const FLY_WINDOW_MS = 3 * 60_000
-
-let cancelPendingFlight: (() => void) | null = null
-
-/**
- * After a submit, the first frame that wasn't on the canvas before gets a
- * camera flight — the deliverable must stream in on-screen, never somewhere
- * off-canvas the user has to go find. A store subscription rather than an
- * effect: the composer lives in a panel tab, and switching tabs (or closing
- * the panel) while the agent works must not cancel the flight. Leaving the
- * canvas does: another canvas's frames are all "new" to this watch, and a
- * flight there would land on something unrelated. A newer submit replaces
- * an older watch. A component's main is not the deliverable: the watch
- * keeps waiting past it rather than pulling the person onto the Components
- * page.
- */
-function flyToNextFrame(canvasId: string, extraKnown: string[]) {
-  cancelPendingFlight?.()
-  const known = new Set([...(useStore.getState().canvas?.frames ?? []).map((f) => f.id), ...extraKnown])
-  const unsubscribe = useStore.subscribe((s) => {
-    /* null while a canvas loads — only a different canvas ends the watch */
-    if (!s.canvas) return
-    if (s.canvas.id !== canvasId) return stop()
-    const arrived = arrivedDeliverable(s.canvas, known)
-    if (!arrived) return
-    stop()
-    s.requestFlyTo(arrived.id)
-  })
-  const timer = window.setTimeout(stop, FLY_WINDOW_MS)
-  function stop() {
-    unsubscribe()
-    window.clearTimeout(timer)
-    if (cancelPendingFlight === stop) cancelPendingFlight = null
-  }
-  cancelPendingFlight = stop
-}
-
 /** How long the "on it" confirmation stays up after a send. */
 const SENT_NOTE_MS = 5000
 
@@ -101,40 +60,28 @@ function setSend(send: ComposerSend | null) {
   useStore.getState().setComposerSend(send)
 }
 
-/**
- * The send itself, detached from the component: the composer unmounts with
- * its tab, and a send that fails after the user switched away must still
- * report back when the tab returns. Progress and outcome go to the store;
- * the draft is cleared only once the card is queued, so a failure leaves
- * the text in place for a retry.
- */
 async function sendPrompt(args: {
   canvasId: string
   text: string
   files: File[]
   scope: CardScope | undefined
+  scopeLabel?: string
 }): Promise<void> {
-  const { canvasId, text, files, scope } = args
+  const { canvasId, text, files, scope, scopeLabel } = args
   const store = useStore.getState()
   if (store.composerSend?.status === 'busy') return
   setSend({ canvasId, status: 'busy' })
   try {
-    const refFrames = await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' })
-    const runner = currentRunnerPick()
-    const mentioned = mentionedRoles(text, store.canvas?.team ?? AGENT_ROLES).map((role) => role.id)
-    await api.addCard(
-      canvasId,
-      text,
-      mentioned.length > 0 ? mentioned : [DEFAULT_ROLE_ID],
-      refFrames.map((f) => f.id),
-      scope,
-      runner,
-    )
-    flyToNextFrame(
-      canvasId,
-      refFrames.map((f) => f.id),
-    )
+    if (files.length > 0) {
+      await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' })
+    }
     store.setComposerDraft(canvasId, '')
+    await submitLocalCopilotPrompt({
+      canvasId,
+      prompt: text,
+      scopeLabel,
+      targetArtifactId: scope?.frameId,
+    })
     const sent: ComposerSend = { canvasId, status: 'sent', at: Date.now() }
     setSend(sent)
     window.setTimeout(() => {
@@ -277,7 +224,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       return
     }
     const files = attachments.map((a) => a.file)
-    await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope })
+    await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope, scopeLabel: chip?.label })
     /* the thumbnails go once the card is queued: the files were handed to
        the upload, and a failure keeps the text and the previews for a retry */
     if (useStore.getState().composerDrafts[canvasId] === '') {

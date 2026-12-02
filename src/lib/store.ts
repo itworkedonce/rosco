@@ -43,6 +43,7 @@ export interface Viewport {
 }
 
 export type PanelTab = 'tasks' | 'comments' | 'activity' | 'memory'
+export type SettingsTab = 'general' | 'appearance' | 'canvas' | 'plugins'
 
 /** A send from the Agents tab composer: in flight, or how the last one
  *  ended. Lives in the store because the composer unmounts with its tab and
@@ -269,6 +270,8 @@ export interface State {
   plugins: PluginSummary[]
   pluginConfig: PluginConfig
   pluginSettingsOpen: boolean
+  settingsOpen: boolean
+  settingsTab: SettingsTab
   stageOverlaySvg: string | null
   lastTelemetry: { batchPatchDurationMs?: number; lastEditedPath?: string; lastEditedAt?: number } | null
   compareBaseline: boolean
@@ -285,6 +288,9 @@ export interface State {
   setPlugins(plugins: PluginSummary[]): void
   setPluginConfig(config: PluginConfig): void
   setPluginSettingsOpen(v: boolean): void
+  setSettingsOpen(v: boolean): void
+  setSettingsTab(tab: SettingsTab): void
+  openSettings(tab?: SettingsTab): void
   setStageOverlaySvg(svg: string | null): void
   setLastTelemetry(
     telemetry: { batchPatchDurationMs?: number; lastEditedPath?: string; lastEditedAt?: number } | null,
@@ -483,23 +489,17 @@ export const useStore = create<State>((set, get) => ({
   missingTokens: [],
   plugins: [],
   pluginConfig: {
-    enabled: [
-      'ai-copilot',
-      'node-inspector',
-      'token-inspector',
-      'file-explorer',
-      'layers',
-      'a11y-layout-lens',
-      'responsive-viewport',
-    ],
+    enabled: ['responsive-viewport', 'a11y-layout-lens'],
     disabled: ['git-sync', 'studio-buddy'],
   },
   pluginSettingsOpen: false,
+  settingsOpen: false,
+  settingsTab: 'general',
   stageOverlaySvg: null,
   lastTelemetry: null,
   compareBaseline: false,
   missingTokenModalOpen: false,
-  pluginDockOpen: true,
+  pluginDockOpen: false,
   writeConflict: null,
   tokenTick: 0,
   pluginsTick: 0,
@@ -797,7 +797,15 @@ export const useStore = create<State>((set, get) => ({
   setMissingTokens: (missingTokens) => set({ missingTokens }),
   setPlugins: (plugins) => set({ plugins }),
   setPluginConfig: (pluginConfig) => set({ pluginConfig }),
-  setPluginSettingsOpen: (pluginSettingsOpen) => set({ pluginSettingsOpen }),
+  setPluginSettingsOpen: (pluginSettingsOpen) =>
+    set(
+      pluginSettingsOpen
+        ? { pluginSettingsOpen: false, settingsOpen: true, settingsTab: 'plugins' }
+        : { pluginSettingsOpen: false },
+    ),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
+  openSettings: (tab = 'general') => set({ settingsOpen: true, settingsTab: tab }),
   setStageOverlaySvg: (stageOverlaySvg) => set({ stageOverlaySvg }),
   setLastTelemetry: (lastTelemetry) => set({ lastTelemetry }),
   patchLayoutLocal: (updates) =>
