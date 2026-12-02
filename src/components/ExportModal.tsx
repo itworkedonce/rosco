@@ -3,7 +3,6 @@ import type { Frame } from '../../shared/types'
 import { readingOrder } from '../../shared/frameOrder'
 import { MAX_PDF_FRAMES } from '../../shared/pdfLimits'
 import { downloadFramesPdf } from '../lib/frameExport'
-import { ImportStepHeader } from './ImportSources'
 import { Button } from './ui/button'
 import { FrameThumb } from './FramePreview'
 import { Checkbox } from './ui/checkbox'
@@ -77,11 +76,15 @@ export function ExportModal({
 
   return (
     <Modal size="lg" onClose={onClose}>
-      <ImportStepHeader
-        icon={<AppIcon brand="pdf" size={40} />}
-        title={t('panels.exportPdfTitle')}
-        lede={t('panels.exportPdfLede')}
-      />
+      <div className="flex items-start gap-3.5">
+        <span className="flex-none">
+          <AppIcon brand="pdf" size={40} />
+        </span>
+        <div className="min-w-0">
+          <ModalTitle>{t('panels.exportPdfTitle')}</ModalTitle>
+          <ModalLede>{t('panels.exportPdfLede')}</ModalLede>
+        </div>
+      </div>
       <SelectionBar
         className="mt-5"
         count={chosen.length}

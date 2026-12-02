@@ -41,7 +41,6 @@ import { visibleGuides } from '../lib/guides'
 import { gesture } from '../lib/gesture'
 import { resolvePointerAction } from '../lib/tools'
 import { FrameContextMenu } from './FrameContextMenu'
-import { FrameApprovalBadge } from './FrameApproval'
 import { ElementContextMenu, type LiveHit } from './ElementContextMenu'
 import { TextFormatToolbar } from './TextFormatToolbar'
 import type { TextFormatState } from '../lib/richText'
@@ -53,9 +52,7 @@ import { elementIdSelector } from '../../shared/elementId'
 import { cn } from '@/lib/utils'
 import { Tooltip } from './ui/tooltip'
 import { ErrorFallback } from './ui/error-boundary'
-import { EditIcon, EyeClosedIcon, GithubIcon, LockIcon, SyncIcon } from './ui/icons'
-import { isSyncedFrame } from '../lib/sync'
-import { isGithubFrame, isGithubPlaceholder } from '../lib/github'
+import { EditIcon, EyeClosedIcon, LockIcon } from './ui/icons'
 import { AgentIcon } from './AgentIcon'
 import { ElementResizeHandles, type ElementGeometry } from './ElementResizeHandles'
 import { selectionBox } from '../lib/elementRotate'
@@ -2133,33 +2130,7 @@ export const FrameView = memo(function FrameView({
                   </span>
                 </Tooltip>
               )}
-              {isSyncedFrame(frame.html) && (
-                <Tooltip label={t('stage.syncedTip')} side="top" align="start">
-                  <span className="flex shrink-0 items-center text-brand">
-                    <SyncIcon width={11} height={11} />
-                  </span>
-                </Tooltip>
-              )}
-              {isGithubFrame(frame.html) && (
-                <Tooltip
-                  label={
-                    isGithubPlaceholder(frame.html) ? t('stage.githubPlaceholderTip') : t('stage.githubImportedTip')
-                  }
-                  side="top"
-                  align="start"
-                >
-                  <span
-                    className={cn(
-                      'flex shrink-0 items-center',
-                      isGithubPlaceholder(frame.html) ? 'text-ink-faint' : 'text-brand',
-                    )}
-                  >
-                    <GithubIcon width={11} height={11} />
-                  </span>
-                </Tooltip>
-              )}
               <span className="min-w-0 overflow-hidden text-ellipsis">{frame.name}</span>
-              <FrameApprovalBadge frame={frame} />
               <span className="flex shrink-0 gap-1 @max-[180px]/title:order-first">
                 {stream && (
                   <span

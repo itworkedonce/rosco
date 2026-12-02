@@ -1,10 +1,9 @@
 import type { CSSProperties } from 'react'
 import { canEditOpenCanvas, useStore, type PanelTab } from '../lib/store'
-import { useOpenThreadCount } from '../lib/comments'
 import { cn } from '@/lib/utils'
 import { Tooltip } from './ui/tooltip'
 import { Toolbar, ToolbarButton, ToolbarControl, ToolbarDot } from './ui/toolbar'
-import { BookOpenIcon, CommentIcon, GearIcon, HelpIcon, PulseIcon, SlidersIcon, SparkIcon } from './ui/icons'
+import { BookOpenIcon, GearIcon, HelpIcon, PulseIcon, SlidersIcon, SparkIcon } from './ui/icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { useT } from '../lib/i18n'
 
@@ -138,19 +137,8 @@ export function PanelTabButtons({
   const t = useT()
   const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
   const proposalPending = useStore((s) => s.proposals.some((p) => p.status === 'pending'))
-  const openThreads = useOpenThreadCount()
   const canEdit = useStore(canEditOpenCanvas)
-  const comments = (
-    <ToolbarControl
-      side={tooltipSide}
-      label={openThreads ? t('canvas.commentsOpen', { open: openThreads }) : t('canvas.comments')}
-      onClick={() => onOpen('comments')}
-    >
-      <CommentIcon />
-      {openThreads > 0 && <ToolbarDot className="bg-brand" />}
-    </ToolbarControl>
-  )
-  if (!canEdit) return comments
+  if (!canEdit) return null
   return (
     <>
       <ToolbarControl
@@ -161,7 +149,6 @@ export function PanelTabButtons({
         <SparkIcon />
         {working > 0 && <ToolbarDot className="bg-success" />}
       </ToolbarControl>
-      {comments}
       <ToolbarControl side={tooltipSide} label={t('canvas.activity')} onClick={() => onOpen('activity')}>
         <PulseIcon />
       </ToolbarControl>

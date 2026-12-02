@@ -19,17 +19,15 @@ import {
   PanelTabsRoot,
 } from './ui/panel'
 import { Button } from './ui/button'
-import { BookOpenIcon, CheckIcon, ChevronDownIcon, CommentIcon, PulseIcon, SparkIcon } from './ui/icons'
+import { BookOpenIcon, CheckIcon, ChevronDownIcon, PulseIcon, SparkIcon } from './ui/icons'
 import { DotMatrix } from './ui/dot-matrix'
 import { Dot } from './ui/dot'
-import { CommentsPanel } from './CommentsPanel'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
 import { AgentChat } from './AgentChat'
 import { LocalCopilotThread } from './LocalCopilotThread'
 import { isChatCard } from '../lib/agentChat'
 import { clampRecentHeight, MIN_CHAT_PX, MIN_RECENT_PX, readRecentHeight, writeRecentHeight } from '../lib/agentsSplit'
 import { taskFrameId } from '../lib/taskFrame'
-import { useOpenThreadCount } from '../lib/comments'
 import { useT } from '@/lib/i18n'
 
 const emptyNote = 'px-4 py-6 text-center text-[12px] text-ink-faint'
@@ -75,19 +73,19 @@ export function ActivityPanel({
 }) {
   const setTab = useStore((s) => s.setPanelTab)
   const canEdit = useStore(canEditOpenCanvas)
-  /* someone who cannot edit sees the comments only (PanelTabButtons) */
-  const tab = useStore((s) => (canEdit ? s.panelTab : 'comments'))
+  const tab = useStore((s) => s.panelTab)
   const [, tick] = useState(0)
-  const openThreads = useOpenThreadCount()
+  const taskCount = useStore((s) => s.tasks.length)
   const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
   const hasChat = useStore((s) => s.tasks.some(isChatCard))
   const t = useT()
 
-  /* refresh relative timestamps and running durations */
+  /* refresh relative timestamps and running durations only while tasks exist */
   useEffect(() => {
+    if (taskCount === 0) return
     const timer = window.setInterval(() => tick((n) => n + 1), 5000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [taskCount])
 
   return (
     <Panel
@@ -104,34 +102,13 @@ export function ActivityPanel({
         <PanelHeader className="pl-2">
           <PanelTabs aria-label={t('panels.activityPanelAria')}>
             {canEdit && (
-              <PanelIconTab value="tasks" icon={<SparkIcon />} title={t('panels.activityAgents')}>
-                {t('panels.activityAgents')}
-                {working > 0 && (
-                  <em className="ml-[7px] text-[11px] font-normal not-italic text-ink-faint">{working}</em>
-                )}
-              </PanelIconTab>
-            )}
-            <PanelIconTab
-              value="comments"
-              icon={<CommentIcon />}
-              title={
-                openThreads
-                  ? t('panels.activityCommentsOpen', { count: openThreads })
-                  : t('panels.activityCommentsTitle')
-              }
-              /* open threads on this page: a count on the tab itself */
-              badge={
-                openThreads > 0 && (
-                  <span className="absolute -top-1 -right-1 grid h-[14px] min-w-[14px] place-items-center rounded-lg bg-brand px-[3px] font-mono text-[8px] font-medium text-white">
-                    {openThreads > 99 ? '99+' : openThreads}
-                  </span>
-                )
-              }
-            >
-              {t('panels.activityComments')}
-            </PanelIconTab>
-            {canEdit && (
               <>
+                <PanelIconTab value="tasks" icon={<SparkIcon />} title={t('panels.activityAgents')}>
+                  {t('panels.activityAgents')}
+                  {working > 0 && (
+                    <em className="ml-[7px] text-[11px] font-normal not-italic text-ink-faint">{working}</em>
+                  )}
+                </PanelIconTab>
                 <PanelIconTab value="activity" icon={<PulseIcon />} title={t('panels.activityActivity')}>
                   {t('panels.activityActivity')}
                 </PanelIconTab>
@@ -156,9 +133,6 @@ export function ActivityPanel({
           )}
           {/* the composer briefs agents to change frames: editors only */}
           {canEdit && <PromptBar canvasId={canvasId} />}
-        </PanelTabPanel>
-        <PanelTabPanel value="comments" className={tabEnter}>
-          <CommentsPanel />
         </PanelTabPanel>
         <PanelTabPanel value="activity" className={tabEnter}>
           <ActivityList />

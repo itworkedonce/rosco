@@ -1,16 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { activeComponents, type WireComponentDef } from '../../shared/components'
-import { api, type ComponentLibrary } from '../lib/api'
+import { api } from '../lib/api'
 import { COMPONENT_DRAG_TYPE, goToMain, placeComponent, removeComponent, renameComponent } from '../lib/components'
 import { useT } from '../lib/i18n'
-import { useCanvasLibrary } from '../lib/library'
 import { cn } from '@/lib/utils'
 import { canEditOpenCanvas, useStore } from '../lib/store'
-import { ImportCanvasList, ImportComponentsModal } from './ComponentImport'
 import { ComponentThumb, useTokenStamp } from './ComponentThumb'
-import { LibraryNotices, LibrarySection, PublishLibraryDialog } from './LibrarySection'
 import { ConfirmDialog } from './ui/alert-dialog'
-import { Button } from './ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,14 +57,7 @@ export function ComponentsPanel() {
   const components = useStore((s) => s.canvas?.components)
   const canEdit = useStore(canEditOpenCanvas)
   const tokenStamp = useTokenStamp()
-  const shared = useCanvasLibrary(canvasId ?? '', canEdit)
-  /* the publish dialog (`only` = opened from that component's menu) */
-  const [publishing, setPublishing] = useState<{ only?: string } | null>(null)
   const [query, setQuery] = useState('')
-  /* importing: the panel lists the other canvases, and one picked opens its components */
-  const [browsing, setBrowsing] = useState(false)
-  const [libraries, setLibraries] = useState<ComponentLibrary[] | null>(null)
-  const [picking, setPicking] = useState<ComponentLibrary | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<WireComponentDef | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   /* Rename picked from the menu opens the field once the menu has closed, in
@@ -84,42 +73,6 @@ export function ComponentsPanel() {
   }, [components, query])
 
   if (!canvasId) return null
-  const status = shared.status
-  const updates = new Set(status?.updates.map((update) => update.id))
-  /* publish this component: the dialog where the canvas may have a library */
-  const share = (def?: WireComponentDef) => {
-    if (!status?.entitled) return
-    setPublishing(def ? { only: def.id } : {})
-  }
-  const browse = () => {
-    setBrowsing(true)
-    setLibraries(null)
-    api
-      .componentLibraries(canvasId)
-      .then((all) => setLibraries(all.filter((library) => !library.library)))
-      .catch((error: unknown) => {
-        console.error(error)
-        setLibraries([])
-      })
-  }
-
-  if (browsing)
-    return (
-      <>
-        <ImportCanvasList sources={libraries} onBack={() => setBrowsing(false)} onPick={setPicking} />
-        {picking && (
-          <ImportComponentsModal
-            canvasId={canvasId}
-            source={picking}
-            onBack={() => setPicking(null)}
-            onDone={() => {
-              setPicking(null)
-              setBrowsing(false)
-            }}
-          />
-        )}
-      </>
-    )
 
   return (
     <>
@@ -127,14 +80,6 @@ export function ComponentsPanel() {
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 pt-2 pb-3"
         data-slot="components-panel"
       >
-        <LibraryNotices canvasId={canvasId} canEdit={canEdit} status={status} onPublish={() => share()} />
-        {canEdit && (
-          <div className="flex flex-col border-b border-line-soft pb-2.5">
-            <Button size="sm" onClick={browse}>
-              {t('components.importFromCanvas')}
-            </Button>
-          </div>
-        )}
         {shown.length === 0 && (
           <p className="px-0.5 text-caption text-ink-soft">
             {components?.length ? t('components.noMatch') : t('components.empty')}
@@ -215,33 +160,6 @@ export function ComponentsPanel() {
                     <DropdownMenuItem onSelect={() => goToMain(def)}>
                       {def.source?.library ? t('components.libraryOpen') : t('components.goToMain')}
                     </DropdownMenuItem>
-                    {canEdit &&
-                      !def.source &&
-                      def.rev > 0 &&
-                      status?.canPublish &&
-                      (status.entitled || status.billing) && (
-                        <DropdownMenuItem onSelect={() => share(def)}>
-                          {t('components.libraryPublishOne')}
-                        </DropdownMenuItem>
-                      )}
-                    {canEdit && def.source && (!def.source.library || updates.has(def.id)) && (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          api
-                            .syncComponent(canvasId, def.id)
-                            .then(({ updated }) =>
-                              useStore
-                                .getState()
-                                .pushNotice(
-                                  updated ? t('components.pulled', { name: def.name }) : t('components.upToDate'),
-                                ),
-                            )
-                            .catch(console.error)
-                        }}
-                      >
-                        {t('components.pullUpdate')}
-                      </DropdownMenuItem>
-                    )}
                     {canEdit && (
                       <>
                         <DropdownMenuSeparator />
@@ -260,26 +178,6 @@ export function ComponentsPanel() {
             {def.description && <p className="line-clamp-2 text-caption text-ink-soft">{def.description}</p>}
           </article>
         ))}
-        <LibrarySection
-          canvasId={canvasId}
-          canEdit={canEdit}
-          query={query}
-          status={status}
-          libraries={shared.libraries}
-          onPublish={() => share()}
-        />
-        {publishing && status && (
-          <PublishLibraryDialog
-            canvasId={canvasId}
-            status={status}
-            only={publishing.only}
-            onClose={() => setPublishing(null)}
-            onDone={() => {
-              setPublishing(null)
-              shared.reload()
-            }}
-          />
-        )}
         <ConfirmDialog
           open={!!confirmDelete}
           onOpenChange={(open) => !open && setConfirmDelete(null)}

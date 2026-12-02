@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio, Sliders } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio } from 'lucide-react'
 import type { DesignToken } from '../../shared/designTokens'
 import { exportRoomKey, generateRoomKey } from '../../shared/yjsCrypto'
 import { api, errorMessage } from '../lib/api'
@@ -240,19 +240,6 @@ export function SessionHeaderControls({ onNotice }: { onNotice?: (text: string) 
           </Button>
         </Tooltip>
       )}
-
-      <Tooltip label="Plugins" side="bottom">
-        <Button
-          variant="bare"
-          size="sm"
-          className="h-7 gap-1 rounded-control px-2 text-caption"
-          aria-label="Plugin Settings"
-          onClick={() => openSettings('plugins')}
-        >
-          <Sliders className="size-3.5" />
-          <span className="max-lg:hidden">Plugins</span>
-        </Button>
-      </Tooltip>
 
       <Tooltip label="Settings" side="bottom">
         <Button variant="bare" size="icon-sm" aria-label="Settings" onClick={() => openSettings('general')}>

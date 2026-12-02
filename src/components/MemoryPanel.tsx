@@ -48,6 +48,7 @@ function slugify(title: string): string {
  *  feedback) — plus pending distiller proposals to accept or dismiss. */
 export function MemoryPanel() {
   const canvasId = useStore((s) => s.canvas?.id)
+  const selectedId = useStore((s) => s.selectedId)
   const docs = useStore((s) => s.canvas?.guidelines ?? [])
   const references = useStore((s) => s.canvas?.references ?? [])
   const decisions = useStore((s) => s.decisions)
@@ -57,12 +58,47 @@ export function MemoryPanel() {
   /** slug of the open guide, '' = create a new one, null = closed */
   const [openGuide, setOpenGuide] = useState<string | null>(null)
   const [openRef, setOpenRef] = useState<string | null>(null)
+  const [addingDecision, setAddingDecision] = useState(false)
+  const [decisionDraft, setDecisionDraft] = useState('')
+  const [savingLocal, setSavingLocal] = useState(false)
   const t = useT()
 
   if (!canvasId) return null
 
   const pending = readOnly ? [] : proposals.filter((p) => p.status === 'pending')
   const empty = docs.length === 0 && references.length === 0 && decisions.length === 0 && pending.length === 0
+
+  async function handlePinSelected(): Promise<void> {
+    if (!canvasId || !selectedId || savingLocal) return
+    setSavingLocal(true)
+    try {
+      await api.pinReference(canvasId, selectedId)
+      useStore.getState().pushNotice('Pinned frame to Memory')
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setSavingLocal(false)
+    }
+  }
+
+  async function handleSaveDecision(): Promise<void> {
+    const clean = decisionDraft.trim()
+    if (!canvasId || !clean || savingLocal) return
+    setSavingLocal(true)
+    try {
+      await api.addDecision(canvasId, {
+        text: clean,
+        ...(selectedId ? { frameId: selectedId } : {}),
+      })
+      setDecisionDraft('')
+      setAddingDecision(false)
+      useStore.getState().pushNotice('Saved decision to Memory')
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setSavingLocal(false)
+    }
+  }
 
   return (
     <PanelBody className="flex flex-col py-2">
@@ -116,6 +152,17 @@ export function MemoryPanel() {
 
       <ListSection>
         <span>{t('panels.memoryReferences')}</span>
+        {!readOnly && selectedId && (
+          <Button
+            variant="solid"
+            size="sm"
+            disabled={savingLocal}
+            className="flex-none text-[11.5px] font-bold"
+            onClick={() => void handlePinSelected()}
+          >
+            Pin selected frame
+          </Button>
+        )}
       </ListSection>
       {references.length === 0 ? (
         <ListHint>{t('panels.memoryNoReferences')}</ListHint>
@@ -155,23 +202,72 @@ export function MemoryPanel() {
         </ListRow>
       ))}
 
-      {decisions.length > 0 && (
-        <>
-          <ListSection>
-            <span>{t('panels.memoryDecisions')}</span>
-          </ListSection>
-          {decisions.slice(0, 20).map((d) => (
-            <ListItem key={d.id} title={d.summary ? `${d.from}: “${d.text}”` : undefined}>
-              <span className="text-[12.5px] leading-[1.45] text-ink">{d.summary ?? `“${d.text}”`}</span>
-              <ListMeta>
-                {d.from}
-                {d.agentName ? ` → ${d.agentName}` : ''} · {timeAgo(d.at)}
-                {d.distilledAt ? ` · ${t('panels.memoryDistilled')}` : ''}
-              </ListMeta>
-            </ListItem>
-          ))}
-        </>
+      <ListSection>
+        <span>{t('panels.memoryDecisions')}</span>
+        {!readOnly && !addingDecision && (
+          <Button
+            variant="solid"
+            size="sm"
+            className="flex-none text-[11.5px] font-bold"
+            onClick={() => setAddingDecision(true)}
+          >
+            + Add decision
+          </Button>
+        )}
+      </ListSection>
+      {addingDecision && !readOnly && (
+        <div className="mx-4 my-2 flex flex-col gap-2 rounded-[10px] border border-line bg-surface p-2.5">
+          <Input
+            inputSize="sm"
+            autoFocus
+            value={decisionDraft}
+            placeholder="Record a design decision or preference…"
+            onChange={(e) => setDecisionDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void handleSaveDecision()
+              } else if (e.key === 'Escape') {
+                setAddingDecision(false)
+              }
+            }}
+          />
+          <div className="flex justify-end gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={savingLocal}
+              onClick={() => {
+                setAddingDecision(false)
+                setDecisionDraft('')
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={savingLocal || !decisionDraft.trim()}
+              onClick={() => void handleSaveDecision()}
+            >
+              {t('common.save')}
+            </Button>
+          </div>
+        </div>
       )}
+      {decisions.length === 0 && !addingDecision && (
+        <ListHint>Captured design preferences and review decisions appear here.</ListHint>
+      )}
+      {decisions.slice(0, 20).map((d) => (
+        <ListItem key={d.id} title={d.summary ? `${d.from}: “${d.text}”` : undefined}>
+          <span className="text-[12.5px] leading-[1.45] text-ink">{d.summary ?? `“${d.text}”`}</span>
+          <ListMeta>
+            {d.from}
+            {d.agentName ? ` → ${d.agentName}` : ''} · {timeAgo(d.at)}
+            {d.distilledAt ? ` · ${t('panels.memoryDistilled')}` : ''}
+          </ListMeta>
+        </ListItem>
+      ))}
 
       {openGuide !== null && (
         <GuideModal canvasId={canvasId} name={openGuide || null} onClose={() => setOpenGuide(null)} />

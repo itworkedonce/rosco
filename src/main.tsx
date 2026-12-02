@@ -4,7 +4,6 @@ import { App } from './App'
 import { initDesktopShell } from './lib/desktop'
 import { TooltipProvider } from './components/ui/tooltip'
 import { ErrorBoundary } from './components/ui/error-boundary'
-import { UpdateCard } from './components/UpdateCard'
 import { initTheme } from './lib/theme'
 import { initLocale } from './lib/i18n'
 import { installTranslateGuard } from './lib/translateGuard'
@@ -23,7 +22,6 @@ void initLocale().then(() =>
         <ErrorBoundary>
           <App />
         </ErrorBoundary>
-        <UpdateCard />
       </TooltipProvider>
     </React.StrictMode>,
   ),

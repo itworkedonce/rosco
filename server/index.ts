@@ -30,6 +30,16 @@ import { env } from './env.ts'
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
 import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
+import { FontStoreError, fontMimeFromFilename, fontsAssetsDir } from './fontStore.ts'
+import {
+  WebhookStoreError,
+  createWebhook,
+  deleteWebhook,
+  listWebhooks,
+  rotateWebhookSecret,
+  testWebhook,
+  updateWebhook,
+} from './webhookStore.ts'
 
 if (env.WORKSPACE_REGISTRY_PATH) {
   localStore.setRegistryPathOverride(env.WORKSPACE_REGISTRY_PATH)
@@ -1199,26 +1209,6 @@ app.put('/api/canvases/:id/tokens/:name', async (req, res) => {
   res.json(out)
 })
 
-app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
-  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
-  if (typeof body.name !== 'string' || typeof body.value !== 'string') {
-    res.status(400).json({ ok: false, error: 'name and value must be strings.' })
-    return
-  }
-  const out = await localStore.uiEditToken(req.params.id, {
-    name: body.name,
-    value: body.value,
-    ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
-    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
-    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
-  })
-  if (!out.tokens && out.error === 'canvas not found') {
-    res.status(404).json(out)
-    return
-  }
-  res.json(out)
-})
-
 app.delete('/api/canvases/:id/tokens/:name', async (req, res) => {
   const intent =
     typeof req.body?.intent === 'string'
@@ -1243,26 +1233,6 @@ app.delete('/api/canvases/:id/tokens/:name', async (req, res) => {
     actor: LOCAL_ACTOR,
   })
   res.json({ ok: true, tokens: out.tokens })
-})
-
-app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
-  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
-  if (typeof body.name !== 'string' || typeof body.value !== 'string') {
-    res.status(400).json({ ok: false, error: 'name and value must be strings.' })
-    return
-  }
-  const out = await localStore.uiEditToken(req.params.id, {
-    name: body.name,
-    value: body.value,
-    ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
-    ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
-    ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
-  })
-  if (!out.tokens && out.error === 'canvas not found') {
-    res.status(404).json(out)
-    return
-  }
-  res.json(out)
 })
 
 app.put('/api/canvases/:id/token-themes', (req, res) => {
@@ -1417,26 +1387,548 @@ app.patch('/api/frames/:frameId/instances', async (req, res) => {
   }
 })
 
-/* ---- Local 200 Stub Routes ---- */
+/* ---- Fonts Manager (/api/fonts + /assets/fonts/:filename) ---- */
+
+app.get('/api/fonts', (_req, res) => {
+  res.json(localStore.getFontsState())
+})
 
 app.get('/api/canvases/:id/fonts', (_req, res) => {
-  res.json([])
+  res.json(localStore.getFontsState().customFonts)
 })
 
-app.get('/api/canvases/:id/component-libraries', (_req, res) => {
-  res.json([])
+app.post(
+  '/api/fonts',
+  express.raw({
+    type: ['font/*', 'application/font-*', 'application/x-font-*', 'application/octet-stream'],
+    limit: '11mb',
+  }),
+  async (req, res) => {
+    let filename = ''
+    let bytes: Uint8Array | null = null
+    let family: string | undefined
+    let weight: string | undefined
+    let style: string | undefined
+
+    const headerStr = (name: string): string | undefined => {
+      const val = req.headers[name]
+      if (typeof val !== 'string' || !val.trim()) return undefined
+      try {
+        return decodeURIComponent(val.trim())
+      } catch {
+        return val.trim()
+      }
+    }
+
+    if (Buffer.isBuffer(req.body)) {
+      bytes = req.body
+      filename = headerStr('x-file-name') ?? headerStr('x-filename') ?? 'font.woff2'
+      family = headerStr('x-font-family')
+      weight = headerStr('x-font-weight')
+      style = headerStr('x-font-style')
+    } else if (typeof req.body === 'object' && req.body !== null) {
+      const body = req.body as Record<string, unknown>
+      filename = typeof body.filename === 'string' ? body.filename : 'font.woff2'
+      if (typeof body.base64 === 'string') {
+        const cleanedB64 = body.base64.replace(/^data:[^;]+;base64,/, '')
+        bytes = Buffer.from(cleanedB64, 'base64')
+      }
+      if (typeof body.family === 'string') family = body.family
+      if (typeof body.weight === 'string') weight = body.weight
+      if (typeof body.style === 'string') style = body.style
+    }
+
+    if (!bytes) {
+      res.status(400).json({ error: 'Font payload is required.' })
+      return
+    }
+
+    try {
+      const font = await localStore.uploadFontAsync({ filename, bytes, family, weight, style })
+      res.json(font)
+    } catch (err) {
+      if (err instanceof FontStoreError) {
+        res.status(err.status).json({ error: err.message })
+        return
+      }
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to upload font.' })
+    }
+  },
+)
+
+app.delete('/api/fonts/:id', async (req, res) => {
+  const ok = await localStore.deleteFontAsync(req.params.id)
+  if (!ok) {
+    res.status(404).json({ error: 'Font not found.' })
+    return
+  }
+  res.json({ ok: true })
 })
 
-app.get('/api/canvases/:id/library', (_req, res) => {
+app.put('/api/fonts/google', async (req, res) => {
+  const families: unknown = req.body?.families
+  if (!Array.isArray(families)) {
+    res.status(400).json({ error: 'families must be an array of strings.' })
+    return
+  }
+  const clean = families.filter((f): f is string => typeof f === 'string')
+  const state = await localStore.setGoogleFontsAsync(clean)
+  res.json(state)
+})
+
+function serveWorkspaceFont(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  const rawName = String(req.params.filename ?? '')
+  const safeName = path.basename(rawName)
+  if (!safeName || safeName !== rawName || safeName.includes('..')) {
+    next()
+    return
+  }
+  const mime = fontMimeFromFilename(safeName)
+  if (!mime) {
+    next()
+    return
+  }
+  const fontsDir = fontsAssetsDir(localStore.getWorkspaceRoot())
+  const absPath = path.resolve(fontsDir, safeName)
+  if (!absPath.startsWith(fontsDir + path.sep) || !existsSync(absPath)) {
+    next()
+    return
+  }
+  try {
+    if (!statSync(absPath).isFile()) {
+      next()
+      return
+    }
+    res.type(mime).sendFile(safeName, { root: fontsDir, dotfiles: 'allow' })
+  } catch {
+    next()
+  }
+}
+
+app.get('/assets/fonts/:filename', serveWorkspaceFont)
+app.get('/_preview/assets/fonts/:filename', serveWorkspaceFont)
+
+/* ---- Copilot Relay (explicit user-configured provider endpoints) ---- */
+
+app.post('/api/copilot/chat', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, error: 'url must be a non-empty string.' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid provider URL.' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res.status(400).json({ ok: false, error: 'Only http:// and https:// provider URLs are allowed.' })
+    return
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (typeof req.body?.headers === 'object' && req.body.headers !== null) {
+    for (const [k, v] of Object.entries(req.body.headers as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) headers[k] = v
+    }
+  }
+  const bodyText = typeof req.body?.body === 'string' ? req.body.body : JSON.stringify(req.body?.payload ?? {})
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      method: 'POST',
+      headers,
+      body: bodyText,
+      signal: AbortSignal.timeout(30_000),
+    })
+    const text = await upstream.text()
+    res.json({
+      ok: upstream.ok,
+      status: upstream.status,
+      contentType: upstream.headers.get('content-type') ?? 'application/json',
+      body: text,
+    })
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Provider request failed.' })
+  }
+})
+
+/* ---- Project Memory (Guidelines, References, Decisions, Proposals) ---- */
+
+app.get('/api/canvases/:id/guidelines/:name/history', (req, res) => {
+  res.json(localStore.getGuidelineHistory(req.params.name))
+})
+
+app.put('/api/canvases/:id/guidelines/:name', async (req, res) => {
+  const markdown = typeof req.body?.markdown === 'string' ? req.body.markdown : ''
+  const title = typeof req.body?.title === 'string' ? req.body.title : undefined
+  const out = await localStore.setGuidelineAsync(req.params.id, req.params.name, markdown, title, LOCAL_ACTOR.name)
+  if (!out) {
+    res.status(404).json({ error: 'canvas not found' })
+    return
+  }
+  res.json(out)
+})
+
+app.post('/api/canvases/:id/references', async (req, res) => {
+  const frameId = typeof req.body?.frameId === 'string' ? req.body.frameId.trim() : ''
+  if (!frameId) {
+    res.status(400).json({ error: 'frameId is required.' })
+    return
+  }
+  const ref = await localStore.pinReferenceAsync(req.params.id, frameId, LOCAL_ACTOR.name)
+  if (!ref) {
+    res.status(404).json({ error: 'canvas or frame not found' })
+    return
+  }
+  res.json(ref)
+})
+
+app.delete('/api/canvases/:id/references/:refId', async (req, res) => {
+  const removed = await localStore.unpinReferenceAsync(req.params.id, req.params.refId)
+  if (!removed) {
+    res.status(404).json({ error: 'reference not found' })
+    return
+  }
+  res.json({ ok: true })
+})
+
+app.post('/api/canvases/:id/decisions', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
+  if (!text) {
+    res.status(400).json({ error: 'text is required.' })
+    return
+  }
+  const source =
+    req.body?.source === 'feedback' || req.body?.source === 'comment' || req.body?.source === 'chat'
+      ? req.body.source
+      : 'chat'
+  const decision = await localStore.addDecisionAsync(req.params.id, {
+    text,
+    ...(typeof req.body?.summary === 'string' ? { summary: req.body.summary } : {}),
+    source,
+    ...(typeof req.body?.frameId === 'string' ? { frameId: req.body.frameId } : {}),
+    ...(typeof req.body?.from === 'string' ? { from: req.body.from } : {}),
+    ...(typeof req.body?.agentName === 'string' ? { agentName: req.body.agentName } : {}),
+  })
+  if (!decision) {
+    res.status(404).json({ error: 'canvas not found' })
+    return
+  }
+  res.json(decision)
+})
+
+app.post('/api/canvases/:id/proposals', async (req, res) => {
+  const guideName = typeof req.body?.guideName === 'string' ? req.body.guideName.trim() : ''
+  const rule = typeof req.body?.rule === 'string' ? req.body.rule.trim() : ''
+  const rationale = typeof req.body?.rationale === 'string' ? req.body.rationale.trim() : ''
+  if (!guideName || !rule || !rationale) {
+    res.status(400).json({ error: 'guideName, rule, and rationale are required.' })
+    return
+  }
+  const proposal = await localStore.addProposalAsync(req.params.id, {
+    guideName,
+    ...(typeof req.body?.guideTitle === 'string' ? { guideTitle: req.body.guideTitle } : {}),
+    rule,
+    rationale,
+    ...(Array.isArray(req.body?.basedOn)
+      ? { basedOn: req.body.basedOn.filter((x: unknown): x is string => typeof x === 'string') }
+      : {}),
+  })
+  if (!proposal) {
+    res.status(404).json({ error: 'canvas not found' })
+    return
+  }
+  res.json(proposal)
+})
+
+app.post('/api/canvases/:id/proposals/:proposalId', async (req, res) => {
+  const accept = Boolean(req.body?.accept)
+  const proposal = await localStore.resolveProposalAsync(req.params.id, req.params.proposalId, accept, LOCAL_ACTOR.name)
+  if (!proposal) {
+    res.status(404).json({ error: 'proposal not found' })
+    return
+  }
+  res.json(proposal)
+})
+
+/* ---- Comments (Plugin-backed local thread persistence) ---- */
+
+app.get('/api/canvases/:id/comments', (req, res) => {
   res.json({
-    billing: false,
-    entitled: false,
-    canPublish: false,
-    library: false,
-    changes: [],
-    updates: [],
+    comments: localStore.getComments(req.params.id),
+    session: sessionManager.getState(),
   })
 })
+
+app.post('/api/canvases/:id/comments', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
+  const pageId = typeof req.body?.pageId === 'string' ? req.body.pageId.trim() : 'page-1'
+  const x = typeof req.body?.x === 'number' && Number.isFinite(req.body.x) ? req.body.x : 0
+  const y = typeof req.body?.y === 'number' && Number.isFinite(req.body.y) ? req.body.y : 0
+  if (!text) {
+    res.status(400).json({ error: 'text is required.' })
+    return
+  }
+  const comment = await localStore.addCommentAsync({
+    canvasId: req.params.id,
+    pageId,
+    x,
+    y,
+    text,
+    ...(typeof req.body?.from === 'string' ? { from: req.body.from } : {}),
+  })
+  res.json(comment)
+})
+
+app.post('/api/frames/:frameId/comments', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
+  if (!text) {
+    res.status(400).json({ error: 'text is required.' })
+    return
+  }
+  const frame = localStore.getFrame(req.params.frameId)
+  if (!frame) {
+    res.status(404).json({ error: 'frame not found' })
+    return
+  }
+  const comment = await localStore.addCommentAsync({
+    canvasId: frame.canvasId,
+    frameId: frame.id,
+    ...(typeof req.body?.elementId === 'string' && req.body.elementId.trim()
+      ? { elementId: req.body.elementId.trim() }
+      : {}),
+    snippet: typeof req.body?.snippet === 'string' ? req.body.snippet : '',
+    ...(typeof req.body?.x === 'number' && Number.isFinite(req.body.x) ? { x: req.body.x } : {}),
+    ...(typeof req.body?.y === 'number' && Number.isFinite(req.body.y) ? { y: req.body.y } : {}),
+    ...(req.body?.elementOrigin &&
+    typeof req.body.elementOrigin.x === 'number' &&
+    typeof req.body.elementOrigin.y === 'number'
+      ? { elementOrigin: { x: req.body.elementOrigin.x, y: req.body.elementOrigin.y } }
+      : {}),
+    text,
+    ...(typeof req.body?.from === 'string' ? { from: req.body.from } : {}),
+  })
+  res.json(comment)
+})
+
+app.post('/api/comments/:id/replies', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
+  if (!text) {
+    res.status(400).json({ error: 'text is required.' })
+    return
+  }
+  const reply = await localStore.replyCommentAsync(req.params.id, {
+    text,
+    ...(typeof req.body?.from === 'string' ? { from: req.body.from } : {}),
+  })
+  if (!reply) {
+    res.status(404).json({ error: 'comment not found' })
+    return
+  }
+  res.json(reply)
+})
+
+app.post('/api/comments/:id/resolve', async (req, res) => {
+  const explicit = typeof req.body?.resolved === 'boolean' ? req.body.resolved : undefined
+  const updated = await localStore.resolveCommentAsync(req.params.id, LOCAL_ACTOR.name, explicit)
+  if (!updated) {
+    res.status(404).json({ error: 'comment not found' })
+    return
+  }
+  res.json(updated)
+})
+
+app.patch('/api/comments/:id/anchor', async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const x = typeof body.x === 'number' && Number.isFinite(body.x) ? body.x : 0
+  const y = typeof body.y === 'number' && Number.isFinite(body.y) ? body.y : 0
+  const anchor =
+    typeof body.frameId === 'string' && body.frameId.trim()
+      ? {
+          frameId: body.frameId.trim(),
+          ...(typeof body.selector === 'string' ? { selector: body.selector } : {}),
+          ...(typeof body.elementId === 'string' ? { elementId: body.elementId } : {}),
+          ...(typeof body.snippet === 'string' ? { snippet: body.snippet } : {}),
+          x,
+          y,
+        }
+      : {
+          pageId: typeof body.pageId === 'string' ? body.pageId : 'page-1',
+          x,
+          y,
+        }
+  const updated = await localStore.moveCommentAnchorAsync(req.params.id, anchor)
+  if (!updated) {
+    res.status(404).json({ error: 'comment not found' })
+    return
+  }
+  res.json(updated)
+})
+
+/* ---- Webhooks (Plugin-backed local HMAC webhook manager) ---- */
+
+app.get('/api/webhooks', (_req, res) => {
+  res.json(listWebhooks(localStore.getWorkspaceRoot()))
+})
+
+app.post('/api/webhooks', async (req, res) => {
+  try {
+    const created = await createWebhook(localStore.getWorkspaceRoot(), {
+      url: typeof req.body?.url === 'string' ? req.body.url : '',
+      events: req.body?.events,
+    })
+    res.json(created)
+  } catch (err) {
+    if (err instanceof WebhookStoreError) {
+      res.status(err.status).json({ error: err.message })
+      return
+    }
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create webhook.' })
+  }
+})
+
+app.patch('/api/webhooks/:id', async (req, res) => {
+  try {
+    const updated = await updateWebhook(localStore.getWorkspaceRoot(), req.params.id, {
+      ...(typeof req.body?.url === 'string' ? { url: req.body.url } : {}),
+      ...(req.body?.events !== undefined ? { events: req.body.events } : {}),
+      ...(typeof req.body?.enabled === 'boolean' ? { enabled: req.body.enabled } : {}),
+    })
+    if (!updated) {
+      res.status(404).json({ error: 'webhook not found' })
+      return
+    }
+    res.json(updated)
+  } catch (err) {
+    if (err instanceof WebhookStoreError) {
+      res.status(err.status).json({ error: err.message })
+      return
+    }
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update webhook.' })
+  }
+})
+
+app.delete('/api/webhooks/:id', async (req, res) => {
+  const ok = await deleteWebhook(localStore.getWorkspaceRoot(), req.params.id)
+  if (!ok) {
+    res.status(404).json({ error: 'webhook not found' })
+    return
+  }
+  res.json({ ok: true })
+})
+
+app.post('/api/webhooks/:id/rotate', async (req, res) => {
+  const rotated = await rotateWebhookSecret(localStore.getWorkspaceRoot(), req.params.id)
+  if (!rotated) {
+    res.status(404).json({ error: 'webhook not found' })
+    return
+  }
+  res.json(rotated)
+})
+
+app.post('/api/webhooks/:id/test', async (req, res) => {
+  const result = await testWebhook(localStore.getWorkspaceRoot(), req.params.id)
+  if (!result) {
+    res.status(404).json({ error: 'webhook not found' })
+    return
+  }
+  res.json(result)
+})
+
+/* ---- Import Studio Safe URL Fetch ---- */
+
+const MAX_IMPORT_FETCH_BYTES = 2 * 1024 * 1024
+
+app.post('/api/imports/fetch-url', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, error: 'url is required.' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid URL.' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res.status(400).json({ ok: false, error: 'Only http:// and https:// URLs are supported.' })
+    return
+  }
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers: { Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!upstream.ok) {
+      res.status(502).json({ ok: false, error: `Upstream returned HTTP ${upstream.status}.` })
+      return
+    }
+    const contentLengthHeader = upstream.headers.get('content-length')
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_IMPORT_FETCH_BYTES) {
+      res.status(413).json({ ok: false, error: 'Remote page exceeds 2 MB limit.' })
+      return
+    }
+    const buf = new Uint8Array(await upstream.arrayBuffer())
+    if (buf.byteLength > MAX_IMPORT_FETCH_BYTES) {
+      res.status(413).json({ ok: false, error: 'Remote page exceeds 2 MB limit.' })
+      return
+    }
+    const rawHtml = new TextDecoder().decode(buf)
+    const stripped = rawHtml
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+      .replace(
+        /<(?:frame|frameset|object|embed|applet|noscript|base)\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:frame|frameset|object|embed|applet|noscript|base)>)/gi,
+        '',
+      )
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/javascript:/gi, '')
+
+    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(stripped)
+    const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || parsed.hostname
+
+    const styleBlocks: string[] = []
+    const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+    let styleMatch: RegExpExecArray | null
+    while ((styleMatch = styleRe.exec(stripped)) !== null) {
+      if (styleMatch[1]) styleBlocks.push(styleMatch[1])
+    }
+    const styles = styleBlocks.join('\n')
+
+    const tokens: Array<{ name: string; value: string }> = []
+    const seenTokens = new Set<string>()
+    const varRe = /(--[a-z0-9-]+)\s*:\s*([^;{}\n]+)/gi
+    let varMatch: RegExpExecArray | null
+    while ((varMatch = varRe.exec(styles)) !== null) {
+      const name = varMatch[1]!.trim()
+      const value = varMatch[2]!.trim()
+      if (!seenTokens.has(name) && value) {
+        seenTokens.add(name)
+        tokens.push({ name, value })
+      }
+    }
+
+    const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(stripped)
+    const bodyHtml = (bodyMatch?.[1] ?? stripped).trim()
+
+    res.json({
+      ok: true,
+      url: parsed.toString(),
+      title,
+      styles,
+      tokens: tokens.slice(0, 80),
+      bodyHtml,
+    })
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to fetch URL.' })
+  }
+})
+
+/* ---- Local Minimal Compatibility Routes ---- */
 
 app.get('/api/canvases/:id/skills', (_req, res) => {
   res.json({ skills: [], scope: null })
@@ -1448,28 +1940,6 @@ app.get('/api/canvases/:id/agents', (_req, res) => {
 
 app.get('/api/canvases/:id/people', (_req, res) => {
   res.json([])
-})
-
-app.get('/api/frames/:id/versions', (_req, res) => {
-  res.json([])
-})
-
-app.get('/api/agent-runners', (_req, res) => {
-  res.json({ runners: [], default: undefined })
-})
-
-app.get('/api/agent-allowance', (_req, res) => {
-  res.json({
-    used: 0,
-    limit: 0,
-    connected: true,
-    byoModel: false,
-    onOwnAccount: false,
-  })
-})
-
-app.get('/api/workspaces', (_req, res) => {
-  res.json({ workspaces: [], billing: { enabled: false } })
 })
 
 /* ---- Workspace Assets (/api/assets + /assets/:filename) ---- */
@@ -1656,6 +2126,9 @@ wss.on('connection', (ws) => {
         .filter((c) => c.ws !== ws)
         .map((c) => c.presence)
 
+      const memory = localStore.getMemoryState()
+      const comments = localStore.getComments(canvas.id)
+
       send(ws, {
         type: 'init',
         canvas: { ...withWireComponents(canvas), role: 'edit' },
@@ -1664,9 +2137,9 @@ wss.on('connection', (ws) => {
         activity: [],
         tasks: [],
         feedback: [],
-        comments: [],
-        decisions: [],
-        proposals: [],
+        comments,
+        decisions: memory.decisions,
+        proposals: memory.proposals,
         selfColor: presence.color,
         serverBuild: 'dev',
       })

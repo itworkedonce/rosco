@@ -1,17 +1,17 @@
-import { ExternalLink, Keyboard, Monitor, Moon, Plug, Sliders } from 'lucide-react'
+import { ExternalLink, Keyboard, Moon, Plug, Sparkles, Type } from 'lucide-react'
 import { navigate } from '../App'
-import { useCopilotSettings, setCopilotSettings } from '../lib/copilotSettings'
 import { setExportSettings, useExportSettings } from '../lib/exportSettings'
 import { useT } from '../lib/i18n'
 import { useStore, type SettingsTab } from '../lib/store'
+import { AgentsSettingsPane } from './AgentsSettingsPane'
 import { AppearanceSettings } from './AppearanceSettings'
 import { ExportOptions, FRAME_FORMATS } from './ExportOptions'
+import { FontsSettingsPane } from './FontsSettingsPane'
 import { GeneralSettings } from './GeneralSettings'
 import { PluginsSettingsPane } from './PluginsSettingsPane'
 import { Button } from './ui/button'
 import { CardDescription, CardHeader, CardRow, CardTitle, SettingsCard } from './ui/card'
 import { GearIcon } from './ui/icons'
-import { Input } from './ui/input'
 import { Modal, ModalActions, ModalLede, ModalTitle } from './ui/modal'
 import { Note } from './ui/note'
 import { Switch } from './ui/switch'
@@ -33,7 +33,6 @@ export function SettingsModal({
   const viewOptions = useStore((s) => s.viewOptions)
   const toggleViewOption = useStore((s) => s.toggleViewOption)
   const exportSettings = useExportSettings()
-  const copilotSettings = useCopilotSettings()
   const t = useT()
 
   if (!open) return null
@@ -44,7 +43,7 @@ export function SettingsModal({
         <div>
           <ModalTitle>{t('shell.settings')}</ModalTitle>
           <ModalLede>
-            Configure Doop workspace preferences, canvas defaults, appearance, and sandboxed plugins.
+            Configure Doop workspace preferences, appearance, fonts, AI copilot agents, and sandboxed plugins.
           </ModalLede>
         </div>
         <Button
@@ -53,9 +52,7 @@ export function SettingsModal({
           className="shrink-0 gap-1.5"
           onClick={() => {
             setOpen(false)
-            navigate(
-              `/settings?pane=${tab === 'plugins' ? 'plugins' : tab === 'appearance' ? 'appearance' : 'general'}`,
-            )
+            navigate(`/settings?pane=${tab}`)
           }}
         >
           <ExternalLink className="size-3.5" />
@@ -64,7 +61,7 @@ export function SettingsModal({
       </div>
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as SettingsTab)} className="mt-4 flex min-h-0 flex-col">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="general" className="gap-1.5">
             <GearIcon size="rail" />
             <span>{t('settings.generalTitle')}</span>
@@ -73,9 +70,13 @@ export function SettingsModal({
             <Moon className="size-3.5" />
             <span>{t('settings.appearanceTitle')}</span>
           </TabsTrigger>
-          <TabsTrigger value="canvas" className="gap-1.5">
-            <Sliders className="size-3.5" />
-            <span>Canvas &amp; View</span>
+          <TabsTrigger value="fonts" className="gap-1.5">
+            <Type className="size-3.5" />
+            <span>Fonts</span>
+          </TabsTrigger>
+          <TabsTrigger value="agents" className="gap-1.5">
+            <Sparkles className="size-3.5" />
+            <span>Agents</span>
           </TabsTrigger>
           <TabsTrigger value="plugins" className="gap-1.5">
             <Plug className="size-3.5" />
@@ -84,15 +85,9 @@ export function SettingsModal({
         </TabsList>
 
         <div className="mt-3 max-h-[60vh] overflow-y-auto pr-1">
-          <TabsContent value="general" className="mt-0 [&_[data-slot=settings-card]]:mt-0">
+          <TabsContent value="general" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
             <GeneralSettings />
-          </TabsContent>
 
-          <TabsContent value="appearance" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
-            <AppearanceSettings />
-          </TabsContent>
-
-          <TabsContent value="canvas" className="mt-0 flex flex-col gap-4">
             <SettingsCard className="mt-0">
               <CardHeader>
                 <CardTitle>Stage &amp; View Overlays</CardTitle>
@@ -176,54 +171,18 @@ export function SettingsModal({
                 <Note>Browse every canvas shortcut and tool chord.</Note>
               </CardRow>
             </SettingsCard>
+          </TabsContent>
 
-            <SettingsCard className="mt-0">
-              <CardHeader>
-                <CardTitle>Local AI Copilot</CardTitle>
-                <CardDescription>
-                  Loopback LLM endpoint and model used by the native Agents panel composer (proxied only to loopback).
-                </CardDescription>
-              </CardHeader>
-              <CardRow
-                label="Endpoint URL"
-                controlWidth="lg"
-                control={
-                  <Input
-                    variant="mono"
-                    inputSize="sm"
-                    aria-label="Local AI endpoint URL"
-                    value={copilotSettings.endpoint}
-                    onChange={(e) => setCopilotSettings({ endpoint: e.target.value })}
-                    placeholder="http://127.0.0.1:11434/api/chat"
-                  />
-                }
-              />
-              <CardRow
-                label="Model"
-                control={
-                  <Input
-                    variant="mono"
-                    inputSize="sm"
-                    aria-label="Local AI model"
-                    value={copilotSettings.model}
-                    onChange={(e) => setCopilotSettings({ model: e.target.value })}
-                    placeholder="llama3.2"
-                  />
-                }
-                action={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setCopilotSettings({ endpoint: 'http://127.0.0.1:11434/api/chat', model: 'llama3.2' })
-                    }
-                  >
-                    <Monitor className="size-3.5" />
-                    <span>Reset</span>
-                  </Button>
-                }
-              />
-            </SettingsCard>
+          <TabsContent value="appearance" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
+            <AppearanceSettings />
+          </TabsContent>
+
+          <TabsContent value="fonts" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
+            <FontsSettingsPane onNotice={onNotice} />
+          </TabsContent>
+
+          <TabsContent value="agents" className="mt-0 flex flex-col gap-4 [&_[data-slot=settings-card]]:mt-0">
+            <AgentsSettingsPane onNotice={onNotice} />
           </TabsContent>
 
           <TabsContent value="plugins" className="mt-0">

@@ -6,15 +6,12 @@ import { getIdentity } from './identity'
 import { readComputedBounds } from './frameBridge'
 import { pageReady } from './pages'
 import { useStore } from './store'
-import { noteTheirSave } from './theirSaves'
 
 let socket: WebSocket | null = null
 let currentCanvasId: string | null = null
 let retryTimer: number | null = null
 let connectGen = 0
 const READY_STATE_CONNECTING = 0
-/* the server build this page first connected under; survives reconnects */
-let loadedBuild: string | null = null
 /* the socket has had its `init`: pages may be asked for on it */
 let joined = false
 /* pages asked for with `page:load` on this socket and not answered yet */
@@ -308,13 +305,6 @@ function handle(msg: ServerMessage) {
   const me = getIdentity().clientId
   switch (msg.type) {
     case 'init':
-      /* a reconnect that lands on a different build means this page is
-         running a stale bundle — offer a reload instead of forcing one,
-         so in-progress work is never yanked away */
-      if (msg.serverBuild !== 'dev') {
-        if (loadedBuild === null) loadedBuild = msg.serverBuild
-        else if (loadedBuild !== msg.serverBuild) s.setUpdateReady(true)
-      }
       {
         const firstJoin = s.canvas?.id !== msg.canvas.id
         /* a server from before page loading sends every page whole */
@@ -392,13 +382,11 @@ function handle(msg: ServerMessage) {
     case 'frame:created':
       s.upsertFrame(msg.frame)
       s.bumpTokenTick()
-      if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
       if (msg.actor.clientId !== me) s.flash(msg.frame.id, msg.actor.color)
       break
     case 'frame:updated':
       s.upsertFrame(msg.frame)
       s.bumpTokenTick()
-      if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
       /* during a live stream the marching border replaces per-chunk flashes */
       if (msg.actor.clientId !== me && !s.streams[msg.frame.id]) s.flash(msg.frame.id, msg.actor.color)
       break
@@ -418,13 +406,11 @@ function handle(msg: ServerMessage) {
       s.renameCanvasLocal(msg.name)
       break
     case 'canvas:sharing-closed':
-      s.closeSharingLocal()
       break
     case 'component':
       s.setComponentLocal(msg.id, msg.component)
       break
     case 'library':
-      s.bumpLibrary()
       break
     case 'guidelines':
       s.setGuidelineLocal(msg.name, msg.doc)
