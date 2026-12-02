@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import * as parse5 from 'parse5'
 import type { DefaultTreeAdapterTypes } from 'parse5'
+import { FONT_BLOCK_ATTR, fontFaceRule, withFontFaces, type CustomFont } from '../../../shared/fonts.ts'
+import { WEB_FONT_LINK_ATTR, WEB_FONTS_ORIGIN, webFontByFamily, withWebFontLinks } from '../../../shared/webFonts.ts'
 import { isElementNode, isTextNode } from './sync.ts'
 
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -13,6 +15,8 @@ export interface RenderPreviewOptions {
   tokensCss: string
   sessionOverrideCss?: string
   components: ReadonlyMap<string, string> | Readonly<Record<string, string>>
+  googleFonts?: readonly string[]
+  customFonts?: readonly CustomFont[]
   includeRuntime?: boolean
   includeLiveWs?: boolean
 }
@@ -532,6 +536,121 @@ function injectOrReplaceSessionOverrideStyle(head: DefaultTreeAdapterTypes.Eleme
   }
 }
 
+function buildMergedGoogleFontsUrl(families: readonly string[]): string {
+  const seen = new Set<string>()
+  const params: string[] = []
+  for (const raw of families) {
+    const clean = raw.trim()
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const roster = webFontByFamily(clean)
+    if (roster) {
+      params.push(`family=${roster.family.replace(/ /g, '+')}:${roster.axes}`)
+    } else {
+      params.push(`family=${encodeURIComponent(clean).replace(/%20/g, '+')}`)
+    }
+  }
+  return `${WEB_FONTS_ORIGIN}/css2?${params.join('&')}&display=swap`
+}
+
+function injectWorkspaceWebFonts(head: DefaultTreeAdapterTypes.Element, googleFonts?: readonly string[]): void {
+  if (!googleFonts || googleFonts.length === 0) return
+
+  let existingLink: DefaultTreeAdapterTypes.Element | null = null
+  const families: string[] = []
+  const seen = new Set<string>()
+  const addFamily = (name: string) => {
+    const clean = name.trim()
+    if (!clean) return
+    const key = clean.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    families.push(clean)
+  }
+
+  for (const child of head.childNodes) {
+    if (isElementNode(child) && child.tagName.toLowerCase() === 'link' && getAttr(child, WEB_FONT_LINK_ATTR) !== null) {
+      existingLink = child
+      const href = getAttr(child, 'href') ?? ''
+      for (const m of href.matchAll(/family=([^:&]+)/g)) {
+        try {
+          addFamily(decodeURIComponent(m[1]!.replace(/\+/g, ' ')))
+        } catch {
+          /* ignore invalid escape */
+        }
+      }
+      break
+    }
+  }
+
+  for (const fam of googleFonts) addFamily(fam)
+  if (families.length === 0) return
+
+  const href = buildMergedGoogleFontsUrl(families)
+  if (existingLink) {
+    setAttr(existingLink, 'rel', 'stylesheet')
+    setAttr(existingLink, 'href', href)
+    return
+  }
+
+  const linkEl: DefaultTreeAdapterTypes.Element = {
+    nodeName: 'link',
+    tagName: 'link',
+    attrs: [
+      { name: 'rel', value: 'stylesheet' },
+      { name: WEB_FONT_LINK_ATTR, value: '' },
+      { name: 'href', value: href },
+    ],
+    namespaceURI: parse5.html.NS.HTML,
+    parentNode: head,
+    childNodes: [],
+  }
+  head.childNodes.unshift(linkEl)
+}
+
+function injectWorkspaceCustomFonts(head: DefaultTreeAdapterTypes.Element, customFonts?: readonly CustomFont[]): void {
+  if (!customFonts || customFonts.length === 0) return
+
+  let styleEl: DefaultTreeAdapterTypes.Element | null = null
+  let existingCss = ''
+  for (const child of head.childNodes) {
+    if (isElementNode(child) && child.tagName.toLowerCase() === 'style' && getAttr(child, FONT_BLOCK_ATTR) !== null) {
+      styleEl = child
+      for (const node of child.childNodes) {
+        if (isTextNode(node)) existingCss += node.value
+      }
+      break
+    }
+  }
+
+  const missing = customFonts.filter((font) => !existingCss.includes(font.url))
+  if (missing.length === 0) return
+
+  const rules = missing.map((font) => fontFaceRule(font)).join('\n')
+  if (styleEl) {
+    const nextCss = existingCss.trim() ? `${existingCss.trimEnd()}\n${rules}\n` : `\n${rules}\n`
+    styleEl.childNodes = [{ nodeName: '#text', value: nextCss, parentNode: styleEl }]
+    return
+  }
+
+  const newStyle: DefaultTreeAdapterTypes.Element = {
+    nodeName: 'style',
+    tagName: 'style',
+    attrs: [{ name: FONT_BLOCK_ATTR, value: '' }],
+    namespaceURI: parse5.html.NS.HTML,
+    parentNode: head,
+    childNodes: [],
+  }
+  newStyle.childNodes.push({
+    nodeName: '#text',
+    value: `\n${rules}\n`,
+    parentNode: newStyle,
+  })
+  head.childNodes.unshift(newStyle)
+}
+
 export function renderPreviewDocument(options: RenderPreviewOptions): string {
   const {
     frameId,
@@ -539,10 +658,13 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
     tokensCss,
     sessionOverrideCss,
     components,
+    googleFonts,
+    customFonts,
     includeRuntime = true,
     includeLiveWs = true,
   } = options
-  const doc = parse5.parse(html)
+  const fontAwareHtml = withWebFontLinks(withFontFaces(html, customFonts ?? []), customFonts ?? [])
+  const doc = parse5.parse(fontAwareHtml)
   const head = findOrCreateHead(doc)
   const body = findBody(doc)
 
@@ -554,6 +676,8 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
 
   injectOrReplaceTokensStyle(head, tokensCss)
   injectOrReplaceSessionOverrideStyle(head, sessionOverrideCss)
+  injectWorkspaceWebFonts(head, googleFonts)
+  injectWorkspaceCustomFonts(head, customFonts)
 
   const targetBody = body ?? head
   if (includeRuntime) {

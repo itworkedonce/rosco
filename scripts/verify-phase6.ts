@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -113,6 +125,16 @@ function assertStaticGuardrails(): void {
     false,
     'Expected git controls stripped from SessionHeaderControls',
   )
+  assert.equal(
+    sessionHeader.includes('Plugin Settings'),
+    false,
+    'Expected redundant Plugin Settings button removed from SessionHeaderControls',
+  )
+  assert.equal(
+    existsSync(path.join(REPO_ROOT, 'src', 'components', 'PluginSettingsModal.tsx')),
+    false,
+    'Expected PluginSettingsModal.tsx deleted',
+  )
 
   const canvasPage = readFileSync(path.join(REPO_ROOT, 'src', 'pages', 'CanvasPage.tsx'), 'utf8')
   for (const coreTag of [
@@ -129,8 +151,47 @@ function assertStaticGuardrails(): void {
   }
 
   const settingsModal = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SettingsModal.tsx'), 'utf8')
-  assert.ok(settingsModal.includes('<GeneralSettings'), 'Expected GeneralSettings in SettingsModal')
-  assert.ok(settingsModal.includes('<AppearanceSettings'), 'Expected AppearanceSettings in SettingsModal')
+  for (const required of [
+    '<GeneralSettings',
+    '<AppearanceSettings',
+    '<FontsSettingsPane',
+    '<AgentsSettingsPane',
+    '<PluginsSettingsPane',
+    'value="general"',
+    'value="appearance"',
+    'value="fonts"',
+    'value="agents"',
+    'value="plugins"',
+  ]) {
+    assert.ok(settingsModal.includes(required), `Expected ${required} in SettingsModal.tsx`)
+  }
+
+  // Zero static Bun.* references across src/, server/, packages/ (allowing runtime globalThis probes only)
+  const scanRoots = ['src', 'server', 'packages']
+  const staticBunHits: string[] = []
+  const walkTs = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      if (entry === 'node_modules' || entry === 'dist') continue
+      const full = path.join(dir, entry)
+      const st = statSync(full)
+      if (st.isDirectory()) {
+        walkTs(full)
+        continue
+      }
+      if (!/\.(ts|tsx)$/.test(entry)) continue
+      const lines = readFileSync(full, 'utf8').split(/\r?\n/)
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim()
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return
+        const codeOnly = line.replace(/'[^']*'|"[^"]*"|`[^`]*`/g, '""')
+        if (/\bBun\./.test(codeOnly) && !codeOnly.includes('globalThis')) {
+          staticBunHits.push(`${path.relative(REPO_ROOT, full)}:${idx + 1}: ${trimmed}`)
+        }
+      })
+    }
+  }
+  for (const root of scanRoots) walkTs(path.join(REPO_ROOT, root))
+  assert.deepEqual(staticBunHits, [], `Found forbidden static Bun.* references:\n${staticBunHits.join('\n')}`)
 
   const stage = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'Stage.tsx'), 'utf8')
   assert.ok(stage.includes('id="stage-plugin-overlay"'), 'Expected stage-plugin-overlay SVG in Stage.tsx')
@@ -268,12 +329,27 @@ async function main(): Promise<void> {
   await execFileAsync('git', ['config', 'user.email', 'verify@example.com'], { cwd: workspaceRoot })
   await execFileAsync('git', ['config', 'user.name', 'Verify Bot'], { cwd: workspaceRoot })
 
-  // Start mock loopback server for /api/plugins/fetch test
+  // Start mock loopback server for /api/plugins/fetch + webhook delivery verification
   const mockPort = await getFreePort()
+  const webhookDeliveries: Array<{ signature: string; event: string; body: string }> = []
   const mockHttp = http.createServer((req, res) => {
     if (req.url === '/hello') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, source: 'loopback-mock' }))
+      return
+    }
+    if (req.url === '/webhook-sink' && req.method === 'POST') {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        webhookDeliveries.push({
+          signature: String(req.headers['x-doop-signature'] ?? ''),
+          event: String(req.headers['x-doop-event'] ?? ''),
+          body: Buffer.concat(chunks).toString('utf8'),
+        })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ received: true }))
+      })
       return
     }
     res.writeHead(404)
@@ -411,26 +487,29 @@ async function main(): Promise<void> {
       'Expected undo to restore .canvas/layout.json without cloned artboard entry',
     )
 
-    // 4. Plugins config (2 enabled, 2 disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
+    // 4. Plugins config (3 enabled, 4 opt-in disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
     const pluginsInitial = await requestJson<{
       config: { enabled: string[]; disabled: string[] }
       plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string; zone: string }>
     }>(srv1.baseUrl, '/api/plugins')
-    assert.equal(pluginsInitial.data.plugins.length, 4, 'Expected 4 modular starter plugins')
+    assert.equal(pluginsInitial.data.plugins.length, 7, 'Expected 7 modular starter plugins')
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => p.enabled).length,
-      2,
-      'Expected 2 Studio Tools enabled by default',
+      3,
+      'Expected 3 Studio Tools enabled by default (responsive-viewport, a11y-layout-lens, import-studio)',
     )
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => !p.enabled).length,
-      2,
-      'Expected 2 Developer plugins disabled by default',
+      4,
+      'Expected 4 opt-in plugins disabled by default (comments, webhooks, git-sync, studio-buddy)',
     )
     const zoneById = new Map(pluginsInitial.data.plugins.map((p) => [p.id, p.zone]))
     assert.equal(zoneById.get('responsive-viewport'), 'top-bar')
     assert.equal(zoneById.get('a11y-layout-lens'), 'top-bar')
+    assert.equal(zoneById.get('import-studio'), 'top-bar')
     assert.equal(zoneById.get('git-sync'), 'top-bar')
+    assert.equal(zoneById.get('comments'), 'floating')
+    assert.equal(zoneById.get('webhooks'), 'floating')
     assert.equal(zoneById.get('studio-buddy'), 'floating')
     for (const retiredId of ['file-explorer', 'layers', 'node-inspector', 'token-inspector', 'ai-copilot']) {
       assert.equal(zoneById.has(retiredId), false, `Retired duplicate plugin ${retiredId} must not exist`)
@@ -563,6 +642,179 @@ async function main(): Promise<void> {
     assert.equal(bundleRes.data.ok, true)
     assert.ok(bundleRes.data.code.includes('42'))
 
+    // 6b. Fonts API + tokens.css header preservation + /assets/fonts/:filename + /_preview injection
+    const googleFontsRes = await requestJson<{ googleFonts: string[]; customFonts: unknown[] }>(
+      srv1.baseUrl,
+      '/api/fonts/google',
+      { method: 'PUT', body: JSON.stringify({ families: ['Inter', 'Space Grotesk'] }) },
+    )
+    assert.equal(googleFontsRes.status, 200)
+    assert.deepEqual(googleFontsRes.data.googleFonts, ['Inter', 'Space Grotesk'])
+
+    const fakeFontBytes = Buffer.from('wOF2-mock-font-payload')
+    const uploadFontRaw = await fetch(`${srv1.baseUrl}/api/fonts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-File-Name': 'BrandSans-Bold.woff2',
+      },
+      body: fakeFontBytes,
+    })
+    assert.equal(uploadFontRaw.status, 200)
+    const uploadedFont = (await uploadFontRaw.json()) as { id: string; family: string; fileName: string; url: string }
+    assert.equal(uploadedFont.family, 'Brand Sans')
+
+    const servedFont = await fetch(`${srv1.baseUrl}${uploadedFont.url}`)
+    assert.equal(servedFont.status, 200)
+    assert.equal(Buffer.from(await servedFont.arrayBuffer()).toString('utf8'), 'wOF2-mock-font-payload')
+
+    const tokensCssAfterFont = readFileSync(path.join(workspaceRoot, 'design-system', 'tokens.css'), 'utf8')
+    assert.ok(tokensCssAfterFont.includes('/* @doop-fonts:start */'))
+    assert.ok(tokensCssAfterFont.includes('@import url("https://fonts.googleapis.com/css2?'))
+    assert.ok(tokensCssAfterFont.includes('@font-face'))
+
+    const starterPreview = await (await fetch(`${srv1.baseUrl}/_preview/starter`)).text()
+    assert.ok(starterPreview.includes('data-doop-webfonts'), 'Expected Google Fonts link injected in /_preview')
+    assert.ok(starterPreview.includes('data-doop-fonts'), 'Expected custom @font-face style injected in /_preview')
+
+    // Token create + patch must preserve the managed font header block
+    const tokenCreateRes = await requestJson<{ tokens: unknown[] }>(srv1.baseUrl, '/api/canvases/default/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ tokens: [{ name: '--verify-accent', value: '#1144ee', type: 'color' }] }),
+    })
+    assert.equal(tokenCreateRes.status, 200)
+    const tokenPatchRes = await requestJson<{ ok?: boolean; result?: unknown }>(
+      srv1.baseUrl,
+      '/api/canvases/default/tokens/--verify-accent',
+      { method: 'PUT', body: JSON.stringify({ value: '#2255ff' }) },
+    )
+    assert.equal(tokenPatchRes.status, 200)
+    const tokensCssAfterTokenEdit = readFileSync(path.join(workspaceRoot, 'design-system', 'tokens.css'), 'utf8')
+    assert.ok(tokensCssAfterTokenEdit.includes('/* @doop-fonts:start */'))
+    assert.ok(tokensCssAfterTokenEdit.includes('--verify-accent: #2255ff;'))
+
+    // 6c. Memory API (guidelines, history, references, decisions, proposals)
+    const putGuideRes = await requestJson<{ markdown: string }>(
+      srv1.baseUrl,
+      '/api/canvases/default/guidelines/design-rules',
+      { method: 'PUT', body: JSON.stringify({ markdown: '# Rules\nKeep spacing 8px.', title: 'Design rules' }) },
+    )
+    assert.equal(putGuideRes.status, 200)
+    const guideHistRes = await requestJson<Array<{ markdown: string }>>(
+      srv1.baseUrl,
+      '/api/canvases/default/guidelines/design-rules/history',
+    )
+    assert.equal(guideHistRes.status, 200)
+    assert.ok(guideHistRes.data.length >= 1)
+    const pinRefRes = await requestJson<{ id: string; frameId: string }>(
+      srv1.baseUrl,
+      '/api/canvases/default/references',
+      { method: 'POST', body: JSON.stringify({ frameId: 'starter' }) },
+    )
+    assert.equal(pinRefRes.status, 200)
+    assert.equal(pinRefRes.data.frameId, 'starter')
+    const decRes = await requestJson<{ id: string; text: string }>(srv1.baseUrl, '/api/canvases/default/decisions', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Use Inter + Space Grotesk', source: 'chat' }),
+    })
+    assert.equal(decRes.status, 200)
+    assert.equal(decRes.data.text, 'Use Inter + Space Grotesk')
+
+    // 6d. Comments API (create, reply, resolve)
+    const createdComment = await requestJson<{ id: string; text: string }>(
+      srv1.baseUrl,
+      '/api/frames/starter/comments',
+      {
+        method: 'POST',
+        body: JSON.stringify({ snippet: 'Card', text: 'Tighten radius', x: 24, y: 24 }),
+      },
+    )
+    assert.equal(createdComment.status, 200)
+    const replyRes = await requestJson<{ id: string; parentId?: string }>(
+      srv1.baseUrl,
+      `/api/comments/${createdComment.data.id}/replies`,
+      { method: 'POST', body: JSON.stringify({ text: 'Updated to 8px' }) },
+    )
+    assert.equal(replyRes.status, 200)
+    const resolveCommentRes = await requestJson<{ id: string; resolvedAt?: number }>(
+      srv1.baseUrl,
+      `/api/comments/${createdComment.data.id}/resolve`,
+      { method: 'POST' },
+    )
+    assert.equal(resolveCommentRes.status, 200)
+    assert.ok(typeof resolveCommentRes.data.resolvedAt === 'number')
+
+    // 6e. Webhooks API (create, secret masking, rotate, loopback HMAC-SHA256 test delivery)
+    const createdWebhook = await requestJson<{ id: string; secret: string; secretPrefix: string }>(
+      srv1.baseUrl,
+      '/api/webhooks',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          url: `http://127.0.0.1:${mockPort}/webhook-sink`,
+          events: ['frame.created', 'comment.created'],
+        }),
+      },
+    )
+    assert.equal(createdWebhook.status, 200)
+    assert.ok(createdWebhook.data.secret.length >= 16)
+    const listedWebhooks = await requestJson<Array<{ id: string; secret?: string; secretPrefix: string }>>(
+      srv1.baseUrl,
+      '/api/webhooks',
+    )
+    assert.equal(listedWebhooks.status, 200)
+    assert.equal(listedWebhooks.data[0]?.secret, undefined, 'Listed webhooks MUST mask secret')
+    const rotated = await requestJson<{ secret: string }>(
+      srv1.baseUrl,
+      `/api/webhooks/${createdWebhook.data.id}/rotate`,
+      {
+        method: 'POST',
+      },
+    )
+    assert.equal(rotated.status, 200)
+    assert.notEqual(rotated.data.secret, createdWebhook.data.secret)
+    const testWebhookRes = await requestJson<{ ok: boolean; status: number }>(
+      srv1.baseUrl,
+      `/api/webhooks/${createdWebhook.data.id}/test`,
+      { method: 'POST' },
+    )
+    assert.equal(testWebhookRes.status, 200)
+    assert.equal(testWebhookRes.data.ok, true)
+    assert.ok(webhookDeliveries.length >= 1, 'Expected loopback webhook sink to receive delivery')
+    const lastDelivery = webhookDeliveries[webhookDeliveries.length - 1]!
+    const expectedSig = `sha256=${createHmac('sha256', rotated.data.secret).update(lastDelivery.body).digest('hex')}`
+    assert.equal(lastDelivery.signature, expectedSig, 'Expected valid HMAC-SHA256 X-Doop-Signature header')
+
+    // 6f. Import Studio flow (/api/dom-trees + batchPatch + undo < 1ms)
+    const importDomTreesRes = await requestJson<{
+      domTree: Record<string, Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }>>
+    }>(srv1.baseUrl, '/api/dom-trees')
+    assert.equal(importDomTreesRes.status, 200)
+    const starterTargetId = importDomTreesRes.data.domTree.starter?.[0]?.id
+    assert.ok(starterTargetId, 'Expected root data-doop-id in starter domTree')
+    const importBatch = await requestJson<{ ok: boolean; aiUndo: { count: number } }>(
+      srv1.baseUrl,
+      '/api/frames/starter/batch-patch',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          intent: 'Import SVG from studio',
+          operations: [{ id: starterTargetId, styles: { 'border-color': 'var(--verify-accent)' } }],
+        }),
+      },
+    )
+    assert.equal(importBatch.status, 200)
+    assert.ok(importBatch.data.ok)
+    const undoImportRes = await requestJson<{ ok: boolean; durationMs: number }>(srv1.baseUrl, '/api/undo-ai', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    assert.equal(undoImportRes.status, 200)
+    assert.ok(
+      undoImportRes.data.durationMs < 1,
+      `Expected < 1ms undo for import batch, got ${undoImportRes.data.durationMs}ms`,
+    )
+
     // 7. Stop server & restart to verify .canvas/layout.json + .canvas/plugins.config.json persistence
     await wsRecorder.close()
     wsRecorder = null
@@ -588,6 +840,16 @@ async function main(): Promise<void> {
     assert.ok(
       pluginsRestarted.data.config.enabled.includes('git-sync'),
       'Expected toggled plugin state persisted across restart',
+    )
+    assert.ok(existsSync(path.join(workspaceRoot, '.canvas', 'fonts.json')), 'Expected .canvas/fonts.json persisted')
+    assert.ok(existsSync(path.join(workspaceRoot, '.canvas', 'memory.json')), 'Expected .canvas/memory.json persisted')
+    assert.ok(
+      existsSync(path.join(workspaceRoot, '.canvas', 'comments.json')),
+      'Expected .canvas/comments.json persisted',
+    )
+    assert.ok(
+      existsSync(path.join(workspaceRoot, '.canvas', 'webhooks.json')),
+      'Expected .canvas/webhooks.json persisted',
     )
 
     // 8. MCP stdio client against live workspace

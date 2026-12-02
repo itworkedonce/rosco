@@ -8,15 +8,12 @@ import { getExportSettings } from '../lib/exportSettings'
 import { deleteFramesTracked } from '../lib/history'
 import { cutFrames, setFramesHidden, setFramesLocked } from '../lib/layerEdits'
 import { canEditOpenCanvas, useStore } from '../lib/store'
-import { setFramesApproval } from '../lib/frameApproval'
-import { useFrameSaves } from '../lib/frameSaves'
 import { MOD_KEY } from '../lib/keys'
 import { t as translate, useT } from '../lib/i18n'
 import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from './ui/context-menu'
 import { MenuHint } from './ui/menu'
 import { ActionHint, MoveToPageMenu } from './ActionMenuItem'
 import { FrameExportModal } from './FrameExportModal'
-import { FrameHistoryModal } from './FrameHistoryModal'
 import { trackPngCopy } from '../lib/exportEvents'
 import { copyElementLink, type LinkTarget } from '../lib/elementLink'
 
@@ -46,16 +43,12 @@ export function FrameContextMenu({
   const t = useT()
   /* the frames Export… acts on: this one, or the selection it belongs to */
   const [exportFrames, setExportFrames] = useState<Frame[] | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const [savingApproval, setSavingApproval] = useState(false)
   /* a right-click inside a multi-selection acts on the whole group */
   const selectedIds = useStore((s) => s.selectedIds)
   /* a view or comment link keeps the items that only read the frame */
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
   const groupIds = selectedIds.includes(frame.id) ? selectedIds : [frame.id]
   const groupSize = groupIds.length
-  const pendingSave = useFrameSaves((s) => groupIds.some((id) => !!s.pending[id]))
-  const streaming = useStore((s) => groupIds.some((id) => !!s.streams[id]))
   /* Hide/Show reads as one item: the group shows when every frame in it is hidden */
   const allHidden = useStore((s) => {
     const ids = s.selectedIds.includes(frame.id) ? s.selectedIds : [frame.id]
@@ -77,25 +70,12 @@ export function FrameContextMenu({
     /* locked frames stay, as they do on ⌫ */
     deleteFramesTracked(groupFrames().filter((f) => !f.locked))
   }
-  const allReady = useStore((s) => {
-    const ids = s.selectedIds.includes(frame.id) ? s.selectedIds : [frame.id]
-    const group = s.canvas?.frames.filter((f) => ids.includes(f.id)) ?? [frame]
-    return group.every((f) => f.approval?.status === 'ready_for_dev')
-  })
-  async function changeApproval() {
-    setSavingApproval(true)
-    try {
-      await setFramesApproval(groupFrames(), allReady ? 'draft' : 'ready_for_dev')
-    } finally {
-      setSavingApproval(false)
-    }
-  }
   return (
     <>
       <ContextMenuContent
         onCloseAutoFocus={(event) => {
           // The export dialog owns focus once the menu closes.
-          if (exportFrames || historyOpen) event.preventDefault()
+          if (exportFrames) event.preventDefault()
         }}
       >
         {!readOnly && (
@@ -162,17 +142,8 @@ export function FrameContextMenu({
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => void copyImageUrl(frame)}>{t('stage.copyImageUrl')}</ContextMenuItem>
         <ContextMenuItem onSelect={() => setExportFrames(groupFrames())}>{t('stage.exportEllipsis')}</ContextMenuItem>
-        <ContextMenuItem onSelect={() => setHistoryOpen(true)}>{t('stage.versionHistory')}</ContextMenuItem>
         {!readOnly && (
           <>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              disabled={savingApproval || (!allReady && (pendingSave || streaming))}
-              onSelect={() => void changeApproval()}
-            >
-              {allReady ? t('stage.moveToDraft') : t('stage.markReadyForDev')}
-              {groupSize > 1 && <MenuHint>{t('stage.framesCount', { count: groupSize })}</MenuHint>}
-            </ContextMenuItem>
             <ContextMenuSeparator />
             <MoveToPageMenu frames={groupFrames()} />
             <ContextMenuItem onSelect={() => setFramesLocked(groupFrames(), !allLocked)}>
@@ -192,7 +163,6 @@ export function FrameContextMenu({
       {exportFrames && (
         <FrameExportModal frame={frame} groupFrames={exportFrames} onClose={() => setExportFrames(null)} />
       )}
-      {historyOpen && <FrameHistoryModal frame={frame} onClose={() => setHistoryOpen(false)} />}
     </>
   )
 }

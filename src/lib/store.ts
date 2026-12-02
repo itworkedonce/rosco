@@ -42,8 +42,8 @@ export interface Viewport {
   zoom: number
 }
 
-export type PanelTab = 'tasks' | 'comments' | 'activity' | 'memory'
-export type SettingsTab = 'general' | 'appearance' | 'canvas' | 'plugins'
+export type PanelTab = 'tasks' | 'activity' | 'memory'
+export type SettingsTab = 'general' | 'appearance' | 'fonts' | 'agents' | 'plugins'
 
 /** A send from the Agents tab composer: in flight, or how the last one
  *  ended. Lives in the store because the composer unmounts with its tab and
@@ -154,11 +154,6 @@ export interface State {
    *  or the id in the URL was never one) — CanvasPage shows a not-found
    *  screen instead of an unusable, unresponsive canvas UI */
   canvasNotFound: boolean
-  /** a signed-out guest's join was refused (a private canvas, or the owner
-   *  turned the link off mid-visit) — App shows the sign-in form instead */
-  signInRequired: boolean
-  /** a reconnect revealed a newer client bundle on the server — offer a reload */
-  updateReady: boolean
   /** frameId -> color, set briefly when a remote actor updates a frame */
   flashes: Record<string, { color: string; at: number }>
   /** frameId -> actor currently streaming a design into it */
@@ -168,12 +163,6 @@ export interface State {
    *  that close at once (a context menu) can still report back. A `busy`
    *  notice (an export in flight) stays up until the next notice replaces it. */
   notice: { text: string; at: number; busy?: boolean } | null
-  /** the free-tier wall is showing — in the store so any surface that hits
-   *  the resident-task limit (board, prompt bar, element comment) can raise it */
-  limitWall: boolean
-  /** bumped whenever the allowance could have changed (a model account was
-   *  connected or dropped) so every meter on screen re-reads it */
-  allowanceVersion: number
   /** a request for the Stage to glide the camera to a frame — the prompt bar
    *  raises it so a first deliverable streams in on-screen, never off-canvas */
   flyTo: { frameId: string; at: number } | { point: { x: number; y: number }; at: number } | null
@@ -220,8 +209,6 @@ export interface State {
   setPageStale(pageId: string): void
   setConnected(v: boolean): void
   setCanvasNotFound(v: boolean): void
-  setSignInRequired(v: boolean): void
-  setUpdateReady(v: boolean): void
   setPresences(list: Presence[]): void
   upsertPresence(p: Presence): void
   removePresence(clientId: string): void
@@ -247,15 +234,10 @@ export interface State {
   patchFrameLocal(frameId: string, patch: Partial<Frame>): void
   removeFrame(frameId: string): void
   renameCanvasLocal(name: string): void
-  closeSharingLocal(): void
   /** upsert (doc set) or remove (doc null) a style guide on the open canvas */
   setGuidelineLocal(name: string, doc: GuidelineDoc | null): void
   /** a component changed in the room, or was deleted (null) */
   setComponentLocal(id: string, component: import('../../shared/components').WireComponentDef | null): void
-  /** counts what the workspace's libraries have published or withdrawn since this
-   *  page loaded: the Components panel reads its library again when it moves */
-  libraryTick: number
-  bumpLibrary(): void
   /** replace the open canvas's design tokens and themes (the room sends the whole list) */
   setTokensLocal(tokens: DesignToken[], themes: string[]): void
   /** the canvas's Doop Agent team changed (a room `team` message) */
@@ -269,7 +251,6 @@ export interface State {
   missingTokens: MissingTokenReference[]
   plugins: PluginSummary[]
   pluginConfig: PluginConfig
-  pluginSettingsOpen: boolean
   settingsOpen: boolean
   settingsTab: SettingsTab
   stageOverlaySvg: string | null
@@ -277,6 +258,7 @@ export interface State {
   compareBaseline: boolean
   missingTokenModalOpen: boolean
   pluginDockOpen: boolean
+  openPluginRequest: { pluginId: string; at: number } | null
   writeConflict: WriteConflictNotice | null
   tokenTick: number
   pluginsTick: number
@@ -287,7 +269,6 @@ export interface State {
   setMissingTokens(missingTokens: MissingTokenReference[]): void
   setPlugins(plugins: PluginSummary[]): void
   setPluginConfig(config: PluginConfig): void
-  setPluginSettingsOpen(v: boolean): void
   setSettingsOpen(v: boolean): void
   setSettingsTab(tab: SettingsTab): void
   openSettings(tab?: SettingsTab): void
@@ -299,6 +280,7 @@ export interface State {
   setCompareBaseline(v: boolean): void
   setMissingTokenModalOpen(v: boolean): void
   setPluginDockOpen(v: boolean): void
+  requestOpenPlugin(pluginId: string): void
   setWriteConflict(conflict: WriteConflictNotice | null): void
   bumpTokenTick(): void
   bumpPluginsTick(): void
@@ -310,8 +292,6 @@ export interface State {
   /** show `text` as a toast for a few seconds — or, with `busy`, with a
    *  spinner until the next notice replaces it */
   pushNotice(text: string, options?: { busy?: boolean }): void
-  setLimitWall(v: boolean): void
-  allowanceChanged(): void
   requestFlyTo(frameId: string): void
   /** glide the camera to a world point at the current zoom (a peer's cursor) */
   requestFlyToPoint(x: number, y: number): void
@@ -441,8 +421,6 @@ export const useStore = create<State>((set, get) => ({
   decisions: [],
   proposals: [],
   panelTab: 'tasks',
-  limitWall: false,
-  allowanceVersion: 0,
   flyTo: null,
   followedAgent: null,
   threadRequest: null,
@@ -477,8 +455,6 @@ export const useStore = create<State>((set, get) => ({
   layersCollapseAt: 0,
   connected: false,
   canvasNotFound: false,
-  signInRequired: false,
-  updateReady: false,
   notice: null,
   flashes: {},
   streams: {},
@@ -489,10 +465,9 @@ export const useStore = create<State>((set, get) => ({
   missingTokens: [],
   plugins: [],
   pluginConfig: {
-    enabled: ['responsive-viewport', 'a11y-layout-lens'],
-    disabled: ['git-sync', 'studio-buddy'],
+    enabled: ['responsive-viewport', 'a11y-layout-lens', 'import-studio'],
+    disabled: ['comments', 'webhooks', 'git-sync', 'studio-buddy'],
   },
-  pluginSettingsOpen: false,
   settingsOpen: false,
   settingsTab: 'general',
   stageOverlaySvg: null,
@@ -500,6 +475,7 @@ export const useStore = create<State>((set, get) => ({
   compareBaseline: false,
   missingTokenModalOpen: false,
   pluginDockOpen: false,
+  openPluginRequest: null,
   writeConflict: null,
   tokenTick: 0,
   pluginsTick: 0,
@@ -614,8 +590,6 @@ export const useStore = create<State>((set, get) => ({
     }),
   setConnected: (connected) => set({ connected }),
   setCanvasNotFound: (canvasNotFound) => set({ canvasNotFound }),
-  setSignInRequired: (signInRequired) => set({ signInRequired }),
-  setUpdateReady: (updateReady) => set({ updateReady }),
   setPresences: (list) =>
     set((s) => ({
       presences: Object.fromEntries(list.map((p) => [p.clientId, p])),
@@ -755,28 +729,12 @@ export const useStore = create<State>((set, get) => ({
       }
     }),
   renameCanvasLocal: (name) => set((s) => (s.canvas ? { canvas: { ...s.canvas, name } } : {})),
-  closeSharingLocal: () =>
-    set((s) =>
-      s.canvas
-        ? {
-            canvas: {
-              ...s.canvas,
-              linkAccess: undefined,
-              publishedAt: undefined,
-              description: undefined,
-              category: undefined,
-            },
-          }
-        : {},
-    ),
   setComponentLocal: (id, component) =>
     set((s) => {
       if (!s.canvas) return {}
       const others = (s.canvas.components ?? []).filter((def) => def.id !== id)
       return { canvas: { ...s.canvas, components: component ? [...others, component] : others } }
     }),
-  libraryTick: 0,
-  bumpLibrary: () => set((s) => ({ libraryTick: s.libraryTick + 1 })),
   setGuidelineLocal: (name, doc) =>
     set((s) => {
       if (!s.canvas) return {}
@@ -797,12 +755,6 @@ export const useStore = create<State>((set, get) => ({
   setMissingTokens: (missingTokens) => set({ missingTokens }),
   setPlugins: (plugins) => set({ plugins }),
   setPluginConfig: (pluginConfig) => set({ pluginConfig }),
-  setPluginSettingsOpen: (pluginSettingsOpen) =>
-    set(
-      pluginSettingsOpen
-        ? { pluginSettingsOpen: false, settingsOpen: true, settingsTab: 'plugins' }
-        : { pluginSettingsOpen: false },
-    ),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSettingsTab: (settingsTab) => set({ settingsTab }),
   openSettings: (tab = 'general') => set({ settingsOpen: true, settingsTab: tab }),
@@ -821,6 +773,7 @@ export const useStore = create<State>((set, get) => ({
   setCompareBaseline: (compareBaseline) => set({ compareBaseline }),
   setMissingTokenModalOpen: (missingTokenModalOpen) => set({ missingTokenModalOpen }),
   setPluginDockOpen: (pluginDockOpen) => set({ pluginDockOpen }),
+  requestOpenPlugin: (pluginId) => set({ openPluginRequest: { pluginId, at: Date.now() } }),
   setWriteConflict: (writeConflict) => set({ writeConflict }),
   bumpTokenTick: () => set((s) => ({ tokenTick: s.tokenTick + 1 })),
   bumpPluginsTick: () => set((s) => ({ pluginsTick: s.pluginsTick + 1 })),
@@ -868,8 +821,6 @@ export const useStore = create<State>((set, get) => ({
       if (cur && !cur.busy && Date.now() - cur.at >= 4900) set({ notice: null })
     }, 5000)
   },
-  setLimitWall: (limitWall) => set({ limitWall }),
-  allowanceChanged: () => set((s) => ({ allowanceVersion: s.allowanceVersion + 1 })),
   requestFlyTo: (frameId) => {
     const s = get()
     const frame = s.canvas?.frames.find((f) => f.id === frameId)

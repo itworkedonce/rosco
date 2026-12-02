@@ -57,7 +57,6 @@ import { AssetsSection } from './AssetsSection'
 import { LayerKindIcon } from './LayerKindIcon'
 import { ComponentsPanel } from './ComponentsPanel'
 import { FrameContextMenu } from './FrameContextMenu'
-import { FrameApprovalBadge } from './FrameApproval'
 import {
   Panel,
   PanelBody,
@@ -95,8 +94,6 @@ import {
   PlusIcon,
 } from './ui/icons'
 import { useT } from '@/lib/i18n'
-import { libraryAttention, useLibraryStatus } from '../lib/library'
-import { Dot } from './ui/dot'
 
 /* the tree indents 16px per level; frame rows sit at depth 0 */
 const INDENT = 16
@@ -279,11 +276,6 @@ export function LayersPanel({
   const setTab = useStore((s) => s.setLayersTab)
   /* view and comment links browse the tree; nothing in it moves or changes */
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
-  /* the Components tab wears a dot while its library waits on someone: changes
-     not yet published, or published updates not yet taken */
-  const libraryStatus = useLibraryStatus(useStore((s) => s.canvas?.id))
-  const attention = libraryAttention(libraryStatus)
-  const libraryWaits = !readOnly && attention.unpublished + attention.updates > 0
   const pageCanvas = usePageCanvas()
   const frames = useMemo(() => pageCanvas?.frames ?? [], [pageCanvas])
   const selectedId = useStore((s) => s.selectedId)
@@ -331,7 +323,7 @@ export function LayersPanel({
   const [seenElement, setSeenElement] = useState(selectedElement)
   if (seenElement !== selectedElement) {
     setSeenElement(selectedElement)
-    if (selectedElement) {
+    if (selectedElement && tab === 'layers') {
       const { frameId, selector } = selectedElement
       const frame = frames.find((f) => f.id === frameId)
       const above = frame ? (ancestorsOf(frameTree(frame), selector) ?? []) : []
@@ -362,7 +354,7 @@ export function LayersPanel({
   }
 
   const q = query.trim().toLowerCase()
-  const rows = useMemo(() => visibleRows(frames, q, expanded), [frames, q, expanded])
+  const rows = useMemo(() => (tab === 'layers' ? visibleRows(frames, q, expanded) : []), [tab, frames, q, expanded])
   useEffect(() => {
     rowsRef.current = rows
   }, [rows])
@@ -802,16 +794,7 @@ export function LayersPanel({
             <PanelIconTab value="layers" icon={<LayersIcon />} title={t('panels.layersTitle')}>
               {t('panels.layersTitle')}
             </PanelIconTab>
-            <PanelIconTab
-              value="components"
-              icon={<ComponentIcon />}
-              title={libraryWaits ? t('components.libraryTabWaiting') : t('components.title')}
-              badge={
-                libraryWaits ? (
-                  <Dot size="sm" className="absolute top-0.5 right-0.5 text-brand" data-library-dot />
-                ) : undefined
-              }
-            >
+            <PanelIconTab value="components" icon={<ComponentIcon />} title={t('components.title')}>
               {t('components.title')}
             </PanelIconTab>
             <PanelIconTab value="tokens" icon={<BracesIcon />} title={t('panels.layersTabTokens')}>
@@ -1126,7 +1109,6 @@ function FrameRow({
             onPointerDown={onPointerDown}
             trailing={
               <>
-                <FrameApprovalBadge frame={frame} compact />
                 {stream && (
                   <span className={editorChip} style={{ background: stream.color }}>
                     <AgentIcon name={stream.name} size={8} color="#fff" />

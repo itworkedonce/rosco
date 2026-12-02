@@ -82,7 +82,12 @@ import {
   type CanvasGuide,
   type CanvasMeta,
   type CanvasPageInfo,
+  type DesignDecision,
+  type ElementComment,
   type Frame,
+  type GuidelineDoc,
+  type MemoryProposal,
+  type MemoryReference,
   type MissingTokenReference,
   type ServerMessage,
   type TokenDiffReport,
@@ -91,6 +96,36 @@ import {
   type WorkspaceInfo,
 } from '../shared/types.ts'
 import { readWorkspaceRegistry, recordRecentWorkspace } from './workspaceRegistry.ts'
+import {
+  buildManagedFontsCssBlock,
+  deleteWorkspaceFont,
+  readWorkspaceFonts,
+  setWorkspaceGoogleFonts,
+  uploadWorkspaceFont,
+  type WorkspaceFontsState,
+} from './fontStore.ts'
+import {
+  addMemoryDecision,
+  addMemoryProposal,
+  getGuidelineHistory as readGuidelineHistory,
+  pinMemoryReference,
+  readMemoryState,
+  resolveMemoryProposal,
+  unpinMemoryReference,
+  upsertOrDeleteGuideline,
+  type GuidelineHistoryEntry,
+  type WorkspaceMemoryState,
+} from './memoryStore.ts'
+import {
+  createWorkspaceComment,
+  moveWorkspaceCommentAnchor,
+  readWorkspaceComments,
+  replyWorkspaceComment,
+  resolveWorkspaceComment,
+} from './commentStore.ts'
+import { dispatchWebhookEvent } from './webhookStore.ts'
+import type { CustomFont } from '../shared/fonts.ts'
+import type { CommentAnchorInput } from '../shared/comments.ts'
 
 export const DEFAULT_WORKSPACE_ID = 'default'
 export const DEFAULT_CANVAS_ID = 'default'
@@ -252,6 +287,8 @@ class LocalStore {
       frames.push(frame)
     }
 
+    const memory = readMemoryState(resolvedRoot)
+
     const defaultCanvas: Canvas = {
       id: DEFAULT_CANVAS_ID,
       name: 'Semantic Canvas',
@@ -260,6 +297,8 @@ class LocalStore {
       pages: [{ id: DEFAULT_PAGE_ID, name: 'Page 1' }],
       frames,
       guides: [],
+      guidelines: memory.guidelines,
+      references: memory.references,
       components: [],
       tokens: engine.getTokens(),
       tokenThemes: engine.getTokenThemes(),
@@ -877,6 +916,13 @@ class LocalStore {
         frame: created,
         actor: ENGINE_ACTOR,
       })
+      dispatchWebhookEvent(this.workspaceRoot, 'frame.created', {
+        frameId: created.id,
+        name: created.name,
+        canvasId: DEFAULT_CANVAS_ID,
+        width: created.width,
+        height: created.height,
+      })
     }
   }
 
@@ -1025,17 +1071,282 @@ class LocalStore {
     const entry = this.engine?.getArtifactEntry(frameId)
     const html = frame?.html ?? entry?.html
     if (html === undefined) return null
+    const fonts = readWorkspaceFonts(this.workspaceRoot)
     if (this.engine) {
-      return this.engine.renderPreview(frameId, html)
+      return this.engine.renderPreview(frameId, html, fonts)
     }
     return renderPreviewDocument({
       frameId,
       html,
       tokensCss: '',
       components: new Map(),
+      ...(fonts.googleFonts.length ? { googleFonts: fonts.googleFonts } : {}),
+      ...(fonts.customFonts.length ? { customFonts: fonts.customFonts } : {}),
       includeRuntime: true,
       includeLiveWs: true,
     })
+  }
+
+  /* ---- Fonts ---- */
+
+  getFontsState(): WorkspaceFontsState {
+    return readWorkspaceFonts(this.workspaceRoot)
+  }
+
+  private async syncFontsCssHeader(state: WorkspaceFontsState): Promise<void> {
+    if (!this.engine) return
+    const block = buildManagedFontsCssBlock(state)
+    const res = await this.engine.syncFontHeaderImmediate(block)
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (canvas) {
+      canvas.tokens = this.engine.getTokens()
+      canvas.tokenThemes = this.engine.getTokenThemes()
+      canvas.updatedAt = Date.now()
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'tokens',
+        tokens: canvas.tokens,
+        themes: canvas.tokenThemes,
+        actor: ENGINE_ACTOR,
+      })
+    } else if (res.changed) {
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'tokens',
+        tokens: this.engine.getTokens(),
+        themes: this.engine.getTokenThemes(),
+        actor: ENGINE_ACTOR,
+      })
+    }
+  }
+
+  async uploadFontAsync(input: {
+    filename: string
+    bytes: Uint8Array
+    family?: string
+    weight?: string
+    style?: string
+  }): Promise<CustomFont> {
+    const out = await uploadWorkspaceFont(this.workspaceRoot, input)
+    await this.syncFontsCssHeader(out.state)
+    return out.font
+  }
+
+  async deleteFontAsync(fontId: string): Promise<boolean> {
+    const out = await deleteWorkspaceFont(this.workspaceRoot, fontId)
+    if (out.deleted) {
+      await this.syncFontsCssHeader(out.state)
+    }
+    return out.deleted
+  }
+
+  async setGoogleFontsAsync(families: readonly string[]): Promise<WorkspaceFontsState> {
+    const state = await setWorkspaceGoogleFonts(this.workspaceRoot, families)
+    await this.syncFontsCssHeader(state)
+    return state
+  }
+
+  /* ---- Memory ---- */
+
+  getMemoryState(): WorkspaceMemoryState {
+    return readMemoryState(this.workspaceRoot)
+  }
+
+  getGuidelineHistory(name: string): GuidelineHistoryEntry[] {
+    return readGuidelineHistory(this.workspaceRoot, name)
+  }
+
+  async setGuidelineAsync(
+    canvasId: string,
+    rawName: string,
+    markdown: string,
+    title?: string,
+    updatedBy = DEFAULT_ACTOR_NAME,
+  ): Promise<{ name: string; doc: GuidelineDoc | null } | undefined> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return undefined
+    const out = await upsertOrDeleteGuideline(this.workspaceRoot, rawName, { markdown, title, updatedBy })
+    canvas.guidelines = out.state.guidelines
+    canvas.updatedAt = Date.now()
+    this.emitBroadcast(canvasId, {
+      type: 'guidelines',
+      name: out.name,
+      doc: out.doc,
+      actor: ENGINE_ACTOR,
+    })
+    return { name: out.name, doc: out.doc }
+  }
+
+  async pinReferenceAsync(
+    canvasId: string,
+    frameId: string,
+    pinnedBy = DEFAULT_ACTOR_NAME,
+  ): Promise<MemoryReference | undefined> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return undefined
+    const frame = canvas.frames.find((f) => f.id === frameId)
+    if (!frame) return undefined
+    const out = await pinMemoryReference(this.workspaceRoot, {
+      frameId: frame.id,
+      title: frame.name,
+      html: frame.html,
+      width: frame.width,
+      height: frame.height,
+      pinnedBy,
+    })
+    canvas.references = out.state.references
+    canvas.updatedAt = Date.now()
+    this.emitBroadcast(canvasId, {
+      type: 'reference',
+      id: out.reference.id,
+      reference: out.reference,
+      actor: ENGINE_ACTOR,
+    })
+    return out.reference
+  }
+
+  async unpinReferenceAsync(canvasId: string, refId: string): Promise<boolean> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return false
+    const out = await unpinMemoryReference(this.workspaceRoot, refId)
+    canvas.references = out.state.references
+    canvas.updatedAt = Date.now()
+    if (out.removed) {
+      this.emitBroadcast(canvasId, {
+        type: 'reference',
+        id: refId,
+        reference: null,
+        actor: ENGINE_ACTOR,
+      })
+    }
+    return out.removed
+  }
+
+  async addDecisionAsync(
+    canvasId: string,
+    input: {
+      text: string
+      summary?: string
+      source?: 'feedback' | 'comment' | 'chat'
+      frameId?: string
+      from?: string
+      agentName?: string
+    },
+  ): Promise<DesignDecision | undefined> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return undefined
+    const out = await addMemoryDecision(this.workspaceRoot, input)
+    this.emitBroadcast(canvasId, { type: 'decision', decision: out.decision })
+    return out.decision
+  }
+
+  async addProposalAsync(
+    canvasId: string,
+    input: {
+      guideName: string
+      guideTitle?: string
+      rule: string
+      rationale: string
+      basedOn?: string[]
+    },
+  ): Promise<MemoryProposal | undefined> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return undefined
+    const out = await addMemoryProposal(this.workspaceRoot, input)
+    this.emitBroadcast(canvasId, { type: 'proposal', proposal: out.proposal })
+    return out.proposal
+  }
+
+  async resolveProposalAsync(
+    canvasId: string,
+    proposalId: string,
+    accept: boolean,
+    resolvedBy = DEFAULT_ACTOR_NAME,
+  ): Promise<MemoryProposal | null> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return null
+    const out = await resolveMemoryProposal(this.workspaceRoot, proposalId, accept, resolvedBy)
+    if (!out) return null
+    canvas.guidelines = out.state.guidelines
+    canvas.updatedAt = Date.now()
+    if (out.updatedGuideline) {
+      this.emitBroadcast(canvasId, {
+        type: 'guidelines',
+        name: out.updatedGuideline.name,
+        doc: out.updatedGuideline.doc,
+        actor: ENGINE_ACTOR,
+      })
+    }
+    this.emitBroadcast(canvasId, { type: 'proposal', proposal: out.proposal })
+    return out.proposal
+  }
+
+  /* ---- Comments ---- */
+
+  getComments(canvasId = DEFAULT_CANVAS_ID): ElementComment[] {
+    return readWorkspaceComments(this.workspaceRoot).filter((c) => c.canvasId === canvasId)
+  }
+
+  async addCommentAsync(input: {
+    canvasId: string
+    frameId?: string
+    pageId?: string
+    elementId?: string
+    snippet?: string
+    x?: number
+    y?: number
+    elementOrigin?: { x: number; y: number }
+    from?: string
+    text: string
+  }): Promise<ElementComment> {
+    const comment = await createWorkspaceComment(this.workspaceRoot, input)
+    this.emitBroadcast(input.canvasId, { type: 'comment', comment })
+    dispatchWebhookEvent(this.workspaceRoot, 'comment.created', {
+      commentId: comment.id,
+      canvasId: comment.canvasId,
+      frameId: comment.frameId ?? null,
+      from: comment.from,
+      text: comment.text,
+    })
+    return comment
+  }
+
+  async replyCommentAsync(commentId: string, input: { text: string; from?: string }): Promise<ElementComment | null> {
+    const reply = await replyWorkspaceComment(this.workspaceRoot, commentId, input)
+    if (!reply) return null
+    this.emitBroadcast(reply.canvasId, { type: 'comment', comment: reply })
+    dispatchWebhookEvent(this.workspaceRoot, 'comment.replied', {
+      commentId: reply.id,
+      parentId: reply.parentId ?? null,
+      canvasId: reply.canvasId,
+      frameId: reply.frameId ?? null,
+      from: reply.from,
+      text: reply.text,
+    })
+    return reply
+  }
+
+  async resolveCommentAsync(
+    commentId: string,
+    resolvedBy = DEFAULT_ACTOR_NAME,
+    explicitResolved?: boolean,
+  ): Promise<ElementComment | null> {
+    const updated = await resolveWorkspaceComment(this.workspaceRoot, commentId, resolvedBy, explicitResolved)
+    if (!updated) return null
+    this.emitBroadcast(updated.canvasId, { type: 'comment', comment: updated })
+    dispatchWebhookEvent(this.workspaceRoot, 'comment.resolved', {
+      commentId: updated.id,
+      canvasId: updated.canvasId,
+      frameId: updated.frameId ?? null,
+      resolved: Boolean(updated.resolvedAt),
+      resolvedBy: updated.resolvedBy ?? null,
+    })
+    return updated
+  }
+
+  async moveCommentAnchorAsync(commentId: string, anchor: CommentAnchorInput): Promise<ElementComment | null> {
+    const updated = await moveWorkspaceCommentAnchor(this.workspaceRoot, commentId, anchor)
+    if (!updated) return null
+    this.emitBroadcast(updated.canvasId, { type: 'comment', comment: updated })
+    return updated
   }
 
   patchNode(frameId: string, op: DomPatchOp): DomPatchResult {
@@ -1918,8 +2229,9 @@ class LocalStore {
       input.html && canvas.components?.length
         ? expandDoopUseTagsInHtml(input.html, canvas.components).html
         : (input.html ?? '')
+    const frameId = nanoid(10)
     const frame: Frame = {
-      id: nanoid(10),
+      id: frameId,
       canvasId,
       pageId: targetPageId,
       name: input.name?.trim() || 'Frame',
@@ -1944,6 +2256,28 @@ class LocalStore {
     canvas.frames.sort(byStack)
     canvas.updatedAt = now
     this.frameIndex.set(frame.id, canvasId)
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      const htmlPath = path.join(this.engine.artifactsDir, `${frame.id}.html`)
+      const snapshotMap = new Map<string, string | null>([[htmlPath, null]])
+      const layoutPath = this.layoutStore ? path.resolve(this.layoutStore.getFilePath()) : null
+      if (layoutPath) {
+        snapshotMap.set(layoutPath, existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null)
+      }
+      this.aiUndo.push(`Create ${frame.name}`, snapshotMap)
+      this.broadcastAiUndo()
+      this.engine.upsertArtifactHtml(frame.id, expandedHtml)
+      this.layoutStore?.setPosition(frame.id, { x: frame.x, y: frame.y }, true)
+    }
+
+    dispatchWebhookEvent(this.workspaceRoot, 'frame.created', {
+      frameId: frame.id,
+      name: frame.name,
+      canvasId,
+      width: frame.width,
+      height: frame.height,
+    })
+
     return frame
   }
 
@@ -1972,6 +2306,13 @@ class LocalStore {
     if (typeof patch.width === 'number' && Number.isFinite(patch.width)) frame.width = patch.width
     if (typeof patch.height === 'number' && Number.isFinite(patch.height)) frame.height = patch.height
     if (patch.html !== undefined) {
+      const prevHtml = frame.html
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId) && patch.html !== prevHtml) {
+        const artifact = this.engine.getArtifact(frameId)!
+        const beforeContent = existsSync(artifact.htmlPath) ? readFileSync(artifact.htmlPath, 'utf8') : prevHtml
+        this.aiUndo.push(`Edit ${frame.name}`, new Map([[artifact.htmlPath, beforeContent]]))
+        this.broadcastAiUndo()
+      }
       frame.html = patch.html
       if (canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId)) {
         this.engine.writeArtifactHtml(frameId, patch.html)
@@ -2012,9 +2353,20 @@ class LocalStore {
     const [removed] = canvas.frames.splice(index, 1)
     this.frameIndex.delete(frameId)
     canvas.updatedAt = Date.now()
-    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && removed) {
       const entry = this.engine.getArtifactEntry(frameId)
       if (entry) {
+        const beforeHtml = existsSync(entry.artifact.htmlPath)
+          ? readFileSync(entry.artifact.htmlPath, 'utf8')
+          : removed.html
+        const snapshotMap = new Map<string, string | null>([[entry.artifact.htmlPath, beforeHtml]])
+        const layoutPath = this.layoutStore ? path.resolve(this.layoutStore.getFilePath()) : null
+        if (layoutPath) {
+          snapshotMap.set(layoutPath, existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null)
+        }
+        this.aiUndo.push(`Delete ${removed.name}`, snapshotMap)
+        this.broadcastAiUndo()
+
         this.engine.deleteFileImmediate(entry.artifact.htmlPath)
         this.engine.reloadFromDiskFile(entry.artifact.htmlPath, null)
       }

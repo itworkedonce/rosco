@@ -3,7 +3,6 @@ import type { Frame } from '../../shared/types'
 import { useStore } from '../lib/store'
 import { frameHtmlReady } from '../lib/pages'
 import { api, errorMessage } from '../lib/api'
-import { beginFrameSave } from '../lib/frameSaves'
 import {
   copyFramePng,
   downloadFrameExport,
@@ -16,8 +15,6 @@ import { fitExportScale, formatExportScale } from '../../shared/exportScale'
 import { ExportOptions, FRAME_FORMATS } from './ExportOptions'
 import { deleteFrameTracked, recordUpdate, trackSave } from '../lib/history'
 import { setFramesLocked } from '../lib/layerEdits'
-import { FrameHistoryModal } from './FrameHistoryModal'
-import { FrameApprovalControl } from './FrameApproval'
 import { cn } from '@/lib/utils'
 import { Panel, PanelClose, PanelHeader, type PanelSurface } from './ui/panel'
 import { CopyIcon, DownloadIcon, FrameIcon, LockIcon, RotationIcon } from './ui/icons'
@@ -80,7 +77,6 @@ export function Inspector({
   const exportSettings = useExportSettings()
   /* what the frame actually renders at: a huge frame caps a large pick */
   const exportScale = fitExportScale(frame, exportSettings.scale)
-  const [historyOpen, setHistoryOpen] = useState(false)
   const [htmlCopy, setHtmlCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   /* the frame's page is here and current: until then its HTML here is a blank
@@ -89,7 +85,7 @@ export function Inspector({
   const htmlReady = useStore((s) => frameHtmlReady(s, frame.id))
   /* whether the draft was last synced from a ready copy */
   const draftReady = useRef(htmlReady)
-  const queuedSave = useRef<{ timer: number; finish: () => void } | null>(null)
+  const queuedSave = useRef<number | null>(null)
   const copyTimer = useRef<number | null>(null)
   const frameId = useRef(frame.id)
   /* the frame as it was when a scrub began: the drag previews in the store
@@ -149,13 +145,11 @@ export function Inspector({
     const seq = ++editSeq.current
     setDraft(value)
     setSaveState('dirty')
-    if (queuedSave.current) {
-      window.clearTimeout(queuedSave.current.timer)
-      queuedSave.current.finish()
+    if (queuedSave.current !== null) {
+      window.clearTimeout(queuedSave.current)
     }
-    const finish = beginFrameSave(frame.id)
     const timer = window.setTimeout(async () => {
-      if (queuedSave.current?.timer === timer) queuedSave.current = null
+      if (queuedSave.current === timer) queuedSave.current = null
       const before = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)?.html
       if (before !== undefined) recordUpdate(frame.id, { html: before }, { html: value })
       try {
@@ -166,11 +160,9 @@ export function Inspector({
       } catch (err) {
         setSaveState('dirty')
         useStore.getState().pushNotice(errorMessage(err, translate('inspector.saveFailed')))
-      } finally {
-        finish()
       }
     }, 700)
-    queuedSave.current = { timer, finish }
+    queuedSave.current = timer
   }
 
   async function copyHtml() {
@@ -285,9 +277,6 @@ export function Inspector({
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <InspectorGroup title={t('inspector.groupDevelopment')}>
-          <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
-        </InspectorGroup>
         <PropertyScrubContext.Provider value={boxScrub}>
           {/* keyed by frame: a value typed for one frame is never committed to the next */}
           <InspectorGroup title={t('inspector.sectionPosition')}>
@@ -465,14 +454,6 @@ export function Inspector({
         </span>
         <span className="flex flex-none items-center gap-0.5">
           <Button
-            variant="bare"
-            size="sm"
-            className="h-7 rounded-[7px] px-2 text-[12px] font-normal"
-            onClick={() => setHistoryOpen(true)}
-          >
-            {t('inspector.history')}
-          </Button>
-          <Button
             variant="bare-danger"
             size="sm"
             className="h-7 rounded-[7px] px-2 text-[12px] font-normal"
@@ -484,7 +465,6 @@ export function Inspector({
           </Button>
         </span>
       </footer>
-      {historyOpen && <FrameHistoryModal frame={frame} onClose={() => setHistoryOpen(false)} />}
     </Panel>
   )
 }

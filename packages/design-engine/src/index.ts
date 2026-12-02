@@ -43,11 +43,15 @@ export {
 } from './starter.ts'
 export {
   DesignEngine,
+  FONT_HEADER_END,
+  FONT_HEADER_START,
   inferTokenType,
   parseTokensCss,
   patchTokenInCss,
   removeTokenFromCss,
   renameTokenInCss,
+  splitFontHeaderBlock,
+  syncFontHeaderBlock,
   type DesignEngineEvent,
   type DesignEngineListener,
   type StoredArtifactEntry,

@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Bot, GitBranch, Monitor, Plug, RefreshCw, ScanEye, Settings2, Wrench } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bot,
+  Download,
+  GitBranch,
+  MessageSquare,
+  Monitor,
+  Plug,
+  RefreshCw,
+  ScanEye,
+  Settings2,
+  Webhook,
+  Wrench,
+} from 'lucide-react'
 import type {
   PluginContext,
   PluginDomNode,
@@ -57,6 +70,12 @@ function pluginDisplayLabel(plugin: PluginSummary): string {
       return 'Viewport'
     case 'a11y-layout-lens':
       return 'Lens'
+    case 'import-studio':
+      return 'Import'
+    case 'comments':
+      return 'Comments'
+    case 'webhooks':
+      return 'Webhooks'
     case 'git-sync':
       return 'Git'
     case 'studio-buddy':
@@ -72,6 +91,12 @@ function PluginIcon({ pluginId }: { pluginId: string }) {
       return <Monitor className="size-3.5" />
     case 'a11y-layout-lens':
       return <ScanEye className="size-3.5" />
+    case 'import-studio':
+      return <Download className="size-3.5" />
+    case 'comments':
+      return <MessageSquare className="size-3.5" />
+    case 'webhooks':
+      return <Webhook className="size-3.5" />
     case 'git-sync':
       return <GitBranch className="size-3.5" />
     case 'studio-buddy':
@@ -290,7 +315,7 @@ export function PluginDock({
     floating: 'studio-buddy',
   })
   const [topBarOpen, setTopBarOpen] = useState(false)
-  const [floatingOpen, setFloatingOpen] = useState(true)
+  const [floatingOpen, setFloatingOpen] = useState(false)
   const [workspaceFiles, setWorkspaceFiles] = useState<PluginWorkspaceFile[]>([])
   const [serverDomTrees, setServerDomTrees] = useState<Record<string, PluginDomNode[]>>({})
   const [tokenUsage, setTokenUsage] = useState<Record<string, TokenUsageEntry>>({})
@@ -309,6 +334,7 @@ export function PluginDock({
   const bundleCacheRef = useRef<Map<string, string>>(new Map())
   const gateRef = useRef<ActiveTabContextGate<PluginContext> | null>(null)
   const latestCtxRef = useRef<PluginContext | null>(null)
+  const overlayOwnerRef = useRef<string | null>(null)
   const [initialDark] = useState(isDark)
 
   const getGate = useCallback((): ActiveTabContextGate<PluginContext> => {
@@ -356,38 +382,6 @@ export function PluginDock({
     }
   }, [workspaceRoot, pluginsTick, setPluginConfig, setPlugins])
 
-  useEffect(() => {
-    let cancelled = false
-    void Promise.all([
-      api.getWorkspaceFiles().catch(() => null),
-      api.getDomTrees().catch(() => null),
-      api.getTokenUsage().catch(() => null),
-    ]).then(([filesRes, treesRes, usageRes]) => {
-      if (cancelled) return
-      if (filesRes) setWorkspaceFiles(filesRes.files)
-      if (treesRes) setServerDomTrees(treesRes.domTree)
-      if (usageRes) setTokenUsage(usageRes.usage)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [workspaceRoot, tokenTick, plugins, canvas?.frames])
-
-  // Sync light/dark theme to all mounted plugin iframes
-  useEffect(() => {
-    for (const [pluginId, frameEl] of iframeRefs.current) {
-      frameEl.contentWindow?.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'theme', dark: isDark }, '*')
-    }
-  }, [isDark])
-
-  // Clear stage overlay if a11y-layout-lens is disabled or unloaded
-  const lensEnabled = useMemo(() => plugins.some((p) => p.id === 'a11y-layout-lens' && p.enabled && p.ok), [plugins])
-  useEffect(() => {
-    if (!lensEnabled && stageOverlaySvg !== null) {
-      setStageOverlaySvg(null)
-    }
-  }, [lensEnabled, stageOverlaySvg, setStageOverlaySvg])
-
   const enabledPlugins = useMemo(() => plugins.filter((p) => p.enabled), [plugins])
 
   const pluginsByZone = useMemo(() => {
@@ -403,6 +397,64 @@ export function PluginDock({
     }
     return grouped
   }, [enabledPlugins])
+
+  const hasOpenPluginZone =
+    (topBarOpen && pluginsByZone['top-bar'].length > 0) ||
+    (floatingOpen && pluginsByZone.floating.length > 0) ||
+    (customDockOpen && (pluginsByZone.left.length > 0 || pluginsByZone.right.length > 0))
+
+  useEffect(() => {
+    if (!hasOpenPluginZone) return
+    let cancelled = false
+    void Promise.all([
+      api.getWorkspaceFiles().catch(() => null),
+      api.getDomTrees().catch(() => null),
+      api.getTokenUsage().catch(() => null),
+    ]).then(([filesRes, treesRes, usageRes]) => {
+      if (cancelled) return
+      if (filesRes) setWorkspaceFiles(filesRes.files)
+      if (treesRes) setServerDomTrees(treesRes.domTree)
+      if (usageRes) setTokenUsage(usageRes.usage)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [hasOpenPluginZone, workspaceRoot, tokenTick, plugins, canvas?.frames])
+
+  // Sync light/dark theme to all mounted plugin iframes
+  useEffect(() => {
+    for (const [pluginId, frameEl] of iframeRefs.current) {
+      frameEl.contentWindow?.postMessage({ target: 'sc-plugin-frame', pluginId, type: 'theme', dark: isDark }, '*')
+    }
+  }, [isDark])
+
+  // Clear stage overlay if its owning plugin is disabled or unloaded
+  useEffect(() => {
+    const owner = overlayOwnerRef.current
+    if (!owner || stageOverlaySvg === null) return
+    const ownerActive = plugins.some((p) => p.id === owner && p.enabled && p.ok)
+    if (!ownerActive) {
+      overlayOwnerRef.current = null
+      setStageOverlaySvg(null)
+    }
+  }, [plugins, stageOverlaySvg, setStageOverlaySvg])
+
+  // Open a requested plugin from File -> Import or other host actions
+  useEffect(() => {
+    let lastNonce: number | null = null
+    return useStore.subscribe((state) => {
+      const req = state.openPluginRequest
+      if (!req || req.at === lastNonce) return
+      lastNonce = req.at
+      const target = state.plugins.find((p) => p.id === req.pluginId && p.enabled && p.ok)
+      if (!target) return
+      const zone: PluginZone = target.zone ?? 'top-bar'
+      setActiveByZone((prev) => ({ ...prev, [zone]: target.id }))
+      if (zone === 'top-bar') setTopBarOpen(true)
+      else if (zone === 'floating') setFloatingOpen(true)
+      else setCustomDockOpen(true)
+    })
+  }, [setCustomDockOpen])
 
   const resolvedActiveByZone = useMemo(() => {
     const out: Record<PluginZone, string | null> = {
@@ -424,24 +476,26 @@ export function PluginDock({
   }, [activeByZone, pluginsByZone])
 
   const domTreeByFrame = useMemo(() => {
+    if (!hasOpenPluginZone) return {}
     const out: Record<string, PluginDomNode[]> = {}
     for (const frame of canvas?.frames ?? []) {
       out[frame.id] = serverDomTrees[frame.id] ?? buildFallbackDomTree(frame.html)
     }
     return out
-  }, [canvas?.frames, serverDomTrees])
+  }, [hasOpenPluginZone, canvas?.frames, serverDomTrees])
 
   const domIndexByFrame = useMemo(() => {
     const map = new Map<string, FrameDomIndex>()
+    if (!hasOpenPluginZone) return map
     for (const frame of canvas?.frames ?? []) {
       map.set(frame.id, buildFrameDomIndex(frame.html, domTreeByFrame[frame.id]))
     }
     return map
-  }, [canvas?.frames, domTreeByFrame])
+  }, [hasOpenPluginZone, canvas?.frames, domTreeByFrame])
 
-  // Hydrate rich selectedNode asynchronously via frameBridge when selection changes
+  // Hydrate rich selectedNode asynchronously via frameBridge when selection changes and a plugin zone is open
   useEffect(() => {
-    if (!selectedElement) return
+    if (!selectedElement || !hasOpenPluginZone) return
     let cancelled = false
     const { frameId, selector } = selectedElement
     const domIndex = domIndexByFrame.get(frameId)
@@ -536,7 +590,7 @@ export function PluginDock({
     return () => {
       cancelled = true
     }
-  }, [selectedElement, domIndexByFrame, canvas?.frames])
+  }, [hasOpenPluginZone, selectedElement, domIndexByFrame, canvas?.frames])
 
   const effectiveSelectedNode: PluginSelectedNode | null = useMemo(() => {
     if (!selectedElement) return null
@@ -742,7 +796,11 @@ export function PluginDock({
       return domIdx?.nodeIdToSelector.get(nodeId) ?? `[data-doop-id="${nodeId}"]`
     }
 
-    const executeBridgeAction = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
+    const executeBridgeAction = async (
+      pluginId: string,
+      action: string,
+      payload: Record<string, unknown>,
+    ): Promise<unknown> => {
       switch (action) {
         case 'applyBatchPatch': {
           const artifactId = String(payload.artifactId ?? '')
@@ -845,6 +903,11 @@ export function PluginDock({
         }
         case 'renderStageOverlay': {
           const svg = typeof payload.svg === 'string' ? sanitizeOverlaySvg(payload.svg) : null
+          if (svg) {
+            overlayOwnerRef.current = pluginId
+          } else if (overlayOwnerRef.current === pluginId || !overlayOwnerRef.current) {
+            overlayOwnerRef.current = null
+          }
           setStageOverlaySvg(svg)
           return { ok: true }
         }
@@ -882,7 +945,7 @@ export function PluginDock({
       }
     }
 
-    const handlePatch = async (patch: PluginPatch): Promise<void> => {
+    const handlePatch = async (pluginId: string, patch: PluginPatch): Promise<void> => {
       switch (patch.type) {
         case 'update-token':
           await api.setToken(canvasId, patch.name, {
@@ -995,9 +1058,16 @@ export function PluginDock({
           }
           break
         }
-        case 'render-stage-overlay':
-          setStageOverlaySvg(sanitizeOverlaySvg(patch.svg))
+        case 'render-stage-overlay': {
+          const svg = sanitizeOverlaySvg(patch.svg)
+          if (svg) {
+            overlayOwnerRef.current = pluginId
+          } else if (overlayOwnerRef.current === pluginId || !overlayOwnerRef.current) {
+            overlayOwnerRef.current = null
+          }
+          setStageOverlaySvg(svg)
           break
+        }
         case 'upload-asset': {
           const uploaded = await api.uploadWorkspaceAsset({
             filename: patch.filename,
@@ -1093,7 +1163,7 @@ export function PluginDock({
         })
       } else if (data.type === 'bridge-call' && typeof data.callId === 'string' && typeof data.action === 'string') {
         const callId = data.callId
-        void executeBridgeAction(data.action, data.payload ?? {})
+        void executeBridgeAction(pid, data.action, data.payload ?? {})
           .then((result) => {
             iframeRefs.current
               .get(pid)
@@ -1112,7 +1182,7 @@ export function PluginDock({
               )
           })
       } else if (data.type === 'patch' && data.patch) {
-        void handlePatch(data.patch).catch((err: unknown) => {
+        void handlePatch(pid, data.patch).catch((err: unknown) => {
           onNotice?.(errorMessage(err, 'Plugin patch failed'))
         })
       }

@@ -17,7 +17,6 @@ import { elementIdSelector, isElementId } from '../../shared/elementId'
 import { resolveFrameLink } from '../lib/elementLink'
 import { openExternal } from '../lib/desktop'
 import { canvasPages, framePageId } from '../../shared/pages'
-import { FlowOverlay } from './FlowOverlay'
 import { PrototypeOverlay } from './PrototypeOverlay'
 import { GhostFrames } from './GhostFrames'
 import { Cursors } from './Cursors'
@@ -275,6 +274,7 @@ export function Stage({
   const isMobile = useIsMobile()
   const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
   const stageOverlaySvg = useStore((s) => s.stageOverlaySvg)
+  const commentsPluginEnabled = useStore((s) => s.plugins.some((p) => p.id === 'comments' && p.enabled))
   const tool = useStore((s) => s.tool)
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
@@ -1292,7 +1292,6 @@ export function Stage({
                   <FrameStack frames={canvas?.frames ?? []} layoutZoom={layoutZoom} onFollowLink={followFrameLink} />
                 </FrameLabelLayer.Provider>
                 <GhostFrames />
-                <FlowOverlay />
                 <GuideLines stage={ref} />
                 <PrototypeOverlay />
                 <SnapGuides />
@@ -1304,7 +1303,7 @@ export function Stage({
                   height="1"
                   dangerouslySetInnerHTML={stageOverlaySvg ? { __html: stageOverlaySvg } : undefined}
                 />
-                <CanvasComments composeAt={composeAt} onComposeDone={dismissCompose} />
+                {commentsPluginEnabled && <CanvasComments composeAt={composeAt} onComposeDone={dismissCompose} />}
                 {showCursors && <Cursors />}
                 {drawing.preview}
                 {marquee && (

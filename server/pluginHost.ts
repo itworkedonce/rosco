@@ -68,18 +68,22 @@ export interface WorkspaceFileEntry {
   gitStatus?: 'M' | 'U' | 'A' | 'D'
 }
 
-export const DEFAULT_ENABLED_PLUGINS: readonly string[] = ['responsive-viewport', 'a11y-layout-lens']
+export const DEFAULT_ENABLED_PLUGINS: readonly string[] = ['responsive-viewport', 'a11y-layout-lens', 'import-studio']
 
-export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['git-sync', 'studio-buddy']
+export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['comments', 'webhooks', 'git-sync', 'studio-buddy']
 
 export const FIXED_PLUGIN_ZONES: Readonly<Record<string, PluginZone>> = {
   'responsive-viewport': 'top-bar',
   'a11y-layout-lens': 'top-bar',
+  'import-studio': 'top-bar',
   'git-sync': 'top-bar',
+  comments: 'floating',
+  webhooks: 'floating',
   'studio-buddy': 'floating',
 }
 
-const DEVELOPER_PLUGINS = new Set<string>(['git-sync', 'studio-buddy'])
+const DEVELOPER_PLUGINS = new Set<string>(['webhooks', 'git-sync', 'studio-buddy'])
+const OPT_IN_PLUGINS = new Set<string>(['comments', 'webhooks', 'git-sync', 'studio-buddy'])
 const SAFE_PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]*$/i
 const CONTRACT_FALLBACK_PATH = fileURLToPath(
   new URL('../packages/plugin-contract/plugin-contract.d.ts', import.meta.url),
@@ -231,7 +235,7 @@ export async function writePluginsConfig(workspaceRoot: string, config: PluginCo
 export function isPluginEnabledInConfig(id: string, config: PluginConfig): boolean {
   if (config.disabled.includes(id)) return false
   if (config.enabled.includes(id)) return true
-  return !DEVELOPER_PLUGINS.has(id)
+  return !OPT_IN_PLUGINS.has(id)
 }
 
 function formatDiagnosticsMessage(diagnostics: readonly PluginCompileDiagnostic[], fallback: string): string {
@@ -734,7 +738,7 @@ export class PluginHost {
         enabled: current.enabled.filter((x) => x !== id),
         disabled: [...current.disabled.filter((x) => x !== id), id],
       })
-    } else if (!current.enabled.includes(id) && !current.disabled.includes(id) && !DEVELOPER_PLUGINS.has(id)) {
+    } else if (!current.enabled.includes(id) && !current.disabled.includes(id) && !OPT_IN_PLUGINS.has(id)) {
       await writePluginsConfig(this.workspaceRoot, {
         enabled: [...current.enabled, id],
         disabled: current.disabled,

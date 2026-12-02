@@ -23,6 +23,7 @@ import {
   type DesignToken,
   type TokenType,
 } from '../../../shared/designTokens.ts'
+import type { CustomFont } from '../../../shared/fonts.ts'
 import { fastContentHash, flushFileToDisk } from './fastIo.ts'
 import { checkTokens, type TokenLintResult } from './linter.ts'
 import { applyBatchDomPatch, applyDomPatch } from './patcher.ts'
@@ -140,11 +141,34 @@ export function parseTokensCss(css: string): { tokens: DesignToken[]; tokenTheme
   }
 }
 
+export const FONT_HEADER_START = '/* @doop-fonts:start */'
+export const FONT_HEADER_END = '/* @doop-fonts:end */'
+
+const FONT_HEADER_RE = /^\s*\/\*\s*@doop-fonts:start\s*\*\/[\s\S]*?\/\*\s*@doop-fonts:end\s*\*\/\s*/
+
+export function splitFontHeaderBlock(css: string): { header: string; body: string } {
+  const match = FONT_HEADER_RE.exec(css)
+  if (!match) return { header: '', body: css }
+  return {
+    header: match[0].trim(),
+    body: css.slice(match[0].length),
+  }
+}
+
+export function syncFontHeaderBlock(css: string, headerBlock: string): string {
+  const { body } = splitFontHeaderBlock(css)
+  const cleanHeader = headerBlock.trim()
+  const cleanBody = body.replace(/^\r?\n+/, '')
+  if (!cleanHeader) return cleanBody
+  return cleanBody ? `${cleanHeader}\n\n${cleanBody}` : `${cleanHeader}\n`
+}
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 export function patchTokenInCss(css: string, rawName: string, value: string, theme?: string): string {
+  const { header, body: cssBody } = splitFontHeaderBlock(css)
   const name = normalizeTokenName(rawName)
   const targetBlockRe =
     !theme || theme === 'default'
@@ -153,46 +177,53 @@ export function patchTokenInCss(css: string, rawName: string, value: string, the
           `((?::root)?\\[(?:data-(?:doop-)?)?theme\\s*=\\s*['"]?${escapeRegExp(theme)}['"]?\\]\\s*\\{)([^}]*)(\\})`,
         )
 
-  const match = targetBlockRe.exec(css)
+  const match = targetBlockRe.exec(cssBody)
   const declRe = new RegExp(`(^|\\n)([ \\t]*${escapeRegExp(name)}\\s*:\\s*)([^;\\n]+)(;?)`)
 
+  let nextBody: string
   if (!match) {
     const selector = !theme || theme === 'default' ? ':root' : `[data-theme='${theme}']`
-    const suffix = css.endsWith('\n') || !css ? '' : '\n'
-    return `${css}${suffix}\n${selector} {\n  ${name}: ${value};\n}\n`
-  }
-
-  const blockStart = match[1]!
-  const blockBody = match[2]!
-  const blockEnd = match[3]!
-
-  let nextBody: string
-  if (declRe.test(blockBody)) {
-    nextBody = blockBody.replace(
-      declRe,
-      (_match, p1: string, p2: string, _p3: string, p4: string) => `${p1}${p2}${value}${p4}`,
-    )
+    const suffix = cssBody.endsWith('\n') || !cssBody ? '' : '\n'
+    const prefix = cssBody ? `${cssBody}${suffix}\n` : ''
+    nextBody = `${prefix}${selector} {\n  ${name}: ${value};\n}\n`
   } else {
-    const trailing = blockBody.endsWith('\n') ? '' : '\n'
-    nextBody = `${blockBody}${trailing}  ${name}: ${value};\n`
+    const blockStart = match[1]!
+    const blockBody = match[2]!
+    const blockEnd = match[3]!
+
+    let updatedBody: string
+    if (declRe.test(blockBody)) {
+      updatedBody = blockBody.replace(
+        declRe,
+        (_match, p1: string, p2: string, _p3: string, p4: string) => `${p1}${p2}${value}${p4}`,
+      )
+    } else {
+      const trailing = blockBody.endsWith('\n') ? '' : '\n'
+      updatedBody = `${blockBody}${trailing}  ${name}: ${value};\n`
+    }
+
+    nextBody = `${cssBody.slice(0, match.index)}${blockStart}${updatedBody}${blockEnd}${cssBody.slice(match.index + match[0].length)}`
   }
 
-  return `${css.slice(0, match.index)}${blockStart}${nextBody}${blockEnd}${css.slice(match.index + match[0].length)}`
+  return syncFontHeaderBlock(nextBody, header)
 }
 
 export function removeTokenFromCss(css: string, rawName: string): string {
+  const { header, body } = splitFontHeaderBlock(css)
   const name = normalizeTokenName(rawName)
   const declLineRe = new RegExp(`^[ \\t]*${escapeRegExp(name)}\\s*:[^;\\n]*;?[ \\t]*\\r?\\n?`, 'gm')
-  return css.replace(declLineRe, '')
+  return syncFontHeaderBlock(body.replace(declLineRe, ''), header)
 }
 
 export function renameTokenInCss(css: string, oldRawName: string, newRawName: string): string {
+  const { header, body } = splitFontHeaderBlock(css)
   const oldName = normalizeTokenName(oldRawName)
   const newName = normalizeTokenName(newRawName)
   if (!oldName || !newName || oldName === newName) return css
   const declRe = new RegExp(`(^|\\n)([ \\t]*)${escapeRegExp(oldName)}(\\s*:)`, 'g')
   const varRe = new RegExp(`var\\(\\s*${escapeRegExp(oldName)}(\\s*[,)])`, 'g')
-  return css.replace(declRe, `$1$2${newName}$3`).replace(varRe, `var(${newName}$1`)
+  const nextBody = body.replace(declRe, `$1$2${newName}$3`).replace(varRe, `var(${newName}$1`)
+  return syncFontHeaderBlock(nextBody, header)
 }
 
 export class DesignEngine {
@@ -502,7 +533,11 @@ export class DesignEngine {
     return this.artifacts.get(id)?.artifact
   }
 
-  renderPreview(frameId: string, overrideHtml?: string): string | null {
+  renderPreview(
+    frameId: string,
+    overrideHtml?: string,
+    fonts?: { googleFonts?: readonly string[]; customFonts?: readonly CustomFont[] },
+  ): string | null {
     const entry = this.artifacts.get(frameId)
     const html = overrideHtml ?? entry?.html
     if (html === undefined) return null
@@ -512,9 +547,27 @@ export class DesignEngine {
       tokensCss: this.tokensCss,
       ...(this.sessionOverrideCss ? { sessionOverrideCss: this.sessionOverrideCss } : {}),
       components: this.components,
+      ...(fonts?.googleFonts?.length ? { googleFonts: fonts.googleFonts } : {}),
+      ...(fonts?.customFonts?.length ? { customFonts: fonts.customFonts } : {}),
       includeRuntime: true,
       includeLiveWs: true,
     })
+  }
+
+  async syncFontHeaderImmediate(headerBlock: string): Promise<{ tokensCss: string; changed: boolean }> {
+    const baseCss = existsSync(this.tokensCssPath) ? readFileSync(this.tokensCssPath, 'utf8') : this.tokensCss
+    const nextCss = syncFontHeaderBlock(baseCss, headerBlock)
+    if (nextCss === baseCss && this.tokensCss === nextCss) {
+      return { tokensCss: nextCss, changed: false }
+    }
+    this.tokensCss = nextCss
+    const parsed = parseTokensCss(nextCss)
+    this.tokens = parsed.tokens
+    this.tokenThemes = parsed.tokenThemes
+    if (nextCss.trim() || existsSync(this.tokensCssPath)) {
+      await this.writeFileImmediate(this.tokensCssPath, nextCss)
+    }
+    return { tokensCss: nextCss, changed: true }
   }
 
   writeArtifactHtml(artifactId: string, nextHtml: string): DesignArtifact | undefined {

@@ -15,13 +15,7 @@ import { BarPill, TopBar, TopBarTitle, barIconBtn, barPillBtn, barPillIconBtn } 
 import { LivePresence } from '../components/LivePresence'
 import { ensureTab, openExternal } from '../lib/desktop'
 import { Stage } from '../components/Stage'
-import {
-  COMPONENT_DRAG_TYPE,
-  LIBRARY_COMPONENT_DRAG_TYPE,
-  dropComponent,
-  dropLibraryComponent,
-  parseLibraryDrag,
-} from '../lib/components'
+import { COMPONENT_DRAG_TYPE, dropComponent } from '../lib/components'
 import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
@@ -39,7 +33,6 @@ import { MainMenu } from '../components/MainMenu'
 import { ShortcutsSheet } from '../components/ShortcutsSheet'
 import { FindBar } from '../components/FindBar'
 import { LinkDialog } from '../components/LinkDialog'
-import { FrameHistoryModal } from '../components/FrameHistoryModal'
 import { getIdentity, setName } from '../lib/identity'
 import {
   copyFrames,
@@ -82,7 +75,7 @@ import {
 } from '../components/ui/dropdown-menu'
 import { Input } from '../components/ui/input'
 import { Field } from '../components/ui/field'
-import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
+import { Toast, ToastSpinner } from '../components/ui/toast'
 import { Tooltip } from '../components/ui/tooltip'
 import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/modal'
 import { createCenteredFrame } from '../lib/framePlacement'
@@ -93,7 +86,6 @@ import { EmptyWorkspaceStarter, WorkspaceSwitcher } from '../components/Workspac
 import { SessionHeaderControls } from '../components/SessionHeaderControls'
 import { MissingTokenModal } from '../components/MissingTokenModal'
 import { PluginDock } from '../components/PluginDock'
-import { PluginSettingsModal } from '../components/PluginSettingsModal'
 import { SettingsModal } from '../components/SettingsModal'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
 import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
@@ -267,10 +259,8 @@ export function CanvasPage({
   const [find, setFind] = useState<'find' | 'replace' | null>(null)
   const [findStep, setFindStep] = useState<{ dir: 1 | -1; at: number } | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
-  const [historyFrame, setHistoryFrame] = useState<Frame | null>(null)
   const placeImageRef = useRef<HTMLInputElement>(null)
   const storeNotice = useStore((s) => s.notice)
-  const updateReady = useStore((s) => s.updateReady)
   const canvasNotFound = useStore((s) => s.canvasNotFound)
 
   /* keep the desktop shell's tab label in step with the live canvas name.
@@ -492,8 +482,7 @@ export function CanvasPage({
   useEffect(() => {
     /* files from outside, or a component card from the Components panel; both
        need the frames' shields up so the drop reaches the window */
-    const carriesComponent = (e: DragEvent) =>
-      [COMPONENT_DRAG_TYPE, LIBRARY_COMPONENT_DRAG_TYPE].some((type) => e.dataTransfer?.types.includes(type))
+    const carriesComponent = (e: DragEvent) => e.dataTransfer?.types.includes(COMPONENT_DRAG_TYPE) ?? false
     const carriesFiles = (e: DragEvent) => (e.dataTransfer?.types.includes('Files') ?? false) || carriesComponent(e)
     let depth = 0
     const setDragging = useStore.getState().setFileDragging
@@ -524,13 +513,6 @@ export function CanvasPage({
       const componentId = e.dataTransfer?.getData(COMPONENT_DRAG_TYPE)
       if (componentId) {
         void dropComponent(componentId, { x: e.clientX, y: e.clientY })
-        return
-      }
-      /* a library's card: this canvas takes the component up on the drop, then places it */
-      const libraryData = e.dataTransfer?.getData(LIBRARY_COMPONENT_DRAG_TYPE)
-      if (libraryData) {
-        const drag = parseLibraryDrag(libraryData)
-        if (drag) void dropLibraryComponent(drag, { x: e.clientX, y: e.clientY })
         return
       }
       const incoming = splitIncoming([...(e.dataTransfer?.files ?? [])])
@@ -610,11 +592,7 @@ export function CanvasPage({
         setFindStep({ dir, at: Date.now() })
       },
       openExport,
-      openImport: () => {},
-      openVersionHistory: () => {
-        const s = useStore.getState()
-        setHistoryFrame(s.canvas?.frames.find((f) => f.id === s.selectedId) ?? null)
-      },
+      openImport: () => useStore.getState().requestOpenPlugin('import-studio'),
       openLink: () => setLinkOpen(true),
       placeImage: () => placeImageRef.current?.click(),
       newCanvas: () => {
@@ -1045,6 +1023,7 @@ export function CanvasPage({
                 line; this per-agent stack is only for windows too narrow for it */}
             <WorkingNow style={{ left: chrome.left }} className="min-[1180px]:hidden" />
             {!isMobile &&
+              !uiHidden &&
               (layersOpen ? (
                 <LayersPanel
                   onAddFrame={addFrame}
@@ -1072,7 +1051,7 @@ export function CanvasPage({
                 }}
               />
             )}
-            {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
+            {!isMobile && !uiHidden && !readOnly && selectedFrame && panelElement && !deferPanel && (
               <ElementPanel
                 /* never keyed: picking the next element, in this frame or
                    another, swaps the values in place instead of remounting */
@@ -1082,11 +1061,13 @@ export function CanvasPage({
                 style={{ right: chrome.properties }}
               />
             )}
-            {!isMobile && !readOnly && selectedFrame && inspectorOpen && !panelElement && !deferPanel && (
+            {!isMobile && !uiHidden && !readOnly && selectedFrame && inspectorOpen && !panelElement && !deferPanel && (
               <Inspector frame={selectedFrame} surface={panelSurface} style={{ right: chrome.properties }} />
             )}
-            {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
-            {!isMobile && showActivity && (
+            {!isMobile && !uiHidden && pageShown && (
+              <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />
+            )}
+            {!isMobile && !uiHidden && showActivity && (
               <ActivityPanel
                 canvasId={canvasId}
                 onClose={() => setShowActivity(false)}
@@ -1269,7 +1250,6 @@ export function CanvasPage({
       )}
       {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {linkOpen && <LinkDialog onClose={() => setLinkOpen(false)} />}
-      {historyFrame && <FrameHistoryModal frame={historyFrame} onClose={() => setHistoryFrame(null)} />}
       {!guest && missingTokenModalOpen && (
         <MissingTokenModal onClose={() => useStore.getState().setMissingTokenModalOpen(false)} onNotice={showToast} />
       )}
@@ -1277,7 +1257,6 @@ export function CanvasPage({
         <PluginDock canvasId={canvasId} docked={docked} rulerInset={rulerInset} onNotice={showToast} />
       )}
       {!guest && <SettingsModal onNotice={showToast} onOpenShortcuts={() => setShortcutsOpen(true)} />}
-      {!guest && <PluginSettingsModal onNotice={showToast} />}
       <Input
         ref={placeImageRef}
         type="file"
@@ -1303,12 +1282,7 @@ export function CanvasPage({
           onClose={() => setExporting(null)}
         />
       )}
-      {updateReady ? (
-        <Toast>
-          {t('canvas.appUpdated')}
-          <ToastAction onClick={() => location.reload()}>{t('canvas.reload')}</ToastAction>
-        </Toast>
-      ) : toast ? (
+      {toast ? (
         <Toast>{toast}</Toast>
       ) : (
         storeNotice && (

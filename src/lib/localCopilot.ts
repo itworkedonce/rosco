@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
 import { api } from './api'
+import { getAgentSettings } from './agentSettings'
 import { getCopilotSettings } from './copilotSettings'
 import { pickedSelectors, useStore } from './store'
 
@@ -105,6 +106,15 @@ function buildSystemPrompt(): string {
   ].join('\n')
 }
 
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1'
+  } catch {
+    return false
+  }
+}
+
 export async function submitLocalCopilotPrompt(params: {
   canvasId: string
   prompt: string
@@ -118,6 +128,14 @@ export async function submitLocalCopilotPrompt(params: {
   if (copilot.busy) return
 
   const settings = getCopilotSettings()
+  const agentSettings = getAgentSettings()
+  const activeProfile = agentSettings.providers[agentSettings.activeProvider]
+  const endpoint = settings.endpoint || activeProfile.endpoint
+  const model = settings.model || activeProfile.model
+  const apiKey = activeProfile.apiKey.trim()
+  const isAnthropic = agentSettings.activeProvider === 'anthropic'
+  const useLoopback = isLoopbackUrl(endpoint) && !apiKey && !isAnthropic
+
   const now = Date.now()
   const userId = `u-${now}`
   const assistantId = `a-${now}`
@@ -147,24 +165,48 @@ export async function submitLocalCopilotPrompt(params: {
   })
 
   try {
-    const res = await api.pluginFetch({
-      url: settings.endpoint,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: settings.model,
-        stream: false,
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: clean },
-        ],
-      }),
-    })
+    const systemPrompt = buildSystemPrompt()
+    const payload = isAnthropic
+      ? JSON.stringify({
+          model,
+          max_tokens: 4096,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: clean }],
+        })
+      : JSON.stringify({
+          model,
+          stream: false,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: clean },
+          ],
+        })
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (isAnthropic && apiKey) {
+      headers['x-api-key'] = apiKey
+      headers['anthropic-version'] = '2023-06-01'
+    } else if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`
+    }
+
+    const res = useLoopback
+      ? await api.pluginFetch({
+          url: endpoint,
+          method: 'POST',
+          headers,
+          body: payload,
+        })
+      : await api.copilotChat({
+          url: endpoint,
+          headers,
+          body: payload,
+        })
 
     if (!res.ok) {
       copilot.updateMessage(assistantId, {
         status: 'error',
-        text: `Local model returned HTTP ${res.status}: ${res.body.slice(0, 240)}`,
+        text: `Model returned HTTP ${res.status}: ${res.body.slice(0, 240)}`,
       })
       return
     }
@@ -174,9 +216,15 @@ export async function submitLocalCopilotPrompt(params: {
       const parsed = JSON.parse(res.body) as {
         message?: { content?: string }
         choices?: Array<{ message?: { content?: string } }>
+        content?: Array<{ text?: string }>
         response?: string
       }
-      reply = parsed.message?.content ?? parsed.choices?.[0]?.message?.content ?? parsed.response ?? res.body
+      reply =
+        parsed.message?.content ??
+        parsed.choices?.[0]?.message?.content ??
+        parsed.content?.[0]?.text ??
+        parsed.response ??
+        res.body
     } catch {
       /* raw body fallback */
     }
@@ -190,7 +238,7 @@ export async function submitLocalCopilotPrompt(params: {
   } catch (err) {
     copilot.updateMessage(assistantId, {
       status: 'error',
-      text: `Local loopback inference unavailable (${settings.endpoint}): ${err instanceof Error ? err.message : String(err)}`,
+      text: `Model inference unavailable (${endpoint}): ${err instanceof Error ? err.message : String(err)}`,
     })
   } finally {
     copilot.setBusy(false)

@@ -84,7 +84,6 @@ export interface ActionHost {
   findStep(dir: 1 | -1): void
   openExport(): void
   openImport(): void
-  openVersionHistory(): void
   openLink(): void
   placeImage(): void
   newCanvas(): void
@@ -287,14 +286,6 @@ export const ACTIONS: readonly CanvasAction[] = [
     edit: true,
     enabled: () => !h()?.guest,
     run: () => h()?.openImport(),
-  },
-  {
-    id: 'version-history',
-    label: 'actions.versionHistory',
-    menu: 'file',
-    section: 2,
-    enabled: () => store().selectedIds.length === 1,
-    run: () => h()?.openVersionHistory(),
   },
   {
     id: 'export',
