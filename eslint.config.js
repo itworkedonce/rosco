@@ -13,13 +13,11 @@ const LEGACY_CHROME = [
   'src/components/ActivityPanel.tsx',
   'src/components/CanvasComments.tsx',
   'src/components/CanvasDrawing.tsx',
-  'src/components/CodePanel.tsx',
   'src/components/CommentPopovers.tsx',
   'src/components/CommentsPanel.tsx',
   'src/components/Cursors.tsx',
   'src/components/DesktopTabs.tsx',
   'src/components/ElementPanel.tsx',
-  'src/components/FlowOverlay.tsx',
   'src/components/FollowFrame.tsx',
   'src/components/FrameView.tsx',
   'src/components/GhostFrames.tsx',
@@ -39,8 +37,6 @@ const LEGACY_CHROME = [
   /* the modals and flows that open over the editor */
   'src/components/ExportModal.tsx',
   'src/components/FrameExportModal.tsx',
-  'src/components/FrameHistoryModal.tsx',
-  'src/components/ImportSources.tsx',
 ]
 
 const COMPONENT_LAYER_MESSAGE =

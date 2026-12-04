@@ -612,7 +612,6 @@ export function CanvasPage({
         /* the desktop shell drops window.open, so it hands the page to the system browser */
         if (!openExternal(`${location.origin}/docs`)) window.open('/docs', '_blank', 'noopener,noreferrer')
       },
-      contactSupport: () => {},
       openFind: (mode) => setFind((open) => (open === 'replace' ? open : mode)),
       findStep: (dir) => {
         setFind((open) => open ?? 'find')
@@ -650,6 +649,8 @@ export function CanvasPage({
      clicking it jumps to the Memory tab, ✕ mutes it for this session */
   const pendingProposal = useStore((s) => s.proposals.find((p) => p.status === 'pending'))
   const panelTab = useStore((s) => s.panelTab)
+  const writeConflict = useStore((s) => s.writeConflict)
+  const setWriteConflict = useStore((s) => s.setWriteConflict)
   const [mutedProposal, setMutedProposal] = useState<string | null>(null)
 
   /* a decision landing in Memory is invisible work — surface it as its own
@@ -1021,6 +1022,40 @@ export function CanvasPage({
               the floating chrome down, not the board under it */}
           <ErrorBoundary>
             <div className="pointer-events-none absolute top-3.5 right-[var(--chrome-right)] z-30 flex flex-col items-end gap-2 transition-[right] duration-150 [&>*]:pointer-events-auto max-md:top-[56px] max-md:right-2 max-md:left-2">
+              {writeConflict && (
+                <div
+                  data-slot="write-conflict-banner"
+                  role="alert"
+                  className="flex max-w-full items-center gap-2 rounded-[10px] border border-accent-ink/30 bg-surface px-3 py-1.5 text-[12px] text-ink shadow-pop sm:max-w-[360px]"
+                >
+                  <span className="min-w-0 flex-1 truncate" title={writeConflict.reason}>
+                    {t('canvas.writeConflictTitle')}: {writeConflict.reason}
+                  </span>
+                  <Button
+                    variant="bare"
+                    size="sm"
+                    className="h-6 rounded-[6px] px-2 text-[11px] font-medium text-brand"
+                    onClick={() => {
+                      const task = workspace?.workspaceRoot
+                        ? api.switchWorkspace(workspace.workspaceRoot)
+                        : api.getCanvas(canvasId).then((c) => useStore.getState().setCanvas(c))
+                      void task.catch(() => {}).finally(() => setWriteConflict(null))
+                    }}
+                  >
+                    {t('canvas.reloadDisk')}
+                  </Button>
+                  <Button
+                    variant="bare"
+                    size="icon-sm"
+                    className="size-6 rounded-[6px] text-ink-faint"
+                    aria-label={t('canvas.dismiss')}
+                    title={t('canvas.dismiss')}
+                    onClick={() => setWriteConflict(null)}
+                  >
+                    <XIcon className="size-3" />
+                  </Button>
+                </div>
+              )}
               {pendingProposal && mutedProposal !== pendingProposal.id && !(showActivity && panelTab === 'memory') && (
                 <div className="flex items-center rounded-[10px] bg-surface shadow-ring">
                   <Button

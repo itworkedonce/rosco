@@ -120,6 +120,7 @@ export const stage = {
   replyEllipsis: 'Reply…',
   replyFailed: 'That reply did not go through — it may be resolved already. Try again.',
   resolve: 'Resolve',
+  reopen: 'Reopen',
   posting: 'Posting…',
   reply: 'Reply',
   noComments: 'No comments on this page yet. Use the comment tool or right-click an element to leave one.',

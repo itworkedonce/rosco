@@ -79,7 +79,6 @@ export interface ActionHost {
   /** leave the canvas for the list of canvases */
   goToFiles(): void
   openDocs(): void
-  contactSupport(): void
   openFind(mode: 'find' | 'replace'): void
   findStep(dir: 1 | -1): void
   openExport(): void
@@ -512,7 +511,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.outlines',
     menu: 'view',
     section: 0,
-    keys: [mod('y', { macOnly: true })],
+    keys: [mod('y', { macOnly: true }), mod('o', { shift: true, notMac: true })],
     checked: () => store().outlines,
     run: () => store().toggleOutlines(),
   },
@@ -1055,7 +1054,10 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.tidyUp',
     menu: 'arrange',
     section: 2,
-    keys: [{ code: 'KeyT', alt: true, ctrl: true, macOnly: true }],
+    keys: [
+      { code: 'KeyT', alt: true, ctrl: true, macOnly: true },
+      { code: 'KeyT', alt: true, shift: true, notMac: true },
+    ],
     edit: true,
     enabled: () => arrangeCount() >= 2,
     run: tidy,
@@ -1083,7 +1085,10 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.distributeHorizontalSpacing',
     menu: 'arrange',
     section: 4,
-    keys: [{ code: 'KeyH', alt: true, ctrl: true, macOnly: true }],
+    keys: [
+      { code: 'KeyH', alt: true, ctrl: true, macOnly: true },
+      { code: 'KeyH', alt: true, shift: true, notMac: true },
+    ],
     edit: true,
     enabled: () => arrangeCount() >= 3,
     run: () => distributeSpacingOf('x'),
@@ -1093,7 +1098,10 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.distributeVerticalSpacing',
     menu: 'arrange',
     section: 4,
-    keys: [{ code: 'KeyV', alt: true, ctrl: true, macOnly: true }],
+    keys: [
+      { code: 'KeyV', alt: true, ctrl: true, macOnly: true },
+      { code: 'KeyV', alt: true, shift: true, notMac: true },
+    ],
     edit: true,
     enabled: () => arrangeCount() >= 3,
     run: () => distributeSpacingOf('y'),
@@ -1132,13 +1140,6 @@ export const ACTIONS: readonly CanvasAction[] = [
     menu: 'help',
     section: 1,
     run: () => h()?.openDocs(),
-  },
-  {
-    id: 'customer-support',
-    label: 'actions.customerSupport',
-    menu: 'help',
-    section: 1,
-    run: () => h()?.contactSupport(),
   },
 ]
 

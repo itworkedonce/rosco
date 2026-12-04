@@ -18,6 +18,15 @@ interface WebhooksBridge {
   notify: (message: string) => void
 }
 
+const ICO_WEBHOOK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></svg>'
+const ICO_SEND =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
+const ICO_ROTATE =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>'
+const ICO_TRASH =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+
 const ALL_EVENTS = [
   'comment.created',
   'comment.replied',
@@ -60,10 +69,11 @@ function healthSummary(hook: WebhookRecord): { text: string; badgeClass: string 
 const plugin = {
   id: 'webhooks',
   name: 'Webhooks',
-  version: '1.0.0',
+  version: '1.1.0',
   contractVersion: '1.0' as const,
   category: 'developer' as const,
   zone: 'floating' as const,
+  iconSvg: ICO_WEBHOOK,
   description: 'Outbound HMAC-SHA256 webhook subscriptions (X-Doop-Signature) with secret rotation and test delivery.',
   panel() {
     const eventChecks = ALL_EVENTS.map((ev) => {
@@ -90,16 +100,16 @@ const plugin = {
         return (
           `<div class="doop-section" style="gap:4px">` +
           `<div class="doop-row-between">` +
-          `<span style="font-weight:600;font-size:11px">${esc(hostOf(hook.url))}</span>` +
+          `<span class="doop-row" style="gap:5px;font-weight:600;font-size:11px"><span class="doop-ico">${ICO_WEBHOOK}</span>${esc(hostOf(hook.url))}</span>` +
           `<span class="doop-badge ${health.badgeClass}">${esc(health.text)}</span>` +
           `</div>` +
           `<div class="doop-mono doop-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(hook.url)}</div>` +
           `<div class="doop-muted">${esc(hook.events.join(' · '))}</div>` +
           `<div class="doop-row" style="flex-wrap:wrap;margin-top:4px">` +
-          `<button type="button" class="doop-btn doop-btn-sm" data-wh-test="${esc(hook.id)}">Test</button>` +
-          `<button type="button" class="doop-btn doop-btn-sm" data-wh-rotate="${esc(hook.id)}">Rotate</button>` +
+          `<button type="button" class="doop-btn doop-btn-sm" data-wh-test="${esc(hook.id)}"><span class="doop-ico">${ICO_SEND}</span>Test</button>` +
+          `<button type="button" class="doop-btn doop-btn-sm" data-wh-rotate="${esc(hook.id)}"><span class="doop-ico">${ICO_ROTATE}</span>Rotate</button>` +
           `<button type="button" class="doop-btn doop-btn-sm" data-wh-toggle="${esc(hook.id)}">${hook.enabled ? 'Disable' : 'Enable'}</button>` +
-          `<button type="button" class="doop-btn doop-btn-danger doop-btn-sm" data-wh-del="${esc(hook.id)}">Remove</button>` +
+          `<button type="button" class="doop-btn doop-btn-danger doop-btn-sm" data-wh-del="${esc(hook.id)}"><span class="doop-ico">${ICO_TRASH}</span>Remove</button>` +
           `</div>` +
           `</div>`
         )

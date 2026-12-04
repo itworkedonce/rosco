@@ -13,6 +13,7 @@ import type {
   DoopRuntimeInfo,
 } from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
+import { FRAME_COMMENT_SELECTOR } from '../shared/comments.ts'
 import { tokensCss, tokensMarkdown, tokensTailwind } from '../shared/designTokens.ts'
 import { parseGuide } from '../shared/guides.ts'
 import { normalizePageBackground } from '../shared/pageBackground.ts'
@@ -415,6 +416,15 @@ app.post('/api/undo-ai', async (_req, res) => {
   res.json(result)
 })
 
+app.post('/api/redo-ai', async (_req, res) => {
+  const result = await localStore.redoLastAiEdit()
+  if (!result.ok) {
+    res.status(404).json(result)
+    return
+  }
+  res.json(result)
+})
+
 app.get('/api/design-rules', (_req, res) => {
   res.json(localStore.getDesignRules())
 })
@@ -480,22 +490,29 @@ app.get('/api/layout', (_req, res) => {
 app.patch('/api/layout', async (req, res) => {
   const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
   const hasPositions = typeof body.positions === 'object' && body.positions !== null && !Array.isArray(body.positions)
-  const hasFrameCoord =
-    typeof body.frameId === 'string' &&
-    body.frameId.trim().length > 0 &&
-    typeof body.x === 'number' &&
-    Number.isFinite(body.x) &&
-    typeof body.y === 'number' &&
-    Number.isFinite(body.y)
+  const hasFrameId = typeof body.frameId === 'string' && body.frameId.trim().length > 0
+  const hasX = typeof body.x === 'number' && Number.isFinite(body.x)
+  const hasY = typeof body.y === 'number' && Number.isFinite(body.y)
+  const hasW = typeof body.width === 'number' && Number.isFinite(body.width) && body.width > 0
+  const hasH = typeof body.height === 'number' && Number.isFinite(body.height) && body.height > 0
+  const hasFrameCoord = hasFrameId && (hasX || hasY || hasW || hasH)
 
   if (!hasPositions && !hasFrameCoord) {
-    res.status(400).json({ ok: false, error: 'Provide { positions } or { frameId, x, y }.' })
+    res.status(400).json({ ok: false, error: 'Provide { positions } or { frameId, x?, y?, width?, height? }.' })
     return
   }
 
   const out = await localStore.patchLayout({
     ...(hasPositions ? { positions: body.positions as Record<string, { x: number; y: number }> } : {}),
-    ...(hasFrameCoord ? { frameId: body.frameId as string, x: body.x as number, y: body.y as number } : {}),
+    ...(hasFrameCoord
+      ? {
+          frameId: (body.frameId as string).trim(),
+          ...(hasX ? { x: body.x as number } : {}),
+          ...(hasY ? { y: body.y as number } : {}),
+          ...(hasW ? { width: body.width as number } : {}),
+          ...(hasH ? { height: body.height as number } : {}),
+        }
+      : {}),
   })
   res.json({ ok: true, ...out })
 })
@@ -1906,6 +1923,25 @@ app.post('/api/canvases/:id/comments', async (req, res) => {
   res.json(comment)
 })
 
+app.post('/api/frames/:frameId/element-id', (req, res) => {
+  const selector = typeof req.body?.selector === 'string' ? req.body.selector.trim() : ''
+  if (!selector) {
+    res.status(400).json({ error: 'selector is required.' })
+    return
+  }
+  const frame = localStore.getFrame(req.params.frameId)
+  if (!frame) {
+    res.status(404).json({ error: 'frame not found' })
+    return
+  }
+  const stamped = localStore.stampElementId(frame.id, selector)
+  if (!stamped) {
+    res.status(404).json({ error: 'element not found' })
+    return
+  }
+  res.json(stamped)
+})
+
 app.post('/api/frames/:frameId/comments', async (req, res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
   if (!text) {
@@ -1917,12 +1953,21 @@ app.post('/api/frames/:frameId/comments', async (req, res) => {
     res.status(404).json({ error: 'frame not found' })
     return
   }
+  let elementId =
+    typeof req.body?.elementId === 'string' && req.body.elementId.trim() ? req.body.elementId.trim() : undefined
+  const selector = typeof req.body?.selector === 'string' ? req.body.selector.trim() : ''
+  if (
+    !elementId &&
+    selector &&
+    selector.toLowerCase() !== FRAME_COMMENT_SELECTOR &&
+    selector.toLowerCase() !== 'body:nth-of-type(1)'
+  ) {
+    elementId = localStore.stampElementId(frame.id, selector)?.elementId
+  }
   const comment = await localStore.addCommentAsync({
     canvasId: frame.canvasId,
     frameId: frame.id,
-    ...(typeof req.body?.elementId === 'string' && req.body.elementId.trim()
-      ? { elementId: req.body.elementId.trim() }
-      : {}),
+    ...(elementId ? { elementId } : {}),
     snippet: typeof req.body?.snippet === 'string' ? req.body.snippet : '',
     ...(typeof req.body?.x === 'number' && Number.isFinite(req.body.x) ? { x: req.body.x } : {}),
     ...(typeof req.body?.y === 'number' && Number.isFinite(req.body.y) ? { y: req.body.y } : {}),
@@ -1956,7 +2001,9 @@ app.post('/api/comments/:id/replies', async (req, res) => {
 
 app.post('/api/comments/:id/resolve', async (req, res) => {
   const explicit = typeof req.body?.resolved === 'boolean' ? req.body.resolved : undefined
-  const updated = await localStore.resolveCommentAsync(req.params.id, LOCAL_ACTOR.name, explicit)
+  const resolvedBy =
+    typeof req.body?.from === 'string' && req.body.from.trim() ? req.body.from.trim() : LOCAL_ACTOR.name
+  const updated = await localStore.resolveCommentAsync(req.params.id, resolvedBy, explicit)
   if (!updated) {
     res.status(404).json({ error: 'comment not found' })
     return
@@ -1968,21 +2015,44 @@ app.patch('/api/comments/:id/anchor', async (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>
   const x = typeof body.x === 'number' && Number.isFinite(body.x) ? body.x : 0
   const y = typeof body.y === 'number' && Number.isFinite(body.y) ? body.y : 0
-  const anchor =
-    typeof body.frameId === 'string' && body.frameId.trim()
-      ? {
-          frameId: body.frameId.trim(),
-          ...(typeof body.selector === 'string' ? { selector: body.selector } : {}),
-          ...(typeof body.elementId === 'string' ? { elementId: body.elementId } : {}),
-          ...(typeof body.snippet === 'string' ? { snippet: body.snippet } : {}),
-          x,
-          y,
-        }
-      : {
-          pageId: typeof body.pageId === 'string' ? body.pageId : 'page-1',
-          x,
-          y,
-        }
+  const rawOrigin = body.elementOrigin as { x?: unknown; y?: unknown } | undefined
+  const elementOrigin =
+    rawOrigin &&
+    typeof rawOrigin.x === 'number' &&
+    Number.isFinite(rawOrigin.x) &&
+    typeof rawOrigin.y === 'number' &&
+    Number.isFinite(rawOrigin.y)
+      ? { x: rawOrigin.x, y: rawOrigin.y }
+      : undefined
+  let anchor: Parameters<typeof localStore.moveCommentAnchorAsync>[1]
+  if (typeof body.frameId === 'string' && body.frameId.trim()) {
+    const frameId = body.frameId.trim()
+    let elementId = typeof body.elementId === 'string' && body.elementId.trim() ? body.elementId.trim() : undefined
+    const selector = typeof body.selector === 'string' ? body.selector.trim() : ''
+    if (
+      !elementId &&
+      selector &&
+      selector.toLowerCase() !== FRAME_COMMENT_SELECTOR &&
+      selector.toLowerCase() !== 'body:nth-of-type(1)'
+    ) {
+      elementId = localStore.stampElementId(frameId, selector)?.elementId
+    }
+    anchor = {
+      frameId,
+      ...(selector ? { selector } : {}),
+      ...(elementId ? { elementId } : {}),
+      ...(typeof body.snippet === 'string' ? { snippet: body.snippet } : {}),
+      x,
+      y,
+      ...(elementOrigin ? { elementOrigin } : {}),
+    }
+  } else {
+    anchor = {
+      pageId: typeof body.pageId === 'string' ? body.pageId : 'page-1',
+      x,
+      y,
+    }
+  }
   const updated = await localStore.moveCommentAnchorAsync(req.params.id, anchor)
   if (!updated) {
     res.status(404).json({ error: 'comment not found' })
@@ -2065,92 +2135,173 @@ app.post('/api/webhooks/:id/test', async (req, res) => {
 
 const MAX_IMPORT_FETCH_BYTES = 2 * 1024 * 1024
 
+async function fetchRemoteDocument(
+  rawUrl: string,
+  accept: string,
+  timeoutMs = 8000,
+): Promise<{ ok: true; url: URL; text: string } | { ok: false; status: number; error: string }> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid URL.' }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, status: 400, error: 'Only http:// and https:// URLs are supported.' }
+  }
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers: { Accept: accept },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!upstream.ok) {
+      return { ok: false, status: 502, error: `Upstream returned HTTP ${upstream.status}.` }
+    }
+    const contentLengthHeader = upstream.headers.get('content-length')
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_IMPORT_FETCH_BYTES) {
+      return { ok: false, status: 413, error: 'Remote page exceeds 2 MB limit.' }
+    }
+    const buf = new Uint8Array(await upstream.arrayBuffer())
+    if (buf.byteLength > MAX_IMPORT_FETCH_BYTES) {
+      return { ok: false, status: 413, error: 'Remote page exceeds 2 MB limit.' }
+    }
+    return { ok: true, url: parsed, text: new TextDecoder().decode(buf) }
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : 'Failed to fetch URL.' }
+  }
+}
+
 app.post('/api/imports/fetch-url', async (req, res) => {
   const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
   if (!rawUrl) {
     res.status(400).json({ ok: false, error: 'url is required.' })
     return
   }
-  let parsed: URL
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
-    res.status(400).json({ ok: false, error: 'Invalid URL.' })
+  const fetched = await fetchRemoteDocument(rawUrl, 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8')
+  if (!fetched.ok) {
+    res.status(fetched.status).json({ ok: false, error: fetched.error })
     return
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    res.status(400).json({ ok: false, error: 'Only http:// and https:// URLs are supported.' })
+  const parsed = fetched.url
+  const stripped = fetched.text
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+    .replace(
+      /<(?:frame|frameset|object|embed|applet|noscript|base)\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:frame|frameset|object|embed|applet|noscript|base)>)/gi,
+      '',
+    )
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
+
+  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(stripped)
+  const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || parsed.hostname
+
+  const styleBlocks: string[] = []
+  const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let styleMatch: RegExpExecArray | null
+  while ((styleMatch = styleRe.exec(stripped)) !== null) {
+    if (styleMatch[1]) styleBlocks.push(styleMatch[1])
+  }
+  const styles = styleBlocks.join('\n')
+
+  const tokens: Array<{ name: string; value: string }> = []
+  const seenTokens = new Set<string>()
+  const varRe = /(--[a-z0-9-]+)\s*:\s*([^;{}\n]+)/gi
+  let varMatch: RegExpExecArray | null
+  while ((varMatch = varRe.exec(styles)) !== null) {
+    const name = varMatch[1]!.trim()
+    const value = varMatch[2]!.trim()
+    if (!seenTokens.has(name) && value) {
+      seenTokens.add(name)
+      tokens.push({ name, value })
+    }
+  }
+
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(stripped)
+  const bodyHtml = (bodyMatch?.[1] ?? stripped).trim()
+
+  res.json({
+    ok: true,
+    url: parsed.toString(),
+    title,
+    styles,
+    tokens: tokens.slice(0, 80),
+    bodyHtml,
+  })
+})
+
+const STATIC_DISCOVERY_EXT = /\.(?:png|jpe?g|gif|webp|svg|ico|css|m?js|pdf|woff2?|ttf|eot|mp4|webm|zip|json|xml)$/i
+
+app.post('/api/imports/discover', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, error: 'url is required.' })
     return
   }
-  try {
-    const upstream = await fetch(parsed.toString(), {
-      method: 'GET',
-      headers: { Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8' },
-      signal: AbortSignal.timeout(8000),
+  const fetched = await fetchRemoteDocument(rawUrl, 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8')
+  if (!fetched.ok) {
+    res.status(fetched.status).json({ ok: false, error: fetched.error })
+    return
+  }
+  const parsed = fetched.url
+  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(fetched.text)
+  const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || parsed.hostname
+
+  const pages: Array<{ url: string; label: string; pathname: string }> = []
+  const seen = new Set<string>()
+  const addCandidate = (rawHref: string, rawLabel?: string) => {
+    if (pages.length >= 24) return
+    let resolved: URL
+    try {
+      resolved = new URL(rawHref, parsed)
+    } catch {
+      return
+    }
+    if (resolved.origin !== parsed.origin) return
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return
+    resolved.hash = ''
+    if (STATIC_DISCOVERY_EXT.test(resolved.pathname)) return
+    const key = resolved.toString()
+    if (seen.has(key)) return
+    seen.add(key)
+    const cleanLabel = rawLabel
+      ?.replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    pages.push({
+      url: key,
+      pathname: `${resolved.pathname || '/'}${resolved.search}`,
+      label: cleanLabel || (resolved.pathname === '/' ? title : resolved.pathname),
     })
-    if (!upstream.ok) {
-      res.status(502).json({ ok: false, error: `Upstream returned HTTP ${upstream.status}.` })
-      return
-    }
-    const contentLengthHeader = upstream.headers.get('content-length')
-    if (contentLengthHeader && Number(contentLengthHeader) > MAX_IMPORT_FETCH_BYTES) {
-      res.status(413).json({ ok: false, error: 'Remote page exceeds 2 MB limit.' })
-      return
-    }
-    const buf = new Uint8Array(await upstream.arrayBuffer())
-    if (buf.byteLength > MAX_IMPORT_FETCH_BYTES) {
-      res.status(413).json({ ok: false, error: 'Remote page exceeds 2 MB limit.' })
-      return
-    }
-    const rawHtml = new TextDecoder().decode(buf)
-    const stripped = rawHtml
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-      .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
-      .replace(
-        /<(?:frame|frameset|object|embed|applet|noscript|base)\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:frame|frameset|object|embed|applet|noscript|base)>)/gi,
-        '',
-      )
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/javascript:/gi, '')
+  }
 
-    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(stripped)
-    const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || parsed.hostname
+  addCandidate(parsed.toString(), title)
+  const linkRe = /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi
+  let m: RegExpExecArray | null
+  while ((m = linkRe.exec(fetched.text)) !== null && pages.length < 24) {
+    const href = (m[1] ?? m[2] ?? m[3] ?? '').trim()
+    if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) continue
+    addCandidate(href, m[4] ?? '')
+  }
 
-    const styleBlocks: string[] = []
-    const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
-    let styleMatch: RegExpExecArray | null
-    while ((styleMatch = styleRe.exec(stripped)) !== null) {
-      if (styleMatch[1]) styleBlocks.push(styleMatch[1])
-    }
-    const styles = styleBlocks.join('\n')
-
-    const tokens: Array<{ name: string; value: string }> = []
-    const seenTokens = new Set<string>()
-    const varRe = /(--[a-z0-9-]+)\s*:\s*([^;{}\n]+)/gi
-    let varMatch: RegExpExecArray | null
-    while ((varMatch = varRe.exec(styles)) !== null) {
-      const name = varMatch[1]!.trim()
-      const value = varMatch[2]!.trim()
-      if (!seenTokens.has(name) && value) {
-        seenTokens.add(name)
-        tokens.push({ name, value })
+  if (pages.length < 24) {
+    const sitemapRes = await fetchRemoteDocument(`${parsed.origin}/sitemap.xml`, 'application/xml,text/xml', 2000)
+    if (sitemapRes.ok) {
+      const locRe = /<loc\b[^>]*>([\s\S]*?)<\/loc>/gi
+      while ((m = locRe.exec(sitemapRes.text)) !== null && pages.length < 24) {
+        const loc = (m[1] ?? '').trim()
+        if (loc) addCandidate(loc)
       }
     }
-
-    const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(stripped)
-    const bodyHtml = (bodyMatch?.[1] ?? stripped).trim()
-
-    res.json({
-      ok: true,
-      url: parsed.toString(),
-      title,
-      styles,
-      tokens: tokens.slice(0, 80),
-      bodyHtml,
-    })
-  } catch (err) {
-    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to fetch URL.' })
   }
+
+  res.json({
+    ok: true,
+    origin: parsed.origin,
+    title,
+    pages,
+  })
 })
 
 /* ---- Local Minimal Compatibility Routes ---- */

@@ -119,6 +119,7 @@ export const stage: Catalog['stage'] = {
   replyEllipsis: 'Responder…',
   replyFailed: 'Essa resposta não foi enviada — talvez a conversa já esteja resolvida. Tente de novo.',
   resolve: 'Resolver',
+  reopen: 'Reabrir',
   posting: 'Publicando…',
   reply: 'Responder',
   noComments:

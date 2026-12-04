@@ -41,6 +41,7 @@ import { hasFrameClip, pasteFrameAtScreen } from '../lib/frameClipboard'
 import { MenuHint } from './ui/menu'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from './ui/context-menu'
 import { Toolbar, ToolbarButton, ToolbarDivider, ToolbarHighlight } from './ui/toolbar'
+import { PluginRailTools } from './SideRail'
 import { ZoomControls } from './ZoomControls'
 import { Tooltip } from './ui/tooltip'
 import {
@@ -274,7 +275,6 @@ export function Stage({
   const isMobile = useIsMobile()
   const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
   const stageOverlaySvg = useStore((s) => s.stageOverlaySvg)
-  const commentsPluginEnabled = useStore((s) => s.plugins.some((p) => p.id === 'comments' && p.enabled))
   const tool = useStore((s) => s.tool)
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
@@ -962,8 +962,18 @@ export function Stage({
         return
       }
       if (isTypingTarget(e.target)) return
-      const next = toolForKey(pressedKey(e))
-      if (!next) return
+      const key = pressedKey(e)
+      const next = toolForKey(key)
+      if (!next) {
+        const pluginTool = useStore
+          .getState()
+          .pluginTools.find((t) => t.shortcut && t.shortcut.toLowerCase() === key.toLowerCase())
+        if (pluginTool) {
+          e.preventDefault()
+          useStore.getState().triggerPluginTool(pluginTool.pluginId, pluginTool.toolId)
+        }
+        return
+      }
       e.preventDefault()
       const previous = useStore.getState().tool
       if (next === 'zoom') zoomHeld.current ??= { previous }
@@ -1303,7 +1313,7 @@ export function Stage({
                   height="1"
                   dangerouslySetInnerHTML={stageOverlaySvg ? { __html: stageOverlaySvg } : undefined}
                 />
-                {commentsPluginEnabled && <CanvasComments composeAt={composeAt} onComposeDone={dismissCompose} />}
+                <CanvasComments composeAt={composeAt} onComposeDone={dismissCompose} />
                 {showCursors && <Cursors />}
                 {drawing.preview}
                 {marquee && (
@@ -1405,6 +1415,7 @@ export function Stage({
                 </Tooltip>
               ),
             )}
+            <PluginRailTools />
             <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
             <ModeSwitch canComment={toolAllowed('comment', role)} />
           </Toolbar>

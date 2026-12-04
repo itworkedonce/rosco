@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AgentTask } from '../../shared/types'
 import { canEditOpenCanvas, useStore } from '../lib/store'
+import { useOpenThreadCount } from '../lib/comments'
 import { api } from '../lib/api'
 import { timeAgo } from '../lib/time'
 import { cn } from '@/lib/utils'
 import { AgentIcon } from './AgentIcon'
+import { CommentsPanel } from './CommentsPanel'
 import { MemoryPanel } from './MemoryPanel'
 import {
   Panel,
@@ -19,7 +21,7 @@ import {
   PanelTabsRoot,
 } from './ui/panel'
 import { Button } from './ui/button'
-import { BookOpenIcon, CheckIcon, ChevronDownIcon, PulseIcon, SparkIcon } from './ui/icons'
+import { BookOpenIcon, CheckIcon, ChevronDownIcon, CommentIcon, PulseIcon, SparkIcon } from './ui/icons'
 import { DotMatrix } from './ui/dot-matrix'
 import { Dot } from './ui/dot'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
@@ -73,7 +75,9 @@ export function ActivityPanel({
 }) {
   const setTab = useStore((s) => s.setPanelTab)
   const canEdit = useStore(canEditOpenCanvas)
-  const tab = useStore((s) => s.panelTab)
+  const storedTab = useStore((s) => s.panelTab)
+  const tab = canEdit ? storedTab : 'comments'
+  const openComments = useOpenThreadCount()
   const [, tick] = useState(0)
   const taskCount = useStore((s) => s.tasks.length)
   const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
@@ -111,6 +115,17 @@ export function ActivityPanel({
                     <em className="ml-[7px] text-[11px] font-normal not-italic text-ink-faint">{working}</em>
                   )}
                 </PanelIconTab>
+                <PanelIconTab
+                  value="comments"
+                  icon={<CommentIcon />}
+                  title={t('panels.activityCommentsTitle')}
+                  badge={openComments > 0 ? <Dot className="bg-brand" /> : undefined}
+                >
+                  {t('panels.activityComments')}
+                  {openComments > 0 && (
+                    <em className="ml-[7px] text-[11px] font-normal not-italic text-ink-faint">{openComments}</em>
+                  )}
+                </PanelIconTab>
                 <PanelIconTab value="activity" icon={<PulseIcon />} title={t('panels.activityActivity')}>
                   {t('panels.activityActivity')}
                 </PanelIconTab>
@@ -118,6 +133,19 @@ export function ActivityPanel({
                   {t('panels.activityMemory')}
                 </PanelIconTab>
               </>
+            )}
+            {!canEdit && (
+              <PanelIconTab
+                value="comments"
+                icon={<CommentIcon />}
+                title={t('panels.activityCommentsTitle')}
+                badge={openComments > 0 ? <Dot className="bg-brand" /> : undefined}
+              >
+                {t('panels.activityComments')}
+                {openComments > 0 && (
+                  <em className="ml-[7px] text-[11px] font-normal not-italic text-ink-faint">{openComments}</em>
+                )}
+              </PanelIconTab>
             )}
           </PanelTabs>
           <PanelClose label={t('panels.activityClosePanel')} onClick={onClose} />
@@ -135,6 +163,9 @@ export function ActivityPanel({
           )}
           {/* the composer briefs agents to change frames: editors only */}
           {canEdit && <PromptBar canvasId={canvasId} />}
+        </PanelTabPanel>
+        <PanelTabPanel value="comments" className={tabEnter}>
+          <CommentsPanel />
         </PanelTabPanel>
         <PanelTabPanel value="activity" className={tabEnter}>
           <ActivityList />

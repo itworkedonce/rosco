@@ -5,6 +5,8 @@ import { flushFileToDisk } from '../packages/design-engine/src/fastIo.ts'
 export interface LayoutPosition {
   x: number
   y: number
+  width?: number
+  height?: number
 }
 
 export interface PlacedArtboardBox {
@@ -54,6 +56,10 @@ function isValidCoord(val: unknown): val is number {
   return typeof val === 'number' && Number.isFinite(val)
 }
 
+function isPositiveDim(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && val > 0
+}
+
 export function parseLayoutJson(rawText: string): Record<string, LayoutPosition> {
   const out: Record<string, LayoutPosition> = {}
   let parsed: unknown
@@ -71,7 +77,12 @@ export function parseLayoutJson(rawText: string): Record<string, LayoutPosition>
     if (!isValidCoord(rec.x) || !isValidCoord(rec.y)) continue
     const key = layoutKeyForArtifact(rawKey)
     if (!key) continue
-    out[key] = { x: rec.x, y: rec.y }
+    out[key] = {
+      x: rec.x,
+      y: rec.y,
+      ...(isPositiveDim(rec.width) ? { width: rec.width } : {}),
+      ...(isPositiveDim(rec.height) ? { height: rec.height } : {}),
+    }
   }
   return out
 }
@@ -129,15 +140,37 @@ export class LayoutStore {
   getFramePosition(artifactId: string): LayoutPosition | undefined {
     const key = layoutKeyForArtifact(artifactId)
     const entry = key ? this.positions[key] : undefined
-    return entry ? { x: entry.x, y: entry.y } : undefined
+    return entry
+      ? {
+          x: entry.x,
+          y: entry.y,
+          ...(entry.width !== undefined ? { width: entry.width } : {}),
+          ...(entry.height !== undefined ? { height: entry.height } : {}),
+        }
+      : undefined
   }
 
   setPosition(artifactId: string, pos: LayoutPosition, schedule = true): void {
     const key = layoutKeyForArtifact(artifactId)
     if (!key || !isValidCoord(pos.x) || !isValidCoord(pos.y)) return
     const existing = this.positions[key]
-    if (existing && existing.x === pos.x && existing.y === pos.y) return
-    this.positions[key] = { x: pos.x, y: pos.y }
+    const nextWidth = isPositiveDim(pos.width) ? pos.width : existing?.width
+    const nextHeight = isPositiveDim(pos.height) ? pos.height : existing?.height
+    if (
+      existing &&
+      existing.x === pos.x &&
+      existing.y === pos.y &&
+      existing.width === nextWidth &&
+      existing.height === nextHeight
+    ) {
+      return
+    }
+    this.positions[key] = {
+      x: pos.x,
+      y: pos.y,
+      ...(nextWidth !== undefined ? { width: nextWidth } : {}),
+      ...(nextHeight !== undefined ? { height: nextHeight } : {}),
+    }
     if (schedule) this.scheduleFlush()
   }
 
@@ -147,8 +180,21 @@ export class LayoutStore {
       const key = layoutKeyForArtifact(rawKey)
       if (!key || !isValidCoord(pos.x) || !isValidCoord(pos.y)) continue
       const existing = this.positions[key]
-      if (!existing || existing.x !== pos.x || existing.y !== pos.y) {
-        this.positions[key] = { x: pos.x, y: pos.y }
+      const nextWidth = isPositiveDim(pos.width) ? pos.width : existing?.width
+      const nextHeight = isPositiveDim(pos.height) ? pos.height : existing?.height
+      if (
+        !existing ||
+        existing.x !== pos.x ||
+        existing.y !== pos.y ||
+        existing.width !== nextWidth ||
+        existing.height !== nextHeight
+      ) {
+        this.positions[key] = {
+          x: pos.x,
+          y: pos.y,
+          ...(nextWidth !== undefined ? { width: nextWidth } : {}),
+          ...(nextHeight !== undefined ? { height: nextHeight } : {}),
+        }
         changed = true
       }
     }
@@ -201,7 +247,13 @@ export class LayoutStore {
       const height = isValidCoord(art.height) ? art.height : DEFAULT_ARTBOARD_HEIGHT
       const existing = this.getFramePosition(art.id)
       if (existing) {
-        placed.push({ id: art.id, x: existing.x, y: existing.y, width, height })
+        placed.push({
+          id: art.id,
+          x: existing.x,
+          y: existing.y,
+          width: existing.width ?? width,
+          height: existing.height ?? height,
+        })
       } else {
         unplaced.push({ id: art.id, width, height })
       }

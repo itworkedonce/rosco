@@ -1177,7 +1177,8 @@ export const FrameView = memo(function FrameView({
   }, [runtimeReady, html, composed, shared, tokensKey, frame.html, frame.updatedAt, frame.id, editing, suspendPost])
 
   /* ---- element comments ---- */
-  const frameComments = useStore((s) => s.comments).filter((c) => c.frameId === frame.id)
+  const allComments = useStore((s) => s.comments)
+  const frameComments = allComments.filter((c) => c.frameId === frame.id)
   /* only thread roots get a pin; replies live inside the root's popover */
   const comments = frameComments.filter((c) => !c.parentId && !c.resolvedAt)
   /* ⇧C hides the pins (an open thread stays); the Comment tool shows them */
@@ -1273,7 +1274,10 @@ export const FrameView = memo(function FrameView({
   const wrapperZ = !lifted ? stack : !frame.rotation ? undefined : openThread !== null ? SELECTION_CHROME_Z : stack
   const [linkedThread, setLinkedThread] = useState<string | null>(deepLinkedThread)
   const [pinPos, setPinPos] = useState<Record<string, { x: number; y: number } | null>>({})
-  const probeReq = useRef(0)
+  const probeReqSeq = useRef(0)
+  const probeReq = useRef('')
+  const frameIdRef = useRef(frame.id)
+  frameIdRef.current = frame.id
   const probeTimer = useRef<number | null>(null)
   /* what the pending probe is for: picking the element, (Comment tool) a
      composer opened straight away on the hit, or (⇧-click) adding the hit
@@ -1358,7 +1362,7 @@ export const FrameView = memo(function FrameView({
   }
 
   function cancelProbe() {
-    probeReq.current += 1
+    probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
     if (probeTimer.current) {
       window.clearTimeout(probeTimer.current)
       probeTimer.current = null
@@ -1410,7 +1414,7 @@ export const FrameView = memo(function FrameView({
     probeTimer.current = window.setTimeout(
       () => {
         probeTimer.current = null
-        probeReq.current += 1
+        probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
         /* a click picks a group as a whole; the Comment tool pins to what is under it */
         iframeRef.current?.contentWindow?.postMessage(
           { type: 'doop:probe', reqId: probeReq.current, x, y, grouped: intent !== 'comment', selected: pickedHere() },
@@ -1630,8 +1634,8 @@ export const FrameView = memo(function FrameView({
           if (hit) useStore.getState().toggleElement({ frameId: frame.id, selector: hit.selector })
           return
         }
-        /* a plain click on one of several picked elements leaves it alone picked */
-        if (hit && probeIntent.current === 'pick')
+        /* a plain click on one of several picked elements or comment target leaves it alone picked */
+        if (hit && (probeIntent.current === 'pick' || probeIntent.current === 'comment'))
           useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector }, true)
         setProbe(hit)
         /* the Comment tool opens the composer on the hit */
@@ -1767,7 +1771,7 @@ export const FrameView = memo(function FrameView({
     /* the pending single-click probe would put the group back */
     if (probeTimer.current !== null) window.clearTimeout(probeTimer.current)
     probeTimer.current = null
-    probeReq.current += 1
+    probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
     useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector })
     setProbe({ ...hit, point: at })
     return true
@@ -1819,7 +1823,7 @@ export const FrameView = memo(function FrameView({
        Resolve its element now so the properties panel opens in that case too. */
     if (at) {
       probeIntent.current = 'pick'
-      probeReq.current += 1
+      probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
       iframeRef.current?.contentWindow?.postMessage(
         { type: 'doop:probe', reqId: probeReq.current, x: at.x, y: at.y, grouped: true, selected: pickedHere() },
         '*',
@@ -2554,7 +2558,7 @@ export const FrameView = memo(function FrameView({
                     const pos = isFrameComment(c) ? { x: c.x, y: c.y } : elementCommentPosition(c, pinPos[c.id])
                     const open = openThread === c.id
                     if (!pos || (!pinsShown && !open && draggedPin !== c.id)) return null
-                    const replies = frameComments.filter((r) => r.parentId === c.id).reverse() // store is newest-first
+                    const replies = allComments.filter((r) => r.parentId === c.id).reverse() // store is newest-first
                     const thread: [ElementComment, ...ElementComment[]] = [c, ...replies.sort((a, b) => a.at - b.at)]
                     return (
                       <CommentPin
@@ -2611,30 +2615,37 @@ export const FrameView = memo(function FrameView({
                             />
                           </div>
                         ) : (
-                          <CommentComposer
-                            placeholder={
-                              anchor.selector === FRAME_COMMENT_SELECTOR ? t('stage.commentOnFrame') : undefined
-                            }
-                            onSubmit={(text, mentions) => {
-                              /* Keep the clicked point until the element moves. If the
-                             element cannot be found in saved HTML, use a frame pin. */
-                              api
-                                .addComment(frame.id, {
-                                  selector: anchor.selector,
-                                  ...(anchor.elementId ? { elementId: anchor.elementId } : {}),
-                                  snippet: anchor.snippet,
-                                  text,
-                                  mentions,
-                                  x: anchor.point?.x ?? anchor.rect.x,
-                                  y: anchor.point?.y ?? anchor.rect.y,
-                                  elementOrigin: { x: anchor.rect.x, y: anchor.rect.y },
-                                })
-                                .catch(console.error)
-                              if (editing) setComposing(false)
-                              else closePopovers()
-                            }}
-                            onCancel={() => (editing ? setComposing(false) : closePopovers())}
-                          />
+                          <>
+                            <span
+                              data-slot="comment-draft-pin"
+                              aria-hidden
+                              className="mb-1.5 inline-block size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-paper bg-brand shadow-ring"
+                            />
+                            <CommentComposer
+                              placeholder={
+                                anchor.selector === FRAME_COMMENT_SELECTOR ? t('stage.commentOnFrame') : undefined
+                              }
+                              onSubmit={(text, mentions) => {
+                                /* Keep the clicked point until the element moves. If the
+                               element cannot be found in saved HTML, use a frame pin. */
+                                api
+                                  .addComment(frame.id, {
+                                    selector: anchor.selector,
+                                    ...(anchor.elementId ? { elementId: anchor.elementId } : {}),
+                                    snippet: anchor.snippet,
+                                    text,
+                                    mentions,
+                                    x: anchor.point?.x ?? anchor.rect.x,
+                                    y: anchor.point?.y ?? anchor.rect.y,
+                                    elementOrigin: { x: anchor.rect.x, y: anchor.rect.y },
+                                  })
+                                  .catch(console.error)
+                                if (editing) setComposing(false)
+                                else closePopovers()
+                              }}
+                              onCancel={() => (editing ? setComposing(false) : closePopovers())}
+                            />
+                          </>
                         )}
                       </div>
                     )}

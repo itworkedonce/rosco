@@ -4,7 +4,6 @@ import {
   Bot,
   Download,
   GitBranch,
-  MessageSquare,
   Monitor,
   Plug,
   RefreshCw,
@@ -18,6 +17,7 @@ import type {
   PluginDomNode,
   PluginPatch,
   PluginSelectedNode,
+  PluginToolDef,
   PluginWorkspaceFile,
 } from '../../packages/plugin-contract/plugin-contract'
 import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
@@ -27,7 +27,9 @@ import { buildFallbackDomTree, buildFrameDomIndex, type FrameDomIndex } from '..
 import { computedStyles, inspectElement } from '../lib/frameBridge'
 import { ActiveTabContextGate, PluginBridgeRateLimiter } from '../lib/pluginMessageGate'
 import { PLUGIN_SHELL_CSS } from '../lib/pluginShellCss'
+import { sanitizeInlineSvg, sanitizeStageOverlaySvg } from '../lib/sanitizeSvg'
 import { useStore } from '../lib/store'
+import { toolForKey } from '../lib/tools'
 import { useTheme } from '../lib/theme'
 import { cn } from '@/lib/utils'
 import { Badge } from './ui/badge'
@@ -72,8 +74,6 @@ function pluginDisplayLabel(plugin: PluginSummary): string {
       return 'Lens'
     case 'import-studio':
       return 'Import'
-    case 'comments':
-      return 'Comments'
     case 'webhooks':
       return 'Webhooks'
     case 'git-sync':
@@ -93,8 +93,6 @@ function PluginIcon({ pluginId }: { pluginId: string }) {
       return <ScanEye className="size-3.5" />
     case 'import-studio':
       return <Download className="size-3.5" />
-    case 'comments':
-      return <MessageSquare className="size-3.5" />
     case 'webhooks':
       return <Webhook className="size-3.5" />
     case 'git-sync':
@@ -119,6 +117,7 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
 <script type="module">
   const pluginId = ${safeId};
   let loadedPlugin = null;
+  let latestContext = null;
   let blobUrl = null;
   let callSeq = 0;
   const pendingCalls = new Map();
@@ -154,8 +153,8 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
   const bridge = {
     applyBatchPatch: (artifactId, operations, intent, position) =>
       callHost('applyBatchPatch', { artifactId, operations, intent, position }),
-    updateToken: (name, value, theme) =>
-      callHost('updateToken', { name, value, theme }),
+    updateToken: (name, value, theme, intent) =>
+      callHost('updateToken', { name, value, theme, intent }),
     createToken: (input) =>
       callHost('createToken', input),
     renameToken: (oldName, newName, intent) =>
@@ -178,6 +177,10 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
       callHost('fetchLocal', { url, ...(init || {}) }),
     bundleModule: (entryPath) =>
       callHost('bundleModule', { entryPath }),
+    registerTool: (tool) =>
+      callHost('registerTool', { tool }),
+    unregisterTool: (toolId) =>
+      callHost('unregisterTool', { toolId }),
     notify: (message) =>
       parent.postMessage({ source: 'sc-plugin-host', pluginId, type: 'patch', patch: { type: 'notify', message } }, '*'),
     sendPatch: (patch) =>
@@ -247,11 +250,34 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
       return;
     }
     try {
+      if (msg.ctx) latestContext = msg.ctx;
       if (msg.type === 'load' && typeof msg.code === 'string') {
         if (blobUrl) URL.revokeObjectURL(blobUrl);
         blobUrl = URL.createObjectURL(new Blob([msg.code], { type: 'application/javascript' }));
         const mod = await import(blobUrl);
         loadedPlugin = mod.default || mod.plugin || mod;
+        if (loadedPlugin && Array.isArray(loadedPlugin.tools)) {
+          for (const t of loadedPlugin.tools) {
+            await bridge.registerTool(t).catch(() => {});
+          }
+        }
+        if (loadedPlugin && typeof loadedPlugin.setup === 'function') {
+          await loadedPlugin.setup(bridge);
+        }
+      }
+      if (msg.type === 'tool-activate' && loadedPlugin && typeof msg.toolId === 'string') {
+        if (typeof loadedPlugin.onToolActivate === 'function') {
+          await loadedPlugin.onToolActivate(msg.toolId, latestContext, bridge);
+        }
+        if (latestContext && typeof loadedPlugin.panel === 'function') {
+          const rendered = loadedPlugin.panel(latestContext, bridge);
+          const html = typeof rendered === 'string' ? rendered : (rendered && rendered.html) || '';
+          root.innerHTML = html;
+          if (typeof loadedPlugin.hydrate === 'function') {
+            loadedPlugin.hydrate(root, latestContext, bridge);
+          }
+        }
+        return;
       }
       if (loadedPlugin && msg.ctx) {
         if (typeof loadedPlugin.panel === 'function') {
@@ -273,11 +299,6 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
 </script>
 </body>
 </html>`
-}
-
-function sanitizeOverlaySvg(raw: string | null): string | null {
-  if (!raw || !raw.trim()) return null
-  return raw.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 }
 
 function slugifyArtifactName(name: string): string {
@@ -746,6 +767,12 @@ export function PluginDock({
         bundleCacheRef.current.delete(id)
       }
     }
+    const store = useStore.getState()
+    for (const tool of store.pluginTools) {
+      if (!activeOkIds.has(tool.pluginId)) {
+        store.unregisterPluginTool(tool.pluginId)
+      }
+    }
     for (const p of enabledPlugins) {
       gate.registerPluginZone(p.id, p.zone ?? 'right')
     }
@@ -817,6 +844,62 @@ export function PluginDock({
   )
 
   useEffect(() => {
+    let lastNonce: number | null = null
+    return useStore.subscribe((state) => {
+      const req = state.activatePluginToolRequest
+      if (!req || req.nonce === lastNonce) return
+      lastNonce = req.nonce
+      state.clearActivatePluginToolRequest(req.nonce)
+      const plugin = state.plugins.find((p) => p.id === req.pluginId && p.enabled && p.ok)
+      if (!plugin) return
+      const zone: PluginZone = plugin.zone ?? 'right'
+      if (req.toolId !== 'toggle-lens-overlay') {
+        setActiveByZone((prev) => ({ ...prev, [zone]: plugin.id }))
+        if (zone === 'top-bar') setTopBarOpen(true)
+        else if (zone === 'floating') setFloatingOpen(true)
+        else setCustomDockOpen(true)
+      }
+      const win = iframeRefs.current.get(plugin.id)?.contentWindow
+      win?.postMessage(
+        {
+          target: 'sc-plugin-frame',
+          pluginId: plugin.id,
+          type: 'tool-activate',
+          toolId: req.toolId,
+          ctx: latestCtxRef.current,
+        },
+        '*',
+      )
+    })
+  }, [setCustomDockOpen])
+
+  useEffect(() => {
+    const registerPluginToolPayload = (pluginId: string, raw: unknown): boolean => {
+      if (typeof raw !== 'object' || raw === null) return false
+      const tool = raw as Partial<PluginToolDef>
+      const toolId = typeof tool.id === 'string' ? tool.id.trim() : ''
+      const label = typeof tool.label === 'string' ? tool.label.trim() : ''
+      const iconSvg = typeof tool.iconSvg === 'string' ? sanitizeInlineSvg(tool.iconSvg) : null
+      if (!toolId || !label || !iconSvg) return false
+      const rawShortcut = typeof tool.shortcut === 'string' ? tool.shortcut.trim() : ''
+      const safeShortcut =
+        rawShortcut && /^[a-z0-9]$/i.test(rawShortcut) && !toolForKey(rawShortcut.toLowerCase())
+          ? rawShortcut.toUpperCase()
+          : undefined
+      const store = useStore.getState()
+      const zone = store.plugins.find((p) => p.id === pluginId)?.zone ?? 'top-bar'
+      store.registerPluginTool({
+        pluginId,
+        toolId,
+        label,
+        iconSvg,
+        ...(safeShortcut ? { shortcut: safeShortcut } : {}),
+        zone,
+        ...(typeof tool.active === 'boolean' ? { active: tool.active } : {}),
+      })
+      return true
+    }
+
     const resolveSelectorForNode = (frameId: string, nodeId?: string | null): string | null => {
       if (!nodeId) return null
       const domIdx = domIndexByFrame.get(frameId)
@@ -850,7 +933,14 @@ export function PluginDock({
           const name = String(payload.name ?? '')
           const value = String(payload.value ?? '')
           const theme = typeof payload.theme === 'string' ? payload.theme : undefined
-          const res = await api.setToken(canvasId, name, theme ? { themes: { [theme]: value } } : { value })
+          const intent =
+            typeof payload.intent === 'string' && payload.intent.trim()
+              ? payload.intent.trim()
+              : `Plugin ${pluginId}: update token ${name}`
+          const res = await api.setToken(canvasId, name, {
+            ...(theme ? { themes: { [theme]: value } } : { value }),
+            intent,
+          })
           useStore.getState().bumpTokenTick()
           setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
           return res
@@ -929,7 +1019,7 @@ export function PluginDock({
           return { ok: true }
         }
         case 'renderStageOverlay': {
-          const svg = typeof payload.svg === 'string' ? sanitizeOverlaySvg(payload.svg) : null
+          const svg = typeof payload.svg === 'string' ? sanitizeStageOverlaySvg(payload.svg) : null
           if (svg) {
             overlayOwnerRef.current = pluginId
           } else if (overlayOwnerRef.current === pluginId || !overlayOwnerRef.current) {
@@ -967,6 +1057,17 @@ export function PluginDock({
         case 'bundleModule': {
           return api.pluginBundle(String(payload.entryPath ?? ''))
         }
+        case 'registerTool': {
+          if (!registerPluginToolPayload(pluginId, payload.tool)) {
+            throw new Error('registerTool requires valid id, label, and safe SVG iconSvg')
+          }
+          return { ok: true }
+        }
+        case 'unregisterTool': {
+          const toolId = typeof payload.toolId === 'string' ? payload.toolId.trim() : undefined
+          useStore.getState().unregisterPluginTool(pluginId, toolId || undefined)
+          return { ok: true }
+        }
         default:
           throw new Error(`Unknown plugin bridge action "${action}"`)
       }
@@ -974,15 +1075,20 @@ export function PluginDock({
 
     const handlePatch = async (pluginId: string, patch: PluginPatch): Promise<void> => {
       switch (patch.type) {
-        case 'update-token':
+        case 'update-token': {
+          const intent =
+            typeof patch.intent === 'string' && patch.intent.trim()
+              ? patch.intent.trim()
+              : `Plugin ${pluginId}: update token ${patch.name}`
           await api.setToken(canvasId, patch.name, {
             ...(patch.theme ? { themes: { [patch.theme]: patch.value } } : { value: patch.value }),
-            ...(patch.intent ? { intent: patch.intent } : {}),
+            intent,
           })
           useStore.getState().bumpTokenTick()
           setLastTelemetry({ lastEditedPath: 'design-system/tokens.css', lastEditedAt: Date.now() })
           onNotice?.(`Updated token ${patch.name}`)
           break
+        }
         case 'create-token':
           await api.createTokens(
             canvasId,
@@ -1086,7 +1192,7 @@ export function PluginDock({
           break
         }
         case 'render-stage-overlay': {
-          const svg = sanitizeOverlaySvg(patch.svg)
+          const svg = sanitizeStageOverlaySvg(patch.svg)
           if (svg) {
             overlayOwnerRef.current = pluginId
           } else if (overlayOwnerRef.current === pluginId || !overlayOwnerRef.current) {
@@ -1157,6 +1263,12 @@ export function PluginDock({
           onNotice?.(`Resized ${frameId} to ${patch.width}×${patch.height}`)
           break
         }
+        case 'register-tool':
+          registerPluginToolPayload(pluginId, patch.tool)
+          break
+        case 'unregister-tool':
+          useStore.getState().unregisterPluginTool(pluginId, patch.toolId)
+          break
         case 'open-missing-token-modal':
           setMissingTokenModalOpen(true)
           break
@@ -1357,14 +1469,15 @@ export function PluginDock({
         className="pointer-events-none fixed inset-x-0 bottom-0 z-30 top-[var(--chrome-top,50px)] max-md:hidden"
         style={rulerInset ? { left: rulerInset } : undefined}
       >
-        {/* CUSTOM LEFT PLUGINS: only rendered when MCP-authored left plugins are enabled & toggled open */}
-        {leftPlugins.length > 0 && customDockOpen && (
+        {/* CUSTOM LEFT PLUGINS: always keep enabled iframes mounted for tool setup; hide panel until toggled */}
+        {leftPlugins.length > 0 && (
           <Panel
             data-plugin-dock="left-sidebar"
             surface={panelSurface}
             className={cn(
               'w-66',
               docked ? 'border-r left-[var(--chrome-left)]' : 'top-14 bottom-3.5 left-[var(--chrome-left)]',
+              !customDockOpen && 'hidden',
             )}
           >
             <PanelTabsRoot
@@ -1425,52 +1538,51 @@ export function PluginDock({
               })}
             </Toolbar>
 
-            {topBarOpen && (
-              <Panel surface="floating" className="static w-84 max-w-full">
-                <PanelHeader className="pl-3 pr-2">
-                  <span className="truncate text-label font-medium text-ink">
-                    {topBarPlugins.find((p) => p.id === topBarActive)?.name ?? 'Studio Tool'}
-                  </span>
-                  <div className="ml-auto flex items-center gap-0.5">
-                    <Button
-                      variant="bare"
-                      size="icon-sm"
-                      className="size-6 rounded-tag text-ink-faint hover:text-ink"
-                      title="Reload plugins"
-                      aria-label="Reload plugins"
-                      onClick={() => void handleReloadPlugins()}
-                    >
-                      <RefreshCw className="size-3" />
-                    </Button>
-                    <Button
-                      variant="bare"
-                      size="icon-sm"
-                      className="size-6 rounded-tag text-ink-faint hover:text-ink"
-                      title="Plugin settings"
-                      aria-label="Plugin settings"
-                      onClick={() => openSettings('plugins')}
-                    >
-                      <Settings2 className="size-3" />
-                    </Button>
-                    <PanelClose label="Close tool popover" onClick={() => setTopBarOpen(false)} />
-                  </div>
-                </PanelHeader>
-                <div className="flex h-72 min-h-0 flex-col overflow-hidden">
-                  {renderPluginFrames(topBarPlugins, topBarActive)}
+            <Panel surface="floating" className={cn('static w-84 max-w-full', !topBarOpen && 'hidden')}>
+              <PanelHeader className="pl-3 pr-2">
+                <span className="truncate text-label font-medium text-ink">
+                  {topBarPlugins.find((p) => p.id === topBarActive)?.name ?? 'Studio Tool'}
+                </span>
+                <div className="ml-auto flex items-center gap-0.5">
+                  <Button
+                    variant="bare"
+                    size="icon-sm"
+                    className="size-6 rounded-tag text-ink-faint hover:text-ink"
+                    title="Reload plugins"
+                    aria-label="Reload plugins"
+                    onClick={() => void handleReloadPlugins()}
+                  >
+                    <RefreshCw className="size-3" />
+                  </Button>
+                  <Button
+                    variant="bare"
+                    size="icon-sm"
+                    className="size-6 rounded-tag text-ink-faint hover:text-ink"
+                    title="Plugin settings"
+                    aria-label="Plugin settings"
+                    onClick={() => openSettings('plugins')}
+                  >
+                    <Settings2 className="size-3" />
+                  </Button>
+                  <PanelClose label="Close tool popover" onClick={() => setTopBarOpen(false)} />
                 </div>
-              </Panel>
-            )}
+              </PanelHeader>
+              <div className="flex h-72 min-h-0 flex-col overflow-hidden">
+                {renderPluginFrames(topBarPlugins, topBarActive)}
+              </div>
+            </Panel>
           </div>
         )}
 
-        {/* CUSTOM RIGHT PLUGINS: only rendered when MCP-authored right plugins are enabled & toggled open */}
-        {rightPlugins.length > 0 && customDockOpen && (
+        {/* CUSTOM RIGHT PLUGINS: always keep enabled iframes mounted; hide panel until toggled */}
+        {rightPlugins.length > 0 && (
           <Panel
             data-plugin-dock="right-sidebar"
             surface={panelSurface}
             className={cn(
               'w-70',
               docked ? 'border-l right-[var(--chrome-right)]' : 'top-2.5 right-[var(--chrome-right)] bottom-14',
+              !customDockOpen && 'hidden',
             )}
           >
             <PanelTabsRoot
@@ -1500,22 +1612,22 @@ export function PluginDock({
             data-plugin-dock="floating-companion"
             className="pointer-events-none absolute right-[var(--chrome-right)] bottom-14 z-30 flex flex-col items-end gap-2"
           >
-            {floatingOpen && (
-              <Panel surface="floating" className="static w-72">
-                <PanelHeader className="pl-3 pr-2">
-                  <div className="flex items-center gap-1.5">
-                    <Bot className="size-3.5 text-brand" />
-                    <span className="truncate text-label font-medium text-ink">
-                      {floatingPlugins.find((p) => p.id === floatingActive)?.name ?? 'Studio Companion'}
-                    </span>
-                  </div>
-                  <PanelClose label="Minimize companion" onClick={() => setFloatingOpen(false)} />
-                </PanelHeader>
-                <div className="flex h-60 min-h-0 flex-col overflow-hidden">
-                  {renderPluginFrames(floatingPlugins, floatingActive)}
+            <Panel surface="floating" className={cn('static w-72', !floatingOpen && 'hidden')}>
+              <PanelHeader className="pl-3 pr-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-brand">
+                    <PluginIcon pluginId={floatingActive ?? ''} />
+                  </span>
+                  <span className="truncate text-label font-medium text-ink">
+                    {floatingPlugins.find((p) => p.id === floatingActive)?.name ?? 'Studio Companion'}
+                  </span>
                 </div>
-              </Panel>
-            )}
+                <PanelClose label="Minimize companion" onClick={() => setFloatingOpen(false)} />
+              </PanelHeader>
+              <div className="flex h-60 min-h-0 flex-col overflow-hidden">
+                {renderPluginFrames(floatingPlugins, floatingActive)}
+              </div>
+            </Panel>
             <Toolbar className="pointer-events-auto">
               {floatingPlugins.map((p) => (
                 <Button

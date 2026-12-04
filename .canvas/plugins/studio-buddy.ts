@@ -19,6 +19,15 @@ interface BuddyBridge {
   notify: (message: string) => void
 }
 
+const ICO_BUDDY =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 2v6"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>'
+const ICO_SNAP =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>'
+const ICO_WRENCH =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'
+const ICO_CHECK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+
 function esc(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
@@ -26,10 +35,11 @@ function esc(value: string): string {
 const plugin = {
   id: 'studio-buddy',
   name: 'Studio Buddy',
-  version: '1.1.0',
+  version: '1.2.0',
   contractVersion: '1.0' as const,
   category: 'developer' as const,
   zone: 'floating' as const,
+  iconSvg: ICO_BUDDY,
   description: 'Experimental proactive studio companion reacting to edit telemetry with 1-click fixes.',
   commands: [
     {
@@ -54,7 +64,7 @@ const plugin = {
       suggestions.push({
         title: `${ctx.missingTokens.length} unresolved var(--*) token(s)`,
         detail: `First missing: ${ctx.missingTokens[0]?.tokenName ?? ''}`,
-        actionHtml: `<button type="button" class="doop-btn doop-btn-primary doop-btn-sm" data-patch='{"type":"open-missing-token-modal"}'>Fix</button>`,
+        actionHtml: `<button type="button" class="doop-btn doop-btn-primary doop-btn-sm" data-patch='{"type":"open-missing-token-modal"}'><span class="doop-ico">${ICO_WRENCH}</span>Fix</button>`,
       })
     }
 
@@ -62,7 +72,7 @@ const plugin = {
       suggestions.push({
         title: `${offGrid.length} off-grid artboard(s)`,
         detail: offGrid.map((a) => `${a.id}(${a.x},${a.y})`).join(', '),
-        actionHtml: `<button id="sb-fix-grid" type="button" class="doop-btn doop-btn-primary doop-btn-sm">Snap 8px</button>`,
+        actionHtml: `<button id="sb-fix-grid" type="button" class="doop-btn doop-btn-primary doop-btn-sm"><span class="doop-ico">${ICO_SNAP}</span>Snap 8px</button>`,
       })
     }
 
@@ -88,14 +98,14 @@ const plugin = {
                 `</div>`,
             )
             .join('')
-        : `<div class="doop-section"><span class="doop-badge doop-badge-success">All artboards aligned on 8px grid & tokens resolved.</span></div>`
+        : `<div class="doop-section"><span class="doop-badge doop-badge-success"><span class="doop-ico">${ICO_CHECK}</span>All artboards aligned on 8px grid &amp; tokens resolved.</span></div>`
 
     return {
       title: 'Studio Buddy',
       html:
         `<div class="doop-stack">` +
         `<div class="doop-section">` +
-        `<div class="doop-row-between"><span class="doop-section-title">Telemetry</span><span class="doop-badge">${
+        `<div class="doop-row-between"><span class="doop-row" style="gap:5px"><span class="doop-ico">${ICO_BUDDY}</span><span class="doop-section-title">Telemetry</span></span><span class="doop-badge">${
           duration !== undefined ? `${duration.toFixed(2)}ms` : 'idle'
         }</span></div>` +
         `<span class="doop-muted">${ctx.lastTelemetry?.lastEditedPath ? esc(ctx.lastTelemetry.lastEditedPath) : 'Waiting for batch_patch telemetry'}</span>` +

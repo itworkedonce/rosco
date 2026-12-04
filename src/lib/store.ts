@@ -21,6 +21,7 @@ import type {
   PeerViewport,
   PluginConfig,
   PluginSummary,
+  PluginZone,
   Presence,
   SessionStateInfo,
   TaskFeedback,
@@ -42,7 +43,17 @@ export interface Viewport {
   zoom: number
 }
 
-export type PanelTab = 'tasks' | 'activity' | 'memory'
+export type PanelTab = 'tasks' | 'comments' | 'activity' | 'memory'
+
+export interface RegisteredPluginTool {
+  pluginId: string
+  toolId: string
+  label: string
+  iconSvg: string
+  shortcut?: string
+  zone?: PluginZone
+  active?: boolean
+}
 export type SettingsTab = 'general' | 'appearance' | 'fonts' | 'agents' | 'plugins'
 
 /** A send from the Agents tab composer: in flight, or how the last one
@@ -251,6 +262,13 @@ export interface State {
   missingTokens: MissingTokenReference[]
   plugins: PluginSummary[]
   pluginConfig: PluginConfig
+  pluginTools: RegisteredPluginTool[]
+  activatePluginToolRequest: { pluginId: string; toolId: string; nonce: number } | null
+  registerPluginTool: (tool: RegisteredPluginTool) => void
+  unregisterPluginTool: (pluginId: string, toolId?: string) => void
+  setPluginToolActive: (pluginId: string, toolId: string, active: boolean) => void
+  triggerPluginTool: (pluginId: string, toolId: string) => void
+  clearActivatePluginToolRequest: (nonce: number) => void
   settingsOpen: boolean
   settingsTab: SettingsTab
   stageOverlaySvg: string | null
@@ -466,8 +484,34 @@ export const useStore = create<State>((set, get) => ({
   plugins: [],
   pluginConfig: {
     enabled: ['responsive-viewport', 'a11y-layout-lens', 'import-studio'],
-    disabled: ['comments', 'webhooks', 'git-sync', 'studio-buddy'],
+    disabled: ['webhooks', 'git-sync', 'studio-buddy'],
   },
+  pluginTools: [],
+  activatePluginToolRequest: null,
+  registerPluginTool: (tool) =>
+    set((s) => {
+      const idx = s.pluginTools.findIndex((t) => t.pluginId === tool.pluginId && t.toolId === tool.toolId)
+      if (idx === -1) return { pluginTools: [...s.pluginTools, tool] }
+      const next = [...s.pluginTools]
+      next[idx] = { ...next[idx], ...tool }
+      return { pluginTools: next }
+    }),
+  unregisterPluginTool: (pluginId, toolId) =>
+    set((s) => ({
+      pluginTools: s.pluginTools.filter((t) =>
+        toolId === undefined ? t.pluginId !== pluginId : !(t.pluginId === pluginId && t.toolId === toolId),
+      ),
+    })),
+  setPluginToolActive: (pluginId, toolId, active) =>
+    set((s) => ({
+      pluginTools: s.pluginTools.map((t) => (t.pluginId === pluginId && t.toolId === toolId ? { ...t, active } : t)),
+    })),
+  triggerPluginTool: (pluginId, toolId) =>
+    set(() => ({
+      activatePluginToolRequest: { pluginId, toolId, nonce: Date.now() + Math.random() },
+    })),
+  clearActivatePluginToolRequest: (nonce) =>
+    set((s) => (s.activatePluginToolRequest?.nonce === nonce ? { activatePluginToolRequest: null } : {})),
   settingsOpen: false,
   settingsTab: 'general',
   stageOverlaySvg: null,
@@ -665,7 +709,7 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const comments = s.comments.some((x) => x.id === c.id)
         ? s.comments.map((x) => (x.id === c.id ? c : x))
-        : [c, ...s.comments].slice(0, 100)
+        : [c, ...s.comments].slice(0, 500)
       return { comments }
     }),
   upsertFeedback: (fb) =>

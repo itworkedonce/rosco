@@ -18,7 +18,6 @@ export function installActionKeys() {
     openShortcuts: noop,
     goToFiles: noop,
     openDocs: noop,
-    contactSupport: noop,
     openFind: noop,
     findStep: noop,
     openExport: noop,

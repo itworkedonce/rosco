@@ -20,6 +20,8 @@ import {
   inspectWorkspaceReadiness,
   renderPreviewDocument,
   renderStandaloneDocument,
+  stampElementDoopId,
+  type AiUndoSnapshot,
   type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
@@ -612,6 +614,7 @@ class LocalStore {
       loadedPageIds,
       workspace,
       aiUndo,
+      comments: this.getComments(DEFAULT_CANVAS_ID),
     })
 
     return { workspace, canvas, aiUndo }
@@ -647,6 +650,7 @@ class LocalStore {
       loadedPageIds,
       workspace,
       aiUndo,
+      comments: this.getComments(DEFAULT_CANVAS_ID),
     })
 
     return { workspace, canvas, aiUndo }
@@ -672,6 +676,7 @@ class LocalStore {
       loadedPageIds,
       workspace,
       aiUndo,
+      comments: this.getComments(DEFAULT_CANVAS_ID),
     })
 
     return { createdFiles, workspace, canvas, aiUndo }
@@ -709,15 +714,18 @@ class LocalStore {
   }
 
   async patchLayout(input: {
-    positions?: Record<string, { x: number; y: number }>
+    positions?: Record<string, { x: number; y: number; width?: number; height?: number }>
     frameId?: string
     x?: number
     y?: number
+    width?: number
+    height?: number
   }): Promise<{
     positions: Record<string, { x: number; y: number }>
     frames: Array<{ id: string; x: number; y: number }>
   }> {
-    const updates: Record<string, { x: number; y: number }> = {}
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    const updates: Record<string, { x: number; y: number; width?: number; height?: number }> = {}
     if (input.positions && typeof input.positions === 'object') {
       for (const [key, pos] of Object.entries(input.positions)) {
         if (
@@ -727,26 +735,49 @@ class LocalStore {
           typeof pos.y === 'number' &&
           Number.isFinite(pos.y)
         ) {
-          updates[key] = { x: pos.x, y: pos.y }
+          updates[key] = {
+            x: pos.x,
+            y: pos.y,
+            ...(typeof pos.width === 'number' && Number.isFinite(pos.width) && pos.width > 0
+              ? { width: pos.width }
+              : {}),
+            ...(typeof pos.height === 'number' && Number.isFinite(pos.height) && pos.height > 0
+              ? { height: pos.height }
+              : {}),
+          }
         }
       }
     }
-    if (
-      typeof input.frameId === 'string' &&
-      input.frameId.trim() &&
-      typeof input.x === 'number' &&
-      Number.isFinite(input.x) &&
-      typeof input.y === 'number' &&
-      Number.isFinite(input.y)
-    ) {
-      updates[input.frameId.trim()] = { x: input.x, y: input.y }
+    if (typeof input.frameId === 'string' && input.frameId.trim()) {
+      const cleanId = input.frameId.trim()
+      const hasX = typeof input.x === 'number' && Number.isFinite(input.x)
+      const hasY = typeof input.y === 'number' && Number.isFinite(input.y)
+      const hasW = typeof input.width === 'number' && Number.isFinite(input.width) && input.width > 0
+      const hasH = typeof input.height === 'number' && Number.isFinite(input.height) && input.height > 0
+      if (hasX || hasY || hasW || hasH) {
+        const frame = canvas?.frames.find((f) => f.id === cleanId)
+        const persisted = this.layoutStore?.getFramePosition(cleanId)
+        updates[cleanId] = {
+          x: hasX ? input.x! : (frame?.x ?? persisted?.x ?? 0),
+          y: hasY ? input.y! : (frame?.y ?? persisted?.y ?? 0),
+          ...(hasW ? { width: input.width! } : {}),
+          ...(hasH ? { height: input.height! } : {}),
+        }
+      }
     }
 
-    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
     const changedFrames: Array<{ id: string; x: number; y: number }> = []
+    const resizedFrames: Frame[] = []
     const now = Date.now()
 
-    if (this.layoutStore) {
+    if (this.layoutStore && Object.keys(updates).length > 0) {
+      const layoutPath = path.resolve(this.layoutStore.getFilePath())
+      const beforeLayout = existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null
+      this.aiUndo.push('Move artboard', new Map([[layoutPath, beforeLayout]]), {
+        coalesceKey: 'layout',
+        coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+      })
+      this.broadcastAiUndo()
       this.layoutStore.setPositions(updates, false)
       await this.layoutStore.flushNow()
     }
@@ -758,8 +789,18 @@ class LocalStore {
         if (frame) {
           frame.x = pos.x
           frame.y = pos.y
+          let sizeChanged = false
+          if (typeof pos.width === 'number' && pos.width !== frame.width) {
+            frame.width = pos.width
+            sizeChanged = true
+          }
+          if (typeof pos.height === 'number' && pos.height !== frame.height) {
+            frame.height = pos.height
+            sizeChanged = true
+          }
           frame.updatedAt = now
           changedFrames.push({ id: frame.id, x: frame.x, y: frame.y })
+          if (sizeChanged) resizedFrames.push(frame)
         }
       }
       if (changedFrames.length > 0) {
@@ -773,6 +814,13 @@ class LocalStore {
       positions,
       frames: changedFrames,
     })
+    for (const frame of resizedFrames) {
+      this.emitBroadcast(DEFAULT_CANVAS_ID, {
+        type: 'frame:updated',
+        frame,
+        actor: ENGINE_ACTOR,
+      })
+    }
 
     return { positions, frames: changedFrames }
   }
@@ -1450,11 +1498,34 @@ class LocalStore {
     return updated
   }
 
+  stampElementId(frameId: string, selector: string): { elementId: string } | null {
+    const frame = this.getFrame(frameId)
+    if (!frame || !frame.html) return null
+    const stamped = stampElementDoopId(frame.html, selector)
+    if (!stamped) return null
+    if (stamped.changed) {
+      frame.html = stamped.html
+      frame.updatedAt = Date.now()
+      frame.updatedBy = DEFAULT_ACTOR_NAME
+      if (frame.canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId)) {
+        this.engine.writeArtifactHtml(frameId, stamped.html)
+      }
+      this.emitBroadcast(frame.canvasId, {
+        type: 'frame:updated',
+        frame,
+        actor: ENGINE_ACTOR,
+      })
+    }
+    return { elementId: stamped.elementId }
+  }
+
   async moveCommentAnchorAsync(commentId: string, anchor: CommentAnchorInput): Promise<ElementComment | null> {
-    const updated = await moveWorkspaceCommentAnchor(this.workspaceRoot, commentId, anchor)
-    if (!updated) return null
-    this.emitBroadcast(updated.canvasId, { type: 'comment', comment: updated })
-    return updated
+    const moved = await moveWorkspaceCommentAnchor(this.workspaceRoot, commentId, anchor)
+    if (!moved) return null
+    for (const comment of moved.updated) {
+      this.emitBroadcast(comment.canvasId, { type: 'comment', comment })
+    }
+    return moved.root
   }
 
   patchNode(frameId: string, op: DomPatchOp): DomPatchResult {
@@ -2115,29 +2186,18 @@ class LocalStore {
     return { ok: true, tokens: out.tokens }
   }
 
-  async undoLastAiEdit(): Promise<{
-    ok: boolean
-    revertedIntent?: string
-    revertedFiles: string[]
+  private async applyAiSnapshot(
+    snapshot: AiUndoSnapshot,
+    direction: 'undo' | 'redo',
+  ): Promise<{
+    files: string[]
     durationMs: number
     aiUndo: AiUndoState
-    error?: string
   }> {
-    const snapshot = this.aiUndo.pop()
-    if (!snapshot) {
-      return {
-        ok: false,
-        revertedFiles: [],
-        durationMs: 0,
-        aiUndo: this.getAiUndoState(),
-        error: 'No AI edits to revert.',
-      }
-    }
-
     const t0 = performance.now()
     const now = Date.now()
     const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
-    const revertedFiles: string[] = []
+    const touchedFiles: string[] = []
     const flushes: Promise<void>[] = []
     let tokensChanged = false
     let layoutChanged = false
@@ -2146,13 +2206,28 @@ class LocalStore {
     const changedComponents = new Set<string>()
     const resolvedLayoutPath = this.layoutStore ? path.resolve(this.layoutStore.getFilePath()) : null
 
-    for (const [absPath, beforeContent] of snapshot.files) {
-      revertedFiles.push(absPath)
+    const reverseMap = new Map<string, string | null>()
+    for (const [absPath] of snapshot.files) {
+      const resolved = path.resolve(absPath)
+      if (resolvedLayoutPath && resolved === resolvedLayoutPath && this.layoutStore) {
+        reverseMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : this.layoutStore.serialize())
+      } else {
+        reverseMap.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
+      }
+    }
+    if (direction === 'undo') {
+      this.aiUndo.pushRedo(snapshot.intent, reverseMap)
+    } else {
+      this.aiUndo.pushUndoPreservingRedo(snapshot.intent, reverseMap)
+    }
+
+    for (const [absPath, targetContent] of snapshot.files) {
+      touchedFiles.push(absPath)
       if (resolvedLayoutPath && path.resolve(absPath) === resolvedLayoutPath && this.layoutStore) {
-        this.layoutStore.applyRawSnapshot(beforeContent)
+        this.layoutStore.applyRawSnapshot(targetContent)
         layoutChanged = true
       } else if (this.engine) {
-        const info = this.engine.reloadFromDiskFile(absPath, beforeContent)
+        const info = this.engine.reloadFromDiskFile(absPath, targetContent)
         if (info.kind === 'tokens') tokensChanged = true
         if (info.kind === 'component' && info.componentTag) changedComponents.add(info.componentTag)
         if (info.kind === 'artifact' && info.artifactId) {
@@ -2161,7 +2236,7 @@ class LocalStore {
         }
       }
 
-      if (beforeContent === null) {
+      if (targetContent === null) {
         this.engine?.recordSelfDelete(absPath)
         flushes.push(
           Promise.resolve().then(() => {
@@ -2169,8 +2244,8 @@ class LocalStore {
           }),
         )
       } else {
-        this.engine?.recordSelfWrite(absPath, beforeContent)
-        flushes.push(flushFileToDisk(absPath, beforeContent))
+        this.engine?.recordSelfWrite(absPath, targetContent)
+        flushes.push(flushFileToDisk(absPath, targetContent))
       }
     }
 
@@ -2219,19 +2294,38 @@ class LocalStore {
 
       if (layoutChanged && this.layoutStore) {
         const changedLayoutFrames: Array<{ id: string; x: number; y: number }> = []
+        const resizedLayoutFrames: Frame[] = []
         for (const frame of canvas.frames) {
           const restoredPos = this.layoutStore.getFramePosition(frame.id)
-          if (restoredPos && (frame.x !== restoredPos.x || frame.y !== restoredPos.y)) {
+          if (!restoredPos) continue
+          if (frame.x !== restoredPos.x || frame.y !== restoredPos.y) {
             frame.x = restoredPos.x
             frame.y = restoredPos.y
             changedLayoutFrames.push({ id: frame.id, x: frame.x, y: frame.y })
           }
+          let resized = false
+          if (restoredPos.width !== undefined && frame.width !== restoredPos.width) {
+            frame.width = restoredPos.width
+            resized = true
+          }
+          if (restoredPos.height !== undefined && frame.height !== restoredPos.height) {
+            frame.height = restoredPos.height
+            resized = true
+          }
+          if (resized) resizedLayoutFrames.push(frame)
         }
         this.emitBroadcast(DEFAULT_CANVAS_ID, {
           type: 'layout:updated',
           positions: this.getLayoutPositions(),
           frames: changedLayoutFrames,
         })
+        for (const frame of resizedLayoutFrames) {
+          this.emitBroadcast(DEFAULT_CANVAS_ID, {
+            type: 'frame:updated',
+            frame,
+            actor: ENGINE_ACTOR,
+          })
+        }
       }
     }
 
@@ -2240,11 +2334,65 @@ class LocalStore {
     await Promise.all(flushes)
 
     return {
-      ok: true,
-      revertedIntent: snapshot.intent,
-      revertedFiles,
+      files: touchedFiles,
       durationMs,
       aiUndo: this.getAiUndoState(),
+    }
+  }
+
+  async undoLastAiEdit(): Promise<{
+    ok: boolean
+    revertedIntent?: string
+    revertedFiles: string[]
+    durationMs: number
+    aiUndo: AiUndoState
+    error?: string
+  }> {
+    const snapshot = this.aiUndo.pop()
+    if (!snapshot) {
+      return {
+        ok: false,
+        revertedFiles: [],
+        durationMs: 0,
+        aiUndo: this.getAiUndoState(),
+        error: 'No AI edits to revert.',
+      }
+    }
+    const out = await this.applyAiSnapshot(snapshot, 'undo')
+    return {
+      ok: true,
+      revertedIntent: snapshot.intent,
+      revertedFiles: out.files,
+      durationMs: out.durationMs,
+      aiUndo: out.aiUndo,
+    }
+  }
+
+  async redoLastAiEdit(): Promise<{
+    ok: boolean
+    redoneIntent?: string
+    appliedFiles: string[]
+    durationMs: number
+    aiUndo: AiUndoState
+    error?: string
+  }> {
+    const snapshot = this.aiUndo.popRedo()
+    if (!snapshot) {
+      return {
+        ok: false,
+        appliedFiles: [],
+        durationMs: 0,
+        aiUndo: this.getAiUndoState(),
+        error: 'No AI edits to redo.',
+      }
+    }
+    const out = await this.applyAiSnapshot(snapshot, 'redo')
+    return {
+      ok: true,
+      redoneIntent: snapshot.intent,
+      appliedFiles: out.files,
+      durationMs: out.durationMs,
+      aiUndo: out.aiUndo,
     }
   }
 
@@ -2447,18 +2595,27 @@ class LocalStore {
     if (patch.pageId !== undefined && canvasPages(canvas).some((p) => p.id === patch.pageId)) {
       frame.pageId = patch.pageId
     }
+    const hasBoxChange =
+      (typeof patch.x === 'number' && Number.isFinite(patch.x) && patch.x !== frame.x) ||
+      (typeof patch.y === 'number' && Number.isFinite(patch.y) && patch.y !== frame.y) ||
+      (typeof patch.width === 'number' && Number.isFinite(patch.width) && patch.width !== frame.width) ||
+      (typeof patch.height === 'number' && Number.isFinite(patch.height) && patch.height !== frame.height)
+    if (canvasId === DEFAULT_CANVAS_ID && this.layoutStore && hasBoxChange) {
+      const layoutPath = path.resolve(this.layoutStore.getFilePath())
+      const beforeLayout = existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null
+      this.aiUndo.push(`Resize or move ${frame.name}`, new Map([[layoutPath, beforeLayout]]), {
+        coalesceKey: `ui-layout:${frameId}`,
+        coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+      })
+      this.broadcastAiUndo()
+    }
     if (typeof patch.x === 'number' && Number.isFinite(patch.x)) frame.x = patch.x
     if (typeof patch.y === 'number' && Number.isFinite(patch.y)) frame.y = patch.y
-    if (
-      canvasId === DEFAULT_CANVAS_ID &&
-      this.layoutStore &&
-      ((typeof patch.x === 'number' && Number.isFinite(patch.x)) ||
-        (typeof patch.y === 'number' && Number.isFinite(patch.y)))
-    ) {
-      this.layoutStore.setPosition(frameId, { x: frame.x, y: frame.y }, true)
-    }
     if (typeof patch.width === 'number' && Number.isFinite(patch.width)) frame.width = patch.width
     if (typeof patch.height === 'number' && Number.isFinite(patch.height)) frame.height = patch.height
+    if (canvasId === DEFAULT_CANVAS_ID && this.layoutStore && hasBoxChange) {
+      this.layoutStore.setPosition(frameId, { x: frame.x, y: frame.y, width: frame.width, height: frame.height }, true)
+    }
     if (patch.html !== undefined) {
       const prevHtml = frame.html
       if (canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId) && patch.html !== prevHtml) {
@@ -2788,7 +2945,10 @@ class LocalStore {
     if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.cssChanged) {
       if (intent && intent.trim()) {
         const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
-        this.aiUndo.push(intent, snapshotMap)
+        this.aiUndo.push(intent, snapshotMap, {
+          coalesceKey: `tokens:${intent.trim()}`,
+          coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+        })
         this.broadcastAiUndo()
       }
       await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
@@ -2973,7 +3133,10 @@ class LocalStore {
     ) {
       if (intent && intent.trim()) {
         const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
-        this.aiUndo.push(intent, snapshotMap)
+        this.aiUndo.push(intent, snapshotMap, {
+          coalesceKey: `tokens:${intent.trim()}`,
+          coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+        })
         this.broadcastAiUndo()
       }
       await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())

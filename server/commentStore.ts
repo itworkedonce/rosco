@@ -125,9 +125,12 @@ export async function moveWorkspaceCommentAnchor(
   workspaceRoot: string,
   commentId: string,
   anchor: CommentAnchorInput,
-): Promise<ElementComment | null> {
+): Promise<{ root: ElementComment; updated: ElementComment[] } | null> {
   const comments = readWorkspaceComments(workspaceRoot)
-  const root = comments.find((c) => c.id === commentId && !c.parentId)
+  const target = comments.find((c) => c.id === commentId)
+  if (!target) return null
+  const rootId = target.parentId ?? target.id
+  const root = comments.find((c) => c.id === rootId && !c.parentId)
   if (!root) return null
 
   const applyAnchor = (c: ElementComment): ElementComment => {
@@ -160,16 +163,20 @@ export async function moveWorkspaceCommentAnchor(
   }
 
   let updatedRoot: ElementComment | null = null
+  const updated: ElementComment[] = []
   const next = comments.map((c) => {
     if (c.id === root.id) {
       updatedRoot = applyAnchor(c)
+      updated.push(updatedRoot)
       return updatedRoot
     }
     if (c.parentId === root.id) {
-      return applyAnchor(c)
+      const reply = applyAnchor(c)
+      updated.push(reply)
+      return reply
     }
     return c
   })
   await writeWorkspaceComments(workspaceRoot, next)
-  return updatedRoot
+  return updatedRoot ? { root: updatedRoot, updated } : null
 }

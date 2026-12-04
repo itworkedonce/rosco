@@ -70,20 +70,19 @@ export interface WorkspaceFileEntry {
 
 export const DEFAULT_ENABLED_PLUGINS: readonly string[] = ['responsive-viewport', 'a11y-layout-lens', 'import-studio']
 
-export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['comments', 'webhooks', 'git-sync', 'studio-buddy']
+export const DEFAULT_DISABLED_PLUGINS: readonly string[] = ['webhooks', 'git-sync', 'studio-buddy']
 
 export const FIXED_PLUGIN_ZONES: Readonly<Record<string, PluginZone>> = {
   'responsive-viewport': 'top-bar',
   'a11y-layout-lens': 'top-bar',
   'import-studio': 'top-bar',
   'git-sync': 'top-bar',
-  comments: 'floating',
   webhooks: 'floating',
   'studio-buddy': 'floating',
 }
 
 const DEVELOPER_PLUGINS = new Set<string>(['webhooks', 'git-sync', 'studio-buddy'])
-const OPT_IN_PLUGINS = new Set<string>(['comments', 'webhooks', 'git-sync', 'studio-buddy'])
+const OPT_IN_PLUGINS = new Set<string>(['webhooks', 'git-sync', 'studio-buddy'])
 const SAFE_PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]*$/i
 const CONTRACT_FALLBACK_PATH = fileURLToPath(
   new URL('../packages/plugin-contract/plugin-contract.d.ts', import.meta.url),
@@ -157,6 +156,23 @@ function readIndexMtimeMs(indexPath: string | null): number | null {
 function getBunBuild(): BunBuildRuntimeLike['build'] | undefined {
   const bun = (globalThis as { Bun?: BunBuildRuntimeLike }).Bun
   return typeof bun?.build === 'function' ? bun.build.bind(bun) : undefined
+}
+
+function pluginDefinitionSlice(source: string): string {
+  const namedExport = /export\s+default\s+([A-Za-z_$][\w$]*)\b/.exec(source)
+  if (namedExport?.[1]) {
+    const escaped = namedExport[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const declRe = new RegExp(`(?:const|let|var)\\s+${escaped}(?:\\s*:[^=]+)?\\s*=\\s*\\{`)
+    const declMatch = declRe.exec(source)
+    if (declMatch) {
+      return source.slice(declMatch.index)
+    }
+  }
+  const inlineExport = /export\s+default\s*\{/.exec(source)
+  if (inlineExport) {
+    return source.slice(inlineExport.index)
+  }
+  return source
 }
 
 function extractStringField(source: string, key: string): string | undefined {
@@ -612,13 +628,14 @@ export class PluginHost {
           continue
         }
 
-        const id = extractStringField(source, 'id') || baseId
-        const name = extractStringField(source, 'name') || id
-        const description = extractStringField(source, 'description') || ''
-        const version = extractStringField(source, 'version') || '1.0.0'
-        const contractVersion = extractStringField(source, 'contractVersion') || '1.0'
-        const category = extractCategory(source, id)
-        const zone = resolvePluginZone(id, source)
+        const metaSrc = pluginDefinitionSlice(source)
+        const id = extractStringField(metaSrc, 'id') || baseId
+        const name = extractStringField(metaSrc, 'name') || id
+        const description = extractStringField(metaSrc, 'description') || ''
+        const version = extractStringField(metaSrc, 'version') || '1.0.0'
+        const contractVersion = extractStringField(metaSrc, 'contractVersion') || '1.0'
+        const category = extractCategory(metaSrc, id)
+        const zone = resolvePluginZone(id, metaSrc)
         const enabled = isPluginEnabledInConfig(id, this.config)
 
         const compiled = await compilePluginFileInMemory(absPath, source, this.workspaceRoot)

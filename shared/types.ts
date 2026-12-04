@@ -778,6 +778,7 @@ export type ServerMessage =
       loadedPageIds: string[]
       workspace: WorkspaceInfo
       aiUndo: AiUndoState
+      comments?: ElementComment[]
     }
   | { type: 'ai:undo-state'; aiUndo: AiUndoState }
   | {
@@ -863,6 +864,7 @@ export interface AiUndoEntrySummary {
 
 export interface AiUndoState {
   count: number
+  redoCount?: number
   latest: AiUndoEntrySummary | null
   entries: AiUndoEntrySummary[]
 }
