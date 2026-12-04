@@ -302,12 +302,80 @@ async function exportOutcome(fetched: Promise<Fetched>): Promise<string | null> 
   return result.note ? `${ready} · ${result.note}` : ready
 }
 
-/** Save the frame's document as an .html file — the same text the raw editor
- *  shows, so a draft in progress exports as typed. Nothing to fetch, so it
- *  cannot fail the way the rendered exports can. */
-export function downloadFrameHtml(frame: Frame, html = frame.html): void {
-  /* a file opened by itself: the canvas's token values and component styles go with it */
-  saveBlob(new Blob([composeFrame(html)], { type: 'text/html;charset=utf-8' }), `${frame.name || 'frame'}.html`)
+async function blobToDataUri(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  const mime = blob.type || 'application/octet-stream'
+  return `data:${mime};base64,${btoa(binary)}`
+}
+
+async function inlineClientLocalAssets(html: string): Promise<string> {
+  const matches = new Set<string>()
+  const pattern = /(?:src|poster|data-src|href)=["'](\/(?:a|assets|_preview\/assets)\/[^"'?#]+(?:\?[^"']*)?)["']/gi
+  for (const m of html.matchAll(pattern)) {
+    if (m[1]) matches.add(m[1])
+  }
+  const urlPattern = /url\(\s*(['"]?)(\/(?:a|assets|_preview\/assets)\/[^)'"?#]+(?:\?[^)'"]*)?)\1\s*\)/gi
+  for (const m of html.matchAll(urlPattern)) {
+    if (m[2]) matches.add(m[2])
+  }
+  if (matches.size === 0) return html
+
+  const replacements = new Map<string, string>()
+  await Promise.all(
+    [...matches].map(async (rawUrl) => {
+      try {
+        const res = await fetch(rawUrl, { signal: AbortSignal.timeout(5000) })
+        if (!res.ok) return
+        const dataUri = await blobToDataUri(await res.blob())
+        replacements.set(rawUrl, dataUri)
+      } catch {
+        /* keep original reference if unreachable */
+      }
+    }),
+  )
+  let out = html
+  for (const [rawUrl, dataUri] of replacements) {
+    out = out.split(rawUrl).join(dataUri)
+  }
+  return out
+}
+
+/** Build a standalone self-contained HTML document via the server design engine
+ *  (expanding nested `<doop-use>` slots/`@scope`, inlining full `tokens.css`
+ *  including `@doop-fonts`, and embedding local assets/fonts as data URIs),
+ *  with a client-side fallback when offline. */
+export async function buildStandaloneFrameHtml(frame: Frame, html = frame.html): Promise<string> {
+  try {
+    const res = await fetch(`/api/frames/${encodeURIComponent(frame.id)}/export.html`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (res.ok) {
+      return await res.text()
+    }
+  } catch {
+    /* fall through to client composition fallback */
+  }
+
+  let composed = composeFrame(html)
+  composed = composed.replace(
+    /<link\b[^>]*rel=["'][^"']*stylesheet[^"']*["'][^>]*href=["'][^"']*tokens\.css(?:\?[^"']*)?["'][^>]*>/gi,
+    '',
+  )
+  return inlineClientLocalAssets(composed)
+}
+
+/** Save a self-contained standalone .html file for offline viewing. */
+export async function downloadFrameHtml(frame: Frame, html = frame.html): Promise<void> {
+  const standalone = await buildStandaloneFrameHtml(frame, html)
+  saveBlob(new Blob([standalone], { type: 'text/html;charset=utf-8' }), `${frame.name || 'frame'}.html`)
 }
 
 /** Render and download a frame export, reporting through the canvas toast:

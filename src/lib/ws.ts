@@ -385,12 +385,21 @@ function handle(msg: ServerMessage) {
       s.bumpTokenTick()
       if (msg.actor.clientId !== me) s.flash(msg.frame.id, msg.actor.color)
       break
-    case 'frame:updated':
+    case 'frame:updated': {
+      const held = s.canvas?.frames.find((f) => f.id === msg.frame.id)
+      // Suppress self-echoes when the local client already holds an equally recent or newer version.
+      if (msg.actor.clientId === me && !msg.rerender && held && held.updatedAt >= msg.frame.updatedAt) {
+        break
+      }
+      if (held && typeof msg.frame.updatedAt === 'number' && msg.frame.updatedAt < held.updatedAt && !msg.rerender) {
+        break
+      }
       s.upsertFrame(msg.frame)
       s.bumpTokenTick()
       /* during a live stream the marching border replaces per-chunk flashes */
       if (msg.actor.clientId !== me && !s.streams[msg.frame.id]) s.flash(msg.frame.id, msg.actor.color)
       break
+    }
     case 'frame:streaming':
       s.setStream(msg.frameId, msg.active ? msg.actor : null)
       break

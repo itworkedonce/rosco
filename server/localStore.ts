@@ -5,6 +5,7 @@ import { stringify as yamlStringify } from 'yaml'
 import {
   AiUndoRingBuffer,
   DEFAULT_UI_DEBOUNCE_MS,
+  DEFAULT_UNDO_COALESCE_WINDOW_MS,
   DebouncedHashGuardedWriter,
   DesignEngine,
   STARTER_ARTIFACT_HTML,
@@ -18,6 +19,7 @@ import {
   initializeStarterWorkspace,
   inspectWorkspaceReadiness,
   renderPreviewDocument,
+  renderStandaloneDocument,
   type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
@@ -99,6 +101,8 @@ import { readWorkspaceRegistry, recordRecentWorkspace } from './workspaceRegistr
 import {
   buildManagedFontsCssBlock,
   deleteWorkspaceFont,
+  fontMimeFromFilename,
+  fontsAssetsDir,
   readWorkspaceFonts,
   setWorkspaceGoogleFonts,
   uploadWorkspaceFont,
@@ -210,14 +214,14 @@ class LocalStore {
   private assets = new Map<string, StoredAsset>()
   private engine: DesignEngine | null = null
   private engineUnsub: (() => void) | null = null
-  private broadcastListeners = new Set<(canvasId: string, msg: ServerMessage) => void>()
+  private broadcastListeners = new Set<(canvasId: string, msg: ServerMessage, exceptClientId?: string) => void>()
   private workspaceChangeListeners = new Set<(workspaceRoot: string) => void>()
   private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
   private aiUndo = new AiUndoRingBuffer(20)
   private debouncedWriter: DebouncedHashGuardedWriter | null = null
   private layoutStore: LayoutStore | null = null
 
-  onBroadcast(listener: (canvasId: string, msg: ServerMessage) => void): () => void {
+  onBroadcast(listener: (canvasId: string, msg: ServerMessage, exceptClientId?: string) => void): () => void {
     this.broadcastListeners.add(listener)
     return () => {
       this.broadcastListeners.delete(listener)
@@ -235,9 +239,9 @@ class LocalStore {
     this.registryPathOverride = overridePath.trim()
   }
 
-  private emitBroadcast(canvasId: string, msg: ServerMessage): void {
+  private emitBroadcast(canvasId: string, msg: ServerMessage, exceptClientId?: string): void {
     for (const listener of this.broadcastListeners) {
-      listener(canvasId, msg)
+      listener(canvasId, msg, exceptClientId)
     }
   }
 
@@ -1087,6 +1091,110 @@ class LocalStore {
     })
   }
 
+  private resolveLocalAssetDataUri(rawUrl: string): string | null {
+    const trimmed = rawUrl.trim()
+    if (!trimmed || /^(?:data:|https?:|mailto:|tel:|javascript:|#)/i.test(trimmed)) {
+      return null
+    }
+    const cleanPath = trimmed.split(/[?#]/, 1)[0] ?? ''
+    if (!cleanPath) return null
+
+    // 1. In-memory uploaded asset route (/a/:id)
+    const aMatch = /^\/a\/([^/]+)$/.exec(cleanPath)
+    if (aMatch) {
+      const asset = this.getAsset(aMatch[1]!)
+      if (!asset) return null
+      return `data:${asset.mime};base64,${Buffer.from(asset.bytes).toString('base64')}`
+    }
+
+    // 2. Workspace custom font (/assets/fonts/:name, /_preview/assets/fonts/:name, ./assets/fonts/:name, ../assets/fonts/:name)
+    const fontMatch = /^(?:\.\.?\/|\/_preview\/|\/)?assets\/fonts\/([^/]+)$/.exec(cleanPath)
+    if (fontMatch) {
+      let decoded = fontMatch[1]!
+      try {
+        decoded = decodeURIComponent(decoded)
+      } catch {
+        /* keep raw */
+      }
+      const safeName = path.basename(decoded)
+      if (!safeName || safeName !== decoded || safeName.includes('..')) return null
+      const mime = fontMimeFromFilename(safeName)
+      if (!mime) return null
+      const fontsDir = fontsAssetsDir(this.workspaceRoot)
+      const absPath = path.resolve(fontsDir, safeName)
+      if (!absPath.startsWith(fontsDir + path.sep) || !existsSync(absPath)) return null
+      try {
+        if (!statSync(absPath).isFile()) return null
+        const buf = readFileSync(absPath)
+        return `data:${mime};base64,${buf.toString('base64')}`
+      } catch {
+        return null
+      }
+    }
+
+    // 3. Workspace asset (/assets/:name, /_preview/assets/:name, ./assets/:name, ../assets/:name)
+    const assetMatch = /^(?:\.\.?\/|\/_preview\/|\/)?assets\/([^/]+)$/.exec(cleanPath)
+    if (assetMatch) {
+      let decoded = assetMatch[1]!
+      try {
+        decoded = decodeURIComponent(decoded)
+      } catch {
+        /* keep raw */
+      }
+      const safeName = path.basename(decoded)
+      if (!safeName || safeName !== decoded || safeName.includes('..')) return null
+      const ext = path.extname(safeName).toLowerCase()
+      const mime =
+        ext === '.png'
+          ? 'image/png'
+          : ext === '.jpg' || ext === '.jpeg'
+            ? 'image/jpeg'
+            : ext === '.webp'
+              ? 'image/webp'
+              : ext === '.svg'
+                ? 'image/svg+xml'
+                : ext === '.gif'
+                  ? 'image/gif'
+                  : 'application/octet-stream'
+      const assetsDir = path.resolve(this.workspaceRoot, 'assets')
+      const absPath = path.resolve(assetsDir, safeName)
+      if (!absPath.startsWith(assetsDir + path.sep) || !existsSync(absPath)) return null
+      try {
+        if (!statSync(absPath).isFile()) return null
+        const buf = readFileSync(absPath)
+        return `data:${mime};base64,${buf.toString('base64')}`
+      } catch {
+        return null
+      }
+    }
+
+    return null
+  }
+
+  exportStandaloneHtml(frameId: string, overrideHtml?: string): string | null {
+    const frame = this.getFrame(frameId)
+    const entry = this.engine?.getArtifactEntry(frameId)
+    const html = overrideHtml ?? frame?.html ?? entry?.html
+    if (html === undefined) return null
+    const fonts = readWorkspaceFonts(this.workspaceRoot)
+    const resolveAssetDataUri = (rawUrl: string) => this.resolveLocalAssetDataUri(rawUrl)
+    if (this.engine) {
+      return this.engine.exportStandaloneHtml(frameId, {
+        overrideHtml: html,
+        fonts,
+        resolveAssetDataUri,
+      })
+    }
+    return renderStandaloneDocument({
+      html,
+      tokensCss: '',
+      components: new Map(),
+      ...(fonts.googleFonts.length ? { googleFonts: fonts.googleFonts } : {}),
+      ...(fonts.customFonts.length ? { customFonts: fonts.customFonts } : {}),
+      resolveAssetDataUri,
+    })
+  }
+
   /* ---- Fonts ---- */
 
   getFontsState(): WorkspaceFontsState {
@@ -1869,7 +1977,7 @@ class LocalStore {
 
   async uiEditFrame(
     frameId: string,
-    input: UpdateFramePatch & { baseHash?: string | null; flush?: boolean },
+    input: UpdateFramePatch & { baseHash?: string | null; flush?: boolean; clientId?: string },
   ): Promise<{ ok: boolean; frame?: Frame; write?: DebouncedWriteResult; error?: string }> {
     const canvasId = this.frameIndex.get(frameId)
     if (!canvasId) return { ok: false, error: 'frame not found' }
@@ -1878,6 +1986,7 @@ class LocalStore {
     const frame = canvas.frames.find((candidate) => candidate.id === frameId)
     if (!frame) return { ok: false, error: 'frame not found' }
 
+    const prevHtml = frame.html
     const now = Date.now()
     if (input.name !== undefined) frame.name = input.name
     if (typeof input.x === 'number' && Number.isFinite(input.x)) frame.x = input.x
@@ -1885,6 +1994,19 @@ class LocalStore {
     if (typeof input.width === 'number' && Number.isFinite(input.width)) frame.width = input.width
     if (typeof input.height === 'number' && Number.isFinite(input.height)) frame.height = input.height
     if (input.html !== undefined) {
+      if (canvasId === DEFAULT_CANVAS_ID && this.engine && input.html !== prevHtml) {
+        const entry = this.engine.getArtifactEntry(frameId)
+        if (entry) {
+          const beforeContent = existsSync(entry.artifact.htmlPath)
+            ? readFileSync(entry.artifact.htmlPath, 'utf8')
+            : prevHtml
+          this.aiUndo.push(`Edit ${frame.name}`, new Map([[entry.artifact.htmlPath, beforeContent]]), {
+            coalesceKey: `ui-edit:frame:${frameId}`,
+            coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+          })
+          this.broadcastAiUndo()
+        }
+      }
       frame.html = input.html
       if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
         const entry = this.engine.getArtifactEntry(frameId)
@@ -1898,11 +2020,16 @@ class LocalStore {
     frame.updatedBy = DEFAULT_ACTOR_NAME
     canvas.updatedAt = now
 
-    this.emitBroadcast(canvasId, {
-      type: 'frame:updated',
-      frame,
-      actor: ENGINE_ACTOR,
-    })
+    const clientId = typeof input.clientId === 'string' && input.clientId.trim() ? input.clientId.trim() : undefined
+    this.emitBroadcast(
+      canvasId,
+      {
+        type: 'frame:updated',
+        frame,
+        actor: clientId ? { ...ENGINE_ACTOR, clientId } : ENGINE_ACTOR,
+      },
+      clientId,
+    )
 
     if (input.html !== undefined && canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter) {
       const entry = this.engine.getArtifactEntry(frameId)
@@ -1925,8 +2052,21 @@ class LocalStore {
 
   async uiEditToken(
     canvasId: string,
-    input: { name: string; value: string; theme?: string; baseHash?: string | null; flush?: boolean },
+    input: {
+      name: string
+      value: string
+      theme?: string
+      baseHash?: string | null
+      flush?: boolean
+      clientId?: string
+    },
   ): Promise<{ ok: boolean; tokens?: DesignToken[]; write?: DebouncedWriteResult; error?: string }> {
+    const beforeCss =
+      canvasId === DEFAULT_CANVAS_ID && this.engine
+        ? existsSync(this.engine.tokensCssPath)
+          ? readFileSync(this.engine.tokensCssPath, 'utf8')
+          : this.engine.getTokensCss()
+        : null
     const out = this.applySetToken(
       canvasId,
       input.name,
@@ -1937,13 +2077,27 @@ class LocalStore {
     if (out.result.result === 'error') {
       return { ok: false, error: out.result.message }
     }
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine && out.cssChanged) {
+      this.aiUndo.push(`Edit token ${input.name}`, new Map([[this.engine.tokensCssPath, beforeCss]]), {
+        coalesceKey: `ui-edit:tokens:${canvasId}`,
+        coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+      })
+      this.broadcastAiUndo()
+    }
+
     const canvas = this.canvases.get(canvasId)
-    this.emitBroadcast(canvasId, {
-      type: 'tokens',
-      tokens: out.tokens,
-      themes: canvas?.tokenThemes ?? [],
-      actor: ENGINE_ACTOR,
-    })
+    const clientId = typeof input.clientId === 'string' && input.clientId.trim() ? input.clientId.trim() : undefined
+    this.emitBroadcast(
+      canvasId,
+      {
+        type: 'tokens',
+        tokens: out.tokens,
+        themes: canvas?.tokenThemes ?? [],
+        actor: clientId ? { ...ENGINE_ACTOR, clientId } : ENGINE_ACTOR,
+      },
+      clientId,
+    )
 
     if (canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter && out.cssChanged) {
       const write = await this.debouncedWriter.schedule({
@@ -2310,7 +2464,10 @@ class LocalStore {
       if (canvasId === DEFAULT_CANVAS_ID && this.engine?.getArtifact(frameId) && patch.html !== prevHtml) {
         const artifact = this.engine.getArtifact(frameId)!
         const beforeContent = existsSync(artifact.htmlPath) ? readFileSync(artifact.htmlPath, 'utf8') : prevHtml
-        this.aiUndo.push(`Edit ${frame.name}`, new Map([[artifact.htmlPath, beforeContent]]))
+        this.aiUndo.push(`Edit ${frame.name}`, new Map([[artifact.htmlPath, beforeContent]]), {
+          coalesceKey: `ui-frame:${frameId}`,
+          coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+        })
         this.broadcastAiUndo()
       }
       frame.html = patch.html

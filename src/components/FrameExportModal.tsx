@@ -58,7 +58,7 @@ export function FrameExportModal({
      Inspector's image export could start from */
   function downloadHtml() {
     trackExport('html', 1, 'frame_menu')
-    downloadFrameHtml(frame)
+    void downloadFrameHtml(frame)
     onClose()
   }
 

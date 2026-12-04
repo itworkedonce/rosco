@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import path from 'node:path'
 import { flushFileToDisk } from '../packages/design-engine/src/index.ts'
+import { MAX_UI_THEME_BYTES as SHARED_MAX_UI_THEME_BYTES, sanitizeUiThemeCss } from '../shared/uiThemeSanitize.ts'
 
-export const MAX_UI_THEME_BYTES = 256 * 1024
+export const MAX_UI_THEME_BYTES = SHARED_MAX_UI_THEME_BYTES
 export const UI_THEME_RELATIVE_PATH = '.canvas/ui-theme.css'
 
 const WATCH_DEBOUNCE_MS = 40
@@ -58,13 +59,14 @@ export function readUiTheme(workspaceRoot: string): UiThemeState {
     if (!stat.isFile()) {
       return emptyUiThemeState()
     }
-    const css = readFileSync(filePath, 'utf8')
+    const rawCss = readFileSync(filePath, 'utf8')
+    const sanitized = sanitizeUiThemeCss(rawCss)
     return {
       exists: true,
-      css,
+      css: sanitized.css,
       path: UI_THEME_RELATIVE_PATH,
       updatedAt: Math.round(stat.mtimeMs),
-      hash: computeUiThemeHash(css),
+      hash: computeUiThemeHash(sanitized.css),
     }
   } catch {
     return emptyUiThemeState()
@@ -76,8 +78,9 @@ export async function writeUiTheme(workspaceRoot: string, css: string): Promise<
   if (css.trim() === '') {
     return deleteUiTheme(workspaceRoot)
   }
+  const sanitized = sanitizeUiThemeCss(css)
   const filePath = uiThemePath(workspaceRoot)
-  await flushFileToDisk(filePath, css)
+  await flushFileToDisk(filePath, sanitized.css)
   return readUiTheme(workspaceRoot)
 }
 

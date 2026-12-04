@@ -25,7 +25,7 @@ import type { PluginSummary, PluginZone, TokenUsageEntry } from '../../shared/ty
 import { api, errorMessage } from '../lib/api'
 import { buildFallbackDomTree, buildFrameDomIndex, type FrameDomIndex } from '../lib/domTreeResolver'
 import { computedStyles, inspectElement } from '../lib/frameBridge'
-import { ActiveTabContextGate } from '../lib/pluginMessageGate'
+import { ActiveTabContextGate, PluginBridgeRateLimiter } from '../lib/pluginMessageGate'
 import { PLUGIN_SHELL_CSS } from '../lib/pluginShellCss'
 import { useStore } from '../lib/store'
 import { useTheme } from '../lib/theme'
@@ -123,6 +123,25 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
   let callSeq = 0;
   const pendingCalls = new Map();
   const root = document.getElementById('plugin-root');
+
+  function reportSandboxError(err) {
+    const message = err instanceof Error ? err.stack || err.message : String(err);
+    if (root) {
+      root.innerHTML =
+        '<pre style="color:var(--accent-ink);white-space:pre-wrap;font-size:11px">' +
+        message.replace(/&/g, '&amp;').replace(/</g, '&lt;') +
+        '</pre>';
+    }
+    parent.postMessage({ source: 'sc-plugin-host', pluginId, type: 'error', error: message }, '*');
+  }
+
+  window.addEventListener('error', (event) => {
+    reportSandboxError(event.error || event.message || 'Plugin runtime error');
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    reportSandboxError(event.reason || 'Unhandled plugin promise rejection');
+  });
 
   function callHost(action, payload) {
     const callId = pluginId + ':' + String(++callSeq);
@@ -333,6 +352,7 @@ export function PluginDock({
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map())
   const bundleCacheRef = useRef<Map<string, string>>(new Map())
   const gateRef = useRef<ActiveTabContextGate<PluginContext> | null>(null)
+  const rateLimiterRef = useRef<PluginBridgeRateLimiter | null>(null)
   const latestCtxRef = useRef<PluginContext | null>(null)
   const overlayOwnerRef = useRef<string | null>(null)
   const [initialDark] = useState(isDark)
@@ -342,6 +362,13 @@ export function PluginDock({
       gateRef.current = new ActiveTabContextGate<PluginContext>()
     }
     return gateRef.current
+  }, [])
+
+  const getRateLimiter = useCallback((): PluginBridgeRateLimiter => {
+    if (!rateLimiterRef.current) {
+      rateLimiterRef.current = new PluginBridgeRateLimiter(60, 1000)
+    }
+    return rateLimiterRef.current
   }, [])
 
   const sendRenderToFrame = useCallback((pluginId: string, ctx: PluginContext): void => {
@@ -1152,6 +1179,10 @@ export function PluginDock({
       } | null
       if (!data || data.source !== 'sc-plugin-host' || typeof data.pluginId !== 'string') return
       const pid = data.pluginId
+      const expectedWin = iframeRefs.current.get(pid)?.contentWindow
+      if (!expectedWin || ev.source !== expectedWin) return
+      if (ev.origin !== 'null' && ev.origin !== window.location.origin) return
+
       if (data.type === 'error' && typeof data.error === 'string') {
         setRuntimeErrors((prev) => ({ ...prev, [pid]: data.error! }))
       } else if (data.type === 'ready') {
@@ -1163,6 +1194,15 @@ export function PluginDock({
         })
       } else if (data.type === 'bridge-call' && typeof data.callId === 'string' && typeof data.action === 'string') {
         const callId = data.callId
+        if (!getRateLimiter().allow(pid)) {
+          const errMsg = 'Plugin bridge rate limit exceeded (max 60 messages/sec).'
+          setRuntimeErrors((prev) => ({ ...prev, [pid]: errMsg }))
+          expectedWin.postMessage(
+            { target: 'sc-plugin-frame', pluginId: pid, type: 'bridge-result', callId, ok: false, error: errMsg },
+            '*',
+          )
+          return
+        }
         void executeBridgeAction(pid, data.action, data.payload ?? {})
           .then((result) => {
             iframeRefs.current
@@ -1182,6 +1222,13 @@ export function PluginDock({
               )
           })
       } else if (data.type === 'patch' && data.patch) {
+        if (!getRateLimiter().allow(pid)) {
+          setRuntimeErrors((prev) => ({
+            ...prev,
+            [pid]: 'Plugin bridge rate limit exceeded (max 60 messages/sec).',
+          }))
+          return
+        }
         void handlePatch(pid, data.patch).catch((err: unknown) => {
           onNotice?.(errorMessage(err, 'Plugin patch failed'))
         })
@@ -1193,6 +1240,7 @@ export function PluginDock({
   }, [
     canvasId,
     domIndexByFrame,
+    getRateLimiter,
     onNotice,
     refreshEngineState,
     setLastTelemetry,
@@ -1203,6 +1251,7 @@ export function PluginDock({
   async function handleReloadPlugins(): Promise<void> {
     bundleCacheRef.current.clear()
     getGate().reset()
+    getRateLimiter().reset()
     setBundleEpoch((prev) => prev + 1)
     setRuntimeErrors({})
     try {

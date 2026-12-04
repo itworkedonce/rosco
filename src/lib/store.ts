@@ -678,10 +678,12 @@ export const useStore = create<State>((set, get) => ({
   upsertFrame: (wire) =>
     set((s) => {
       if (!s.canvas || wire.canvasId !== s.canvas.id) return {}
-      const f = newestRendering(
-        withHtml(asSource(wire, s.canvas.components), s.canvas),
-        s.canvas.frames.find((x) => x.id === wire.id),
-      )
+      const held = s.canvas.frames.find((x) => x.id === wire.id)
+      // Reject stale out-of-order updates: an older `updatedAt` never overwrites a newer held frame.
+      if (held && typeof wire.updatedAt === 'number' && wire.updatedAt < held.updatedAt) {
+        return {}
+      }
+      const f = newestRendering(withHtml(asSource(wire, s.canvas.components), s.canvas), held)
       const frames = sortByStack(
         s.canvas.frames.some((x) => x.id === f.id)
           ? s.canvas.frames.map((x) => (x.id === f.id ? f : x))

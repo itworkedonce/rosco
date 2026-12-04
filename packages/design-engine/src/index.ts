@@ -1,4 +1,10 @@
-export { AiUndoRingBuffer, DEFAULT_AI_UNDO_CAPACITY, type AiUndoSnapshot } from './aiUndo.ts'
+export {
+  AiUndoRingBuffer,
+  DEFAULT_AI_UNDO_CAPACITY,
+  DEFAULT_UNDO_COALESCE_WINDOW_MS,
+  type AiUndoPushOptions,
+  type AiUndoSnapshot,
+} from './aiUndo.ts'
 export {
   DEFAULT_UI_DEBOUNCE_MS,
   DebouncedHashGuardedWriter,
@@ -30,8 +36,11 @@ export {
   expandFlatComponents,
   indexElementsByDoopId,
   renderPreviewDocument,
+  renderStandaloneDocument,
   stampDeterministicIds,
+  type ExpandComponentsOptions,
   type RenderPreviewOptions,
+  type RenderStandaloneOptions,
 } from './renderer.ts'
 export {
   STARTER_ARTIFACT_HTML,
