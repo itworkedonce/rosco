@@ -27,7 +27,7 @@ import type { CustomFont } from '../../../shared/fonts.ts'
 import { fastContentHash, flushFileToDisk } from './fastIo.ts'
 import { checkTokens, type TokenLintResult } from './linter.ts'
 import { applyBatchDomPatch, applyDomPatch } from './patcher.ts'
-import { renderPreviewDocument } from './renderer.ts'
+import { renderPreviewDocument, renderStandaloneDocument } from './renderer.ts'
 import {
   TokenUsageIndex,
   diffSessionTokens,
@@ -501,6 +501,30 @@ export class DesignEngine {
     return this.components
   }
 
+  private componentDependencyClosure(targetTag: string): Set<string> {
+    const affected = new Set<string>([targetTag.toLowerCase()])
+    let added = true
+    while (added) {
+      added = false
+      for (const [compTag, compHtml] of this.components) {
+        if (affected.has(compTag)) continue
+        const lower = compHtml.toLowerCase()
+        for (const dep of affected) {
+          if (
+            lower.includes(`<${dep}`) ||
+            lower.includes(`component="${dep}"`) ||
+            lower.includes(`component='${dep}'`)
+          ) {
+            affected.add(compTag)
+            added = true
+            break
+          }
+        }
+      }
+    }
+    return affected
+  }
+
   getComponentPath(tag: string): string {
     return path.join(this.componentsDir, `${tag.toLowerCase()}.html`)
   }
@@ -551,6 +575,28 @@ export class DesignEngine {
       ...(fonts?.customFonts?.length ? { customFonts: fonts.customFonts } : {}),
       includeRuntime: true,
       includeLiveWs: true,
+    })
+  }
+
+  exportStandaloneHtml(
+    frameId: string,
+    opts?: {
+      overrideHtml?: string
+      fonts?: { googleFonts?: readonly string[]; customFonts?: readonly CustomFont[] }
+      resolveAssetDataUri?: (rawUrl: string) => string | null
+    },
+  ): string | null {
+    const entry = this.artifacts.get(frameId)
+    const html = opts?.overrideHtml ?? entry?.html
+    if (html === undefined) return null
+    return renderStandaloneDocument({
+      html,
+      tokensCss: this.tokensCss,
+      ...(this.sessionOverrideCss ? { sessionOverrideCss: this.sessionOverrideCss } : {}),
+      components: this.components,
+      ...(opts?.fonts?.googleFonts?.length ? { googleFonts: opts.fonts.googleFonts } : {}),
+      ...(opts?.fonts?.customFonts?.length ? { customFonts: opts.fonts.customFonts } : {}),
+      ...(opts?.resolveAssetDataUri ? { resolveAssetDataUri: opts.resolveAssetDataUri } : {}),
     })
   }
 
@@ -1016,8 +1062,18 @@ export class DesignEngine {
       if (this.isSelfWrite(absPath, content)) return
       this.components.set(tag, content)
       this.emit({ type: 'components:updated', tag })
+      const affectedTags = this.componentDependencyClosure(tag)
       for (const entry of this.artifacts.values()) {
-        if (entry.html.toLowerCase().includes(`<${tag}`)) {
+        const lowerHtml = entry.html.toLowerCase()
+        if (
+          [...affectedTags].some(
+            (dep) =>
+              lowerHtml.includes(`<${dep}`) ||
+              lowerHtml.includes(`component="${dep}"`) ||
+              lowerHtml.includes(`component='${dep}'`) ||
+              lowerHtml.includes(`data-doop-instance="${dep}"`),
+          )
+        ) {
           this.emit({ type: 'artifact:upserted', artifact: entry.artifact, html: entry.html })
         }
       }

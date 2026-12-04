@@ -6,11 +6,19 @@ export interface AiUndoSnapshot {
   id: string
   intent: string
   timestamp: number
+  /** Optional key for coalescing rapid burst UI edits into a single pre-burst snapshot. */
+  coalesceKey?: string
   /** Previous content per resolved file path; `null` indicates the file did not exist before the edit. */
   files: Map<string, string | null>
 }
 
+export interface AiUndoPushOptions {
+  coalesceKey?: string
+  coalesceWindowMs?: number
+}
+
 export const DEFAULT_AI_UNDO_CAPACITY = 20
+export const DEFAULT_UNDO_COALESCE_WINDOW_MS = 800
 
 /** Capped in-memory ring buffer storing intent-labeled pre-edit file snapshots for instant atomic rollback. */
 export class AiUndoRingBuffer {
@@ -22,17 +30,35 @@ export class AiUndoRingBuffer {
     this.maxEntries = Math.max(1, maxEntries)
   }
 
-  push(intent: string, files: Map<string, string | null>): AiUndoSnapshot {
-    this.seq += 1
+  push(intent: string, files: Map<string, string | null>, options?: AiUndoPushOptions): AiUndoSnapshot {
+    const now = Date.now()
     const cleanIntent = intent.trim() || 'AI design update'
     const normalizedFiles = new Map<string, string | null>()
     for (const [filePath, before] of files) {
       normalizedFiles.set(path.resolve(filePath), before)
     }
+
+    const coalesceKey = options?.coalesceKey?.trim() || undefined
+    const coalesceWindowMs = options?.coalesceWindowMs ?? DEFAULT_UNDO_COALESCE_WINDOW_MS
+    const latest = this.entries[this.entries.length - 1]
+    if (coalesceKey && latest && latest.coalesceKey === coalesceKey && now - latest.timestamp <= coalesceWindowMs) {
+      for (const [resolvedPath, before] of normalizedFiles) {
+        // Keep the original pre-burst snapshot for any file already captured in this burst.
+        if (!latest.files.has(resolvedPath)) {
+          latest.files.set(resolvedPath, before)
+        }
+      }
+      latest.intent = cleanIntent
+      latest.timestamp = now
+      return latest
+    }
+
+    this.seq += 1
     const snapshot: AiUndoSnapshot = {
-      id: `ai-${Date.now()}-${this.seq}`,
+      id: `ai-${now}-${this.seq}`,
       intent: cleanIntent,
-      timestamp: Date.now(),
+      timestamp: now,
+      ...(coalesceKey ? { coalesceKey } : {}),
       files: normalizedFiles,
     }
     this.entries.push(snapshot)
@@ -46,6 +72,7 @@ export class AiUndoRingBuffer {
     intent: string,
     absPaths: readonly string[],
     readKnown?: (resolvedPath: string) => string | undefined,
+    options?: AiUndoPushOptions,
   ): AiUndoSnapshot {
     const files = new Map<string, string | null>()
     for (const rawPath of absPaths) {
@@ -58,7 +85,7 @@ export class AiUndoRingBuffer {
         files.set(resolved, existsSync(resolved) ? readFileSync(resolved, 'utf8') : null)
       }
     }
-    return this.push(intent, files)
+    return this.push(intent, files, options)
   }
 
   peek(): AiUndoEntrySummary | null {

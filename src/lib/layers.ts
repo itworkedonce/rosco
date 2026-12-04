@@ -537,11 +537,44 @@ export interface FlowPlacement {
 }
 
 /* what pins an element in place, which a slot in a flow replaces */
-const PLACEMENT_PROPS = ['position', 'inset', 'left', 'top', 'right', 'bottom', 'translate', 'float', 'z-index']
+const PLACEMENT_PROPS = [
+  'position',
+  'inset',
+  'inset-block',
+  'inset-inline',
+  'left',
+  'top',
+  'right',
+  'bottom',
+  'translate',
+  'float',
+  'z-index',
+]
+
+function stripInlineFlowOffsets(style: CSSStyleDeclaration, el?: Element): boolean {
+  const pos = style.getPropertyValue('position').trim().toLowerCase()
+  const wasFloating = pos === 'absolute' || pos === 'fixed'
+  for (const name of PLACEMENT_PROPS) {
+    if (name === 'z-index' && !wasFloating) continue
+    style.removeProperty(name)
+  }
+  if (el && holdsPlaced(el)) style.setProperty('position', 'relative')
+  return wasFloating
+}
 
 function placeInFlow(style: CSSStyleDeclaration, flow: FlowPlacement, el?: Element) {
   if (flow.absolute) {
-    for (const name of ['inset', 'right', 'bottom', 'translate', 'order', 'flex-shrink', 'float'])
+    for (const name of [
+      'inset',
+      'inset-block',
+      'inset-inline',
+      'right',
+      'bottom',
+      'translate',
+      'order',
+      'flex-shrink',
+      'float',
+    ])
       style.removeProperty(name)
     style.setProperty('position', 'absolute')
     style.setProperty('left', `${flow.absolute.left}px`)
@@ -553,19 +586,20 @@ function placeInFlow(style: CSSStyleDeclaration, flow: FlowPlacement, el?: Eleme
     else style.setProperty('order', flow.order)
   }
   if (flow.fromFlow) {
-    style.removeProperty('translate')
+    const wasFloating = stripInlineFlowOffsets(style, el)
     if (flow.orderChanged) order()
+    if (wasFloating && flow.flexItem) style.setProperty('flex-shrink', '0')
     return
   }
   if (style.getPropertyValue('position')) {
     /* placed by its own inline styles: dropping them puts it in the flow,
        positioned still when it holds layers placed absolute in it */
-    for (const name of PLACEMENT_PROPS) style.removeProperty(name)
-    if (el && holdsPlaced(el)) style.setProperty('position', 'relative')
+    stripInlineFlowOffsets(style, el)
     order()
     if (flow.flexItem) style.setProperty('flex-shrink', '0')
     return
   }
+  stripInlineFlowOffsets(style, el)
   // Placed by a stylesheet: override it. Relative positioning also preserves
   // the containing block for positioned descendants.
   for (const [name, value] of Object.entries({

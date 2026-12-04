@@ -147,16 +147,24 @@ export const api = {
       body: file,
     }),
   deleteFont: (id: string) => req<{ ok: boolean }>(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  copilotChat: (input: { url: string; headers?: Record<string, string>; body: string }) =>
+  copilotChat: (
+    input: { url: string; headers?: Record<string, string>; body: string; timeoutMs?: number },
+    options?: { signal?: AbortSignal },
+  ) =>
     req<{ ok: boolean; status: number; contentType: string; body: string }>('/api/copilot/chat', {
       method: 'POST',
       body: JSON.stringify(input),
+      ...(options?.signal ? { signal: options.signal } : {}),
     }),
-  copilotPing: (url: string) =>
-    req<{ ok: boolean; reachable: boolean; latencyMs: number; status?: number; error?: string }>('/api/copilot/ping', {
-      method: 'POST',
-      body: JSON.stringify({ url }),
-    }),
+  copilotPing: (url: string, options?: { signal?: AbortSignal }) =>
+    req<{ ok: boolean; reachable: boolean; latencyMs: number; status?: number; timedOut?: boolean; error?: string }>(
+      '/api/copilot/ping',
+      {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      },
+    ),
   getUiTheme: () => req<{ exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme'),
   saveUiTheme: (css: string) =>
     req<{ ok: boolean; exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme', {
@@ -333,7 +341,7 @@ export const api = {
       `/api/frames/${encodeURIComponent(frameId)}/ui-edit`,
       {
         method: 'POST',
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, actor: actor() }),
       },
     ),
   debouncedTokenEdit: (
@@ -344,7 +352,7 @@ export const api = {
       `/api/canvases/${encodeURIComponent(canvasId)}/tokens/ui-edit`,
       {
         method: 'POST',
-        body: JSON.stringify(input),
+        body: JSON.stringify({ ...input, actor: actor() }),
       },
     ),
   getComputedBounds: (frameId: string, opts?: { width?: number; height?: number; timeoutMs?: number }) =>
@@ -435,10 +443,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  pluginFetch: (input: { url: string; method?: string; headers?: Record<string, string>; body?: string }) =>
+  pluginFetch: (
+    input: { url: string; method?: string; headers?: Record<string, string>; body?: string },
+    options?: { signal?: AbortSignal },
+  ) =>
     req<{ ok: boolean; status: number; contentType: string; body: string }>('/api/plugins/fetch', {
       method: 'POST',
       body: JSON.stringify(input),
+      ...(options?.signal ? { signal: options.signal } : {}),
     }),
   pluginBundle: (entryPath: string) =>
     req<{ ok: boolean; code: string }>('/api/plugins/bundle', {

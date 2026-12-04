@@ -241,6 +241,88 @@ function serializeStyleMap(map: Map<string, string>): string {
   return [...map.entries()].map(([k, v]) => `${k}: ${v}`).join('; ')
 }
 
+const FLOW_RESET_PROPS = [
+  'inset',
+  'inset-block',
+  'inset-inline',
+  'left',
+  'top',
+  'right',
+  'bottom',
+  'translate',
+  'float',
+]
+
+function stripAbsolutePlacementStyles(el: DefaultTreeAdapterTypes.Element): void {
+  const styleMap = parseStyleMap(getAttr(el, 'style'))
+  if (styleMap.size === 0) return
+  const pos = (styleMap.get('position') ?? '').toLowerCase()
+  const wasFloating = pos === 'absolute' || pos === 'fixed'
+  if (wasFloating) {
+    styleMap.delete('position')
+    styleMap.delete('z-index')
+  }
+  for (const prop of FLOW_RESET_PROPS) {
+    styleMap.delete(prop)
+  }
+  const nextStyle = serializeStyleMap(styleMap)
+  if (nextStyle) setAttr(el, 'style', nextStyle)
+  else removeAttr(el, 'style')
+}
+
+function collectCssText(root: DefaultTreeAdapterTypes.ParentNode): string {
+  const parts: string[] = []
+  for (const child of root.childNodes) {
+    if (!isElementNode(child)) continue
+    if (child.tagName.toLowerCase() === 'style') {
+      for (const n of child.childNodes) {
+        if (isTextNode(n)) parts.push(n.value)
+      }
+    } else {
+      parts.push(collectCssText(child))
+    }
+  }
+  return parts.join('\n')
+}
+
+function selectorMatchesSimple(el: DefaultTreeAdapterTypes.Element, selectorPart: string): boolean {
+  const s = selectorPart.trim()
+  if (!s) return false
+  const tag = el.tagName.toLowerCase()
+  const id = getAttr(el, 'id') ?? ''
+  const classes = new Set((getAttr(el, 'class') ?? '').split(/\s+/).filter(Boolean))
+  // Match simple selectors like `div`, `.row`, `#main`, `div.row`
+  const tokenRe = /^(?:([a-zA-Z0-9-]+))?(?:#([a-zA-Z0-9_-]+))?(?:\.([a-zA-Z0-9_-]+))*$/
+  if (!tokenRe.test(s)) return false
+  const tagMatch = /^([a-zA-Z0-9-]+)/.exec(s)
+  if (tagMatch && tagMatch[1]!.toLowerCase() !== tag) return false
+  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(s)
+  if (idMatch && idMatch[1] !== id) return false
+  for (const cm of s.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+    if (!classes.has(cm[1]!)) return false
+  }
+  return Boolean(tagMatch || idMatch || s.includes('.'))
+}
+
+function isFlexOrGridContainer(doc: DefaultTreeAdapterTypes.Document, el: DefaultTreeAdapterTypes.Element): boolean {
+  const inlineDisplay = (parseStyleMap(getAttr(el, 'style')).get('display') ?? '').toLowerCase()
+  if (/^(?:inline-)?(?:flex|grid)$/.test(inlineDisplay)) return true
+  const css = collectCssText(doc)
+  if (!css.includes('flex') && !css.includes('grid')) return false
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g
+  let match: RegExpExecArray | null
+  let matchedDisplay = ''
+  while ((match = ruleRe.exec(css)) !== null) {
+    const selectors = match[1]!.split(',')
+    const body = match[2]!
+    if (selectors.some((sel) => selectorMatchesSimple(el, sel))) {
+      const disp = parseStyleMap(body).get('display')
+      if (disp) matchedDisplay = disp.toLowerCase()
+    }
+  }
+  return /^(?:inline-)?(?:flex|grid)$/.test(matchedDisplay)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -455,6 +537,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       if (el === targetEl || isDescendantElement(el, targetEl)) {
         return batchRefused(`Cannot move node "${nodeId}" into itself or its own descendant.`, i, nodeId)
       }
+      let destParent: DefaultTreeAdapterTypes.Element | null = null
       if (place === 'inside') {
         const targetTag = targetEl.tagName.toLowerCase()
         if (VOID_TAGS.has(targetTag)) {
@@ -463,6 +546,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
         el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
         el.parentNode = targetEl
         targetEl.childNodes.push(el)
+        destParent = targetEl
       } else {
         const targetTag = targetEl.tagName.toLowerCase()
         if (targetTag === 'html' || targetTag === 'head' || targetTag === 'body' || !targetEl.parentNode) {
@@ -474,6 +558,10 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
         const insertIndex = place === 'before' ? targetIndex : targetIndex + 1
         el.parentNode = targetParent
         targetParent.childNodes.splice(insertIndex, 0, el)
+        destParent = isElementNode(targetParent) ? targetParent : null
+      }
+      if (destParent && isFlexOrGridContainer(doc, destParent)) {
+        stripAbsolutePlacementStyles(el)
       }
       idMap = indexElementsByDoopId(doc)
       continue
@@ -563,21 +651,17 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       if (!isRecord(pm) || (pm.mode !== 'flow' && pm.mode !== 'pinned')) {
         return batchRefused('positionMode.mode must be "flow" or "pinned".', i, nodeId)
       }
-      const styleMap = parseStyleMap(getAttr(el, 'style'))
       if (pm.mode === 'flow') {
-        if (styleMap.get('position') === 'absolute') styleMap.delete('position')
-        styleMap.delete('top')
-        styleMap.delete('left')
-        styleMap.delete('right')
-        styleMap.delete('bottom')
+        stripAbsolutePlacementStyles(el)
       } else {
+        const styleMap = parseStyleMap(getAttr(el, 'style'))
         styleMap.set('position', 'absolute')
         if (typeof pm.x === 'number' && Number.isFinite(pm.x)) styleMap.set('left', `${pm.x}px`)
         if (typeof pm.y === 'number' && Number.isFinite(pm.y)) styleMap.set('top', `${pm.y}px`)
+        const nextStyle = serializeStyleMap(styleMap)
+        if (nextStyle) setAttr(el, 'style', nextStyle)
+        else removeAttr(el, 'style')
       }
-      const nextStyle = serializeStyleMap(styleMap)
-      if (nextStyle) setAttr(el, 'style', nextStyle)
-      else removeAttr(el, 'style')
     }
 
     if (op.styles !== undefined) {

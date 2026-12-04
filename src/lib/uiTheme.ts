@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
+import { sanitizeUiThemeCss } from '../../shared/uiThemeSanitize'
 
 export const UI_THEME_STYLE_ID = 'doop-ui-theme'
 
@@ -142,7 +143,8 @@ export function getUiThemeSnapshot(): UiThemeSnapshot {
 
 export function applyUiThemeCss(css: string, meta?: { updatedAt?: number | null }): void {
   const bypassed = isUiThemeResetBypassActive()
-  const active = !bypassed && css.trim().length > 0
+  const sanitizedCss = css.trim().length > 0 ? sanitizeUiThemeCss(css).css : ''
+  const active = !bypassed && sanitizedCss.trim().length > 0
 
   if (typeof document !== 'undefined') {
     const existing = document.getElementById(UI_THEME_STYLE_ID)
@@ -152,15 +154,15 @@ export function applyUiThemeCss(css: string, meta?: { updatedAt?: number | null 
     } else {
       const styleEl = existing instanceof HTMLStyleElement ? existing : document.createElement('style')
       styleEl.id = UI_THEME_STYLE_ID
-      styleEl.textContent = css
+      styleEl.textContent = sanitizedCss
       document.head.appendChild(styleEl)
       document.documentElement.setAttribute('data-ui-theme-active', 'true')
     }
   }
 
   emitSnapshot({
-    css,
-    exists: css.trim().length > 0,
+    css: sanitizedCss,
+    exists: sanitizedCss.trim().length > 0,
     bypassed,
     updatedAt: meta?.updatedAt ?? currentSnapshot.updatedAt,
   })

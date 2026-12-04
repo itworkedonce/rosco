@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, 
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
 import { uploadImageFrames } from '../lib/frameClipboard'
 import { useCopilotSettings } from '../lib/copilotSettings'
-import { submitLocalCopilotPrompt, useLocalCopilot } from '../lib/localCopilot'
+import { cancelLocalCopilotPrompt, submitLocalCopilotPrompt, useLocalCopilot } from '../lib/localCopilot'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
@@ -83,6 +83,7 @@ async function sendPrompt(args: {
       scopeLabel,
       targetArtifactId: scope?.frameId,
     })
+    if (useStore.getState().composerSend?.status !== 'busy') return
     const sent: ComposerSend = { canvasId, status: 'sent', at: Date.now() }
     setSend(sent)
     window.setTimeout(() => {
@@ -443,23 +444,41 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
               <span className="shrink-0 font-mono text-ink-ghost">{latencyMs}ms</span>
             )}
           </Button>
-          <Tooltip label={t('panels.promptSendTooltip')} side="top" align="end">
-            <span
-              className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
-              tabIndex={busy || !text.trim() ? 0 : -1}
-            >
+          {busy ? (
+            <Tooltip label="Cancel prompt" side="top" align="end">
               <Button
-                variant="primary"
+                variant="ghost"
                 size="icon-sm"
                 className="size-7 rounded-full"
-                type="submit"
-                aria-label={t('panels.promptSend')}
-                disabled={busy || !text.trim()}
+                type="button"
+                aria-label="Cancel prompt"
+                onClick={() => {
+                  cancelLocalCopilotPrompt()
+                  setSend(null)
+                }}
               >
-                {busy ? <span aria-hidden>…</span> : <ArrowUpIcon className="size-3.5" strokeWidth={1.6} />}
+                <XIcon className="size-3.5" strokeWidth={1.7} />
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          ) : (
+            <Tooltip label={t('panels.promptSendTooltip')} side="top" align="end">
+              <span
+                className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
+                tabIndex={!text.trim() ? 0 : -1}
+              >
+                <Button
+                  variant="primary"
+                  size="icon-sm"
+                  className="size-7 rounded-full"
+                  type="submit"
+                  aria-label={t('panels.promptSend')}
+                  disabled={!text.trim()}
+                >
+                  <ArrowUpIcon className="size-3.5" strokeWidth={1.6} />
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </div>
       </form>
       {(error || sent) && (

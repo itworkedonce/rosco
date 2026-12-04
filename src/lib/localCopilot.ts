@@ -199,6 +199,16 @@ export async function probeCopilotEndpoint(): Promise<void> {
   }
 }
 
+const COPILOT_CHAT_TIMEOUT_MS = 35_000
+let activeCopilotController: AbortController | null = null
+
+export function cancelLocalCopilotPrompt(): boolean {
+  if (!activeCopilotController) return false
+  activeCopilotController.abort(new DOMException('Cancelled by user', 'AbortError'))
+  activeCopilotController = null
+  return true
+}
+
 export async function submitLocalCopilotPrompt(params: {
   canvasId: string
   prompt: string
@@ -228,6 +238,10 @@ export async function submitLocalCopilotPrompt(params: {
     useStore.getState().selectedElement?.frameId ??
     useStore.getState().selectedId ??
     useStore.getState().canvas?.frames[0]?.id
+
+  const controller = new AbortController()
+  activeCopilotController = controller
+  const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(COPILOT_CHAT_TIMEOUT_MS)])
 
   copilot.setBusy(true)
   copilot.addMessage({
@@ -276,17 +290,23 @@ export async function submitLocalCopilotPrompt(params: {
 
     const startedAt = performance.now()
     const res = useLoopback
-      ? await api.pluginFetch({
-          url: endpoint,
-          method: 'POST',
-          headers,
-          body: payload,
-        })
-      : await api.copilotChat({
-          url: endpoint,
-          headers,
-          body: payload,
-        })
+      ? await api.pluginFetch(
+          {
+            url: endpoint,
+            method: 'POST',
+            headers,
+            body: payload,
+          },
+          { signal: requestSignal },
+        )
+      : await api.copilotChat(
+          {
+            url: endpoint,
+            headers,
+            body: payload,
+          },
+          { signal: requestSignal },
+        )
     const measuredLatency = Math.max(1, Math.round(performance.now() - startedAt))
 
     if (!res.ok) {
@@ -328,12 +348,25 @@ export async function submitLocalCopilotPrompt(params: {
       ...(uiThemeProposal ? { uiThemeProposal } : {}),
     })
   } catch (err) {
+    if (controller.signal.aborted) {
+      copilot.updateMessage(assistantId, {
+        status: 'error',
+        text: 'Request cancelled.',
+      })
+      return
+    }
     copilot.setEndpointHealth('offline', null)
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError'
     copilot.updateMessage(assistantId, {
       status: 'error',
-      text: `Model inference unavailable (${endpoint}): ${err instanceof Error ? err.message : String(err)}`,
+      text: isTimeout
+        ? `Model request timed out after ${Math.round(COPILOT_CHAT_TIMEOUT_MS / 1000)}s (${endpoint}).`
+        : `Model inference unavailable (${endpoint}): ${err instanceof Error ? err.message : String(err)}`,
     })
   } finally {
+    if (activeCopilotController === controller) {
+      activeCopilotController = null
+    }
     copilot.setBusy(false)
   }
 }

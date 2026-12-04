@@ -168,7 +168,11 @@ export function layerPlacement(selector: unknown, target: DropTarget | null | un
   const position = getComputedStyle(source).position
   const floating = position === 'absolute' || position === 'fixed'
   if (display.indexOf('flex') !== -1 || display.indexOf('grid') !== -1) {
-    return floating ? { order: '0', flexItem: display.indexOf('flex') !== -1 } : null
+    return {
+      order: '0',
+      fromFlow: !floating,
+      flexItem: display.indexOf('flex') !== -1,
+    }
   }
   if (!freeform(parent, source)) return null
   // the box's own layers stay put when only their order changes

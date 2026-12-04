@@ -271,6 +271,36 @@ app.get('/_preview/:frameId', (req, res) => {
   res.type('text/html').set('Cache-Control', 'no-store').send(html)
 })
 
+function sendStandaloneExport(
+  req: express.Request,
+  res: express.Response,
+  frameId: string,
+  overrideHtml?: string,
+): void {
+  const rendered = localStore.exportStandaloneHtml(frameId, overrideHtml)
+  if (rendered === null) {
+    res.status(404).type('text/plain').send('Frame not found')
+    return
+  }
+  const frame = localStore.getFrame(frameId)
+  const rawName = (frame?.name || frameId).replace(/[^\w\- ]+/g, '').trim() || 'frame'
+  res.type('text/html; charset=utf-8')
+  res.set('Cache-Control', 'no-store')
+  if (req.query.download === '1' || req.query.download === 'true') {
+    res.set('Content-Disposition', `attachment; filename="${rawName}.html"`)
+  }
+  res.send(rendered)
+}
+
+app.get('/api/frames/:id/export.html', (req, res) => {
+  sendStandaloneExport(req, res, req.params.id)
+})
+
+app.post('/api/frames/:id/export.html', (req, res) => {
+  const overrideHtml = typeof req.body?.html === 'string' ? req.body.html : undefined
+  sendStandaloneExport(req, res, req.params.id, overrideHtml)
+})
+
 app.get('/api/artifacts', (_req, res) => {
   res.json(localStore.listArtifacts())
 })
@@ -520,8 +550,21 @@ app.post('/api/frames/:id/batch-patch', async (req, res) => {
   })
 })
 
+function extractClientId(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined
+  const rec = body as Record<string, unknown>
+  if (typeof rec.clientId === 'string' && rec.clientId.trim()) return rec.clientId.trim()
+  const actor = rec.actor
+  if (typeof actor === 'object' && actor !== null) {
+    const cid = (actor as Record<string, unknown>).clientId
+    if (typeof cid === 'string' && cid.trim()) return cid.trim()
+  }
+  return undefined
+}
+
 app.post('/api/frames/:id/ui-edit', async (req, res) => {
   const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const clientId = extractClientId(body)
   const out = await localStore.uiEditFrame(req.params.id, {
     ...(typeof body.name === 'string' ? { name: body.name } : {}),
     ...(typeof body.x === 'number' ? { x: body.x } : {}),
@@ -531,6 +574,7 @@ app.post('/api/frames/:id/ui-edit', async (req, res) => {
     ...(typeof body.html === 'string' ? { html: body.html } : {}),
     ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
     ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+    ...(clientId ? { clientId } : {}),
   })
   if (!out.frame) {
     res.status(404).json({ ok: false, error: out.error ?? 'frame not found' })
@@ -989,12 +1033,14 @@ app.post('/api/canvases/:id/frames', (req, res) => {
 })
 
 app.patch('/api/frames/:id', (req, res) => {
+  const clientId = extractClientId(req.body)
   const frame = localStore.updateFrame(req.params.id, req.body ?? {}, LOCAL_ACTOR.name)
   if (!frame) {
     res.status(404).json({ error: 'frame not found' })
     return
   }
-  broadcast(frame.canvasId, { type: 'frame:updated', frame, actor: LOCAL_ACTOR })
+  const actor = clientId ? { ...LOCAL_ACTOR, clientId } : LOCAL_ACTOR
+  broadcast(frame.canvasId, { type: 'frame:updated', frame, actor }, clientId)
   res.json(frame)
 })
 
@@ -1184,12 +1230,14 @@ app.post('/api/canvases/:id/tokens/ui-edit', async (req, res) => {
     res.status(400).json({ ok: false, error: 'name and value must be strings.' })
     return
   }
+  const clientId = extractClientId(body)
   const out = await localStore.uiEditToken(req.params.id, {
     name: body.name,
     value: body.value,
     ...(typeof body.theme === 'string' ? { theme: body.theme } : {}),
     ...(body.baseHash === null || typeof body.baseHash === 'string' ? { baseHash: body.baseHash } : {}),
     ...(typeof body.flush === 'boolean' ? { flush: body.flush } : {}),
+    ...(clientId ? { clientId } : {}),
   })
   if (!out.tokens && out.error === 'canvas not found') {
     res.status(404).json(out)
@@ -1282,6 +1330,18 @@ app.post('/api/canvases/:id/assets', express.raw({ type: '*/*', limit: '100mb' }
   })
 })
 
+function applyCrossOriginAssetHeaders(res: express.Response): void {
+  res.set('Access-Control-Allow-Origin', '*')
+  res.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+  res.set('Access-Control-Allow-Headers', '*')
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin')
+}
+
+app.options('/a/:id', (_req, res) => {
+  applyCrossOriginAssetHeaders(res)
+  res.sendStatus(204)
+})
+
 app.get('/a/:id', (req, res) => {
   const asset = localStore.getAsset(req.params.id)
   if (!asset) {
@@ -1290,7 +1350,7 @@ app.get('/a/:id', (req, res) => {
   }
   res.set('Content-Type', asset.mime)
   res.set('Cache-Control', 'public, max-age=31536000, immutable')
-  res.set('Access-Control-Allow-Origin', '*')
+  applyCrossOriginAssetHeaders(res)
   res.send(asset.bytes)
 })
 
@@ -1509,12 +1569,21 @@ function serveWorkspaceFont(req: express.Request, res: express.Response, next: e
       next()
       return
     }
+    applyCrossOriginAssetHeaders(res)
     res.type(mime).sendFile(safeName, { root: fontsDir, dotfiles: 'allow' })
   } catch {
     next()
   }
 }
 
+app.options('/assets/fonts/:filename', (_req, res) => {
+  applyCrossOriginAssetHeaders(res)
+  res.sendStatus(204)
+})
+app.options('/_preview/assets/fonts/:filename', (_req, res) => {
+  applyCrossOriginAssetHeaders(res)
+  res.sendStatus(204)
+})
 app.get('/assets/fonts/:filename', serveWorkspaceFont)
 app.get('/_preview/assets/fonts/:filename', serveWorkspaceFont)
 
@@ -1605,15 +1674,23 @@ app.post('/api/copilot/ping', async (req, res) => {
   }
   const targetUrl = `${parsed.origin}/`
   const startedAt = performance.now()
+  const rawTimeout = typeof req.body?.timeoutMs === 'number' && req.body.timeoutMs > 0 ? req.body.timeoutMs : 2000
+  const pingTimeoutMs = Math.min(10_000, Math.max(100, rawTimeout))
+  const clientAbort = new AbortController()
+  // `res` close fires on finish or on client disconnect (`req` close fires once the body is read)
+  res.on('close', () => {
+    if (!res.writableEnded) clientAbort.abort(new Error('Client disconnected'))
+  })
   try {
+    const signal = AbortSignal.any([clientAbort.signal, AbortSignal.timeout(pingTimeoutMs)])
     let upstream = await fetch(targetUrl, {
       method: 'HEAD',
-      signal: AbortSignal.timeout(2000),
+      signal,
     })
     if (upstream.status === 405 || upstream.status === 501) {
       upstream = await fetch(targetUrl, {
         method: 'GET',
-        signal: AbortSignal.timeout(2000),
+        signal: AbortSignal.any([clientAbort.signal, AbortSignal.timeout(pingTimeoutMs)]),
       })
     }
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
@@ -1624,12 +1701,19 @@ app.post('/api/copilot/ping', async (req, res) => {
       status: upstream.status,
     })
   } catch (err) {
+    if (clientAbort.signal.aborted || res.writableEnded) return
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
     res.json({
       ok: true,
       reachable: false,
       latencyMs,
-      error: err instanceof Error ? err.message : 'Endpoint unreachable',
+      ...(isTimeout ? { timedOut: true } : {}),
+      error: isTimeout
+        ? `Endpoint timed out after ${pingTimeoutMs}ms`
+        : err instanceof Error
+          ? err.message
+          : 'Endpoint unreachable',
     })
   }
 })
@@ -1657,15 +1741,23 @@ app.post('/api/copilot/chat', async (req, res) => {
       if (typeof v === 'string' && v.trim()) headers[k] = v
     }
   }
+  const rawTimeout = typeof req.body?.timeoutMs === 'number' && req.body.timeoutMs > 0 ? req.body.timeoutMs : 30_000
+  const chatTimeoutMs = Math.min(120_000, Math.max(100, rawTimeout))
+  const clientAbort = new AbortController()
+  // `res` close fires on finish or on client disconnect (`req` close fires once the body is read)
+  res.on('close', () => {
+    if (!res.writableEnded) clientAbort.abort(new Error('Client aborted request'))
+  })
   const bodyText = typeof req.body?.body === 'string' ? req.body.body : JSON.stringify(req.body?.payload ?? {})
   try {
     const upstream = await fetch(parsed.toString(), {
       method: 'POST',
       headers,
       body: bodyText,
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.any([clientAbort.signal, AbortSignal.timeout(chatTimeoutMs)]),
     })
     const text = await upstream.text()
+    if (res.writableEnded) return
     res.json({
       ok: upstream.ok,
       status: upstream.status,
@@ -1673,7 +1765,16 @@ app.post('/api/copilot/chat', async (req, res) => {
       body: text,
     })
   } catch (err) {
-    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Provider request failed.' })
+    if (clientAbort.signal.aborted || res.writableEnded) return
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+    res.status(isTimeout ? 504 : 502).json({
+      ok: false,
+      error: isTimeout
+        ? `Provider request timed out after ${chatTimeoutMs}ms.`
+        : err instanceof Error
+          ? err.message
+          : 'Provider request failed.',
+    })
   }
 })
 
@@ -2183,12 +2284,21 @@ function serveWorkspaceAsset(req: express.Request, res: express.Response, next: 
       next()
       return
     }
+    applyCrossOriginAssetHeaders(res)
     res.type(assetMimeFromFilename(safeName)).sendFile(safeName, { root: assetsDir, dotfiles: 'allow' })
   } catch {
     next()
   }
 }
 
+app.options('/assets/:filename', (_req, res) => {
+  applyCrossOriginAssetHeaders(res)
+  res.sendStatus(204)
+})
+app.options('/_preview/assets/:filename', (_req, res) => {
+  applyCrossOriginAssetHeaders(res)
+  res.sendStatus(204)
+})
 app.get('/assets/:filename', serveWorkspaceAsset)
 app.get('/_preview/assets/:filename', serveWorkspaceAsset)
 
@@ -2446,8 +2556,8 @@ function cleanupRuntimeFile(): void {
   }
 }
 
-const unsubStoreBroadcast = localStore.onBroadcast((canvasId, msg) => {
-  broadcast(canvasId, msg)
+const unsubStoreBroadcast = localStore.onBroadcast((canvasId, msg, exceptClientId) => {
+  broadcast(canvasId, msg, exceptClientId)
 })
 
 const unsubWorkspaceChange = localStore.onWorkspaceChange((nextRoot) => {

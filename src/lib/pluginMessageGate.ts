@@ -158,3 +158,35 @@ export class ActiveTabContextGate<TCtx> {
     }
   }
 }
+
+export class PluginBridgeRateLimiter {
+  private timestamps = new Map<string, number[]>()
+  readonly maxMessages: number
+  readonly windowMs: number
+
+  constructor(maxMessages = 60, windowMs = 1000) {
+    this.maxMessages = maxMessages
+    this.windowMs = windowMs
+  }
+
+  allow(pluginId: string, now = Date.now()): boolean {
+    const cutoff = now - this.windowMs
+    const list = this.timestamps.get(pluginId)
+    const active = list ? list.filter((ts) => ts > cutoff) : []
+    if (active.length >= this.maxMessages) {
+      this.timestamps.set(pluginId, active)
+      return false
+    }
+    active.push(now)
+    this.timestamps.set(pluginId, active)
+    return true
+  }
+
+  reset(pluginId?: string): void {
+    if (pluginId === undefined) {
+      this.timestamps.clear()
+    } else {
+      this.timestamps.delete(pluginId)
+    }
+  }
+}

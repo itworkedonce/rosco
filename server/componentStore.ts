@@ -19,7 +19,6 @@ import {
   parseBindings,
   parseStyle,
   serializeStyle,
-  toPropName,
   wireComponent,
   type ComponentDef,
   type ComponentProp,
@@ -693,34 +692,19 @@ export function expandDoopUseTagsInHtml(
 ): { html: string; changed: boolean } {
   if (!frameHtml.includes('<doop-use')) return { html: frameHtml, changed: false }
   const doc = parse5.parse(frameHtml)
-  let changed = false
-  const byId = new Map(defs.map((d) => [d.id, d]))
-  const toReplace: DefaultTreeAdapterTypes.Element[] = []
-
-  walkElements(doc, (el) => {
-    if (el.tagName.toLowerCase() === 'doop-use') toReplace.push(el)
-  })
-
-  for (const useEl of toReplace) {
-    const compId = getAttr(useEl, 'component')?.toLowerCase()
-    const def = compId ? byId.get(compId) : undefined
-    if (!def || !useEl.parentNode) continue
-    const props: Record<string, string> = {}
-    for (const attr of useEl.attrs) {
-      if (attr.name !== 'component' && attr.name !== 'id') {
-        props[toPropName(attr.name)] = attr.value
-      }
-    }
-    const { rootEl } = buildExpandedInstanceFragment(def, props)
-    ensureComponentHeadStyle(doc, def)
-    const idx = useEl.parentNode.childNodes.indexOf(useEl)
-    if (idx !== -1) {
-      rootEl.parentNode = useEl.parentNode
-      useEl.parentNode.childNodes.splice(idx, 1, rootEl)
-      changed = true
-    }
+  const compMap = new Map<string, string>()
+  const revs = new Map<string, number>()
+  for (const def of defs) {
+    const cssBlock = def.rawCss.trim() ? `<style>\n${def.rawCss.trim()}\n</style>\n` : ''
+    compMap.set(def.id, `${cssBlock}${def.template}`)
+    revs.set(def.id, def.rev)
   }
-
+  const changed = expandFlatComponents(doc, compMap, {
+    stampInstances: true,
+    cssAttr: CSS_ATTR,
+    revs,
+    makeInstanceId: () => `inst-${nanoid(6)}`,
+  })
   return { html: changed ? parse5.serialize(doc) : frameHtml, changed }
 }
 
