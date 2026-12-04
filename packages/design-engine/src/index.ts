@@ -19,6 +19,8 @@ export {
   applyBatchDomPatch,
   applyDomPatch,
   extractDomTree,
+  findElementByCssSelector,
+  stampElementDoopId,
   type ApplyBatchDomPatchOptions,
   type ApplyDomPatchOptions,
 } from './patcher.ts'

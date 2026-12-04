@@ -20,8 +20,22 @@ interface LensContext {
 
 interface LensBridge {
   renderStageOverlay: (svgMarkup: string | null) => Promise<void>
+  registerTool?: (tool: {
+    id: string
+    label: string
+    iconSvg: string
+    shortcut?: string
+    active?: boolean
+  }) => Promise<void>
   notify: (message: string) => void
 }
+
+const ICO_LENS =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>'
+const ICO_CLEAR =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+const ICO_CONTRAST =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/></svg>'
 
 let overlayEnabled = false
 let lastOverlaySvg: string | null = null
@@ -131,14 +145,34 @@ function buildOverlaySvg(ctx: LensContext, findings: LensFindings): string {
     .join('')
 }
 
+const LENS_TOOL_ID = 'toggle-lens-overlay'
+
 const plugin = {
   id: 'a11y-layout-lens',
   name: 'Contrast Lens',
-  version: '1.1.0',
+  version: '1.2.0',
   contractVersion: '1.0' as const,
   category: 'studio' as const,
   zone: 'top-bar' as const,
+  iconSvg: ICO_LENS,
   description: 'Audit WCAG 2.1 contrast, artboard overlaps, alt attributes, and render stage bounds SVG overlay.',
+  tools: [{ id: LENS_TOOL_ID, label: 'Layout Lens', iconSvg: ICO_LENS, shortcut: 'L', active: false }],
+  async onToolActivate(toolId: string, ctx: LensContext, bridge: LensBridge) {
+    if (toolId !== LENS_TOOL_ID) return
+    overlayEnabled = !overlayEnabled
+    if (!overlayEnabled) {
+      lastOverlaySvg = null
+      await bridge.renderStageOverlay(null)
+      syncRailTool(bridge)
+      bridge.notify('Stage overlay cleared.')
+      return
+    }
+    const nextSvg = buildOverlaySvg(ctx, analyze(ctx))
+    lastOverlaySvg = nextSvg
+    await bridge.renderStageOverlay(nextSvg)
+    syncRailTool(bridge)
+    bridge.notify('Stage bounds SVG overlay rendered.')
+  },
   commands: [
     {
       id: 'toggle-stage-bounds-overlay',
@@ -174,8 +208,8 @@ const plugin = {
         const badgeCls = passAA ? 'doop-badge-success' : 'doop-badge-warn'
         const level = passAAA ? 'AAA' : passAA ? 'AA' : 'LOW'
         return (
-          `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--doop-border)">` +
-          `<span style="font-family:var(--doop-mono);font-size:10px">${esc(p.fg)} / ${esc(p.bg)}</span>` +
+          `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
+          `<span style="font-family:var(--font-mono);font-size:10px">${esc(p.fg)} / ${esc(p.bg)}</span>` +
           `<span class="doop-badge ${badgeCls}">${p.ratio.toFixed(2)}:1 ${level}</span>` +
           `</div>`
         )
@@ -190,20 +224,20 @@ const plugin = {
       html:
         `<div class="doop-stack">` +
         `<div class="doop-row">` +
-        `<button id="lens-toggle-overlay" type="button" class="doop-btn ${overlayEnabled ? 'doop-btn-primary' : ''}" style="flex:1">${
+        `<button id="lens-toggle-overlay" type="button" class="doop-btn ${overlayEnabled ? 'doop-btn-primary' : ''}" style="flex:1"><span class="doop-ico">${ICO_LENS}</span>${
           overlayEnabled ? 'Overlay Active · Hide' : 'Show Stage Bounds Overlay'
         }</button>` +
-        `<button id="lens-clear-overlay" type="button" class="doop-btn doop-btn-sm">Clear</button>` +
+        `<button id="lens-clear-overlay" type="button" class="doop-btn doop-btn-sm" title="Clear overlay"><span class="doop-ico">${ICO_CLEAR}</span>Clear</button>` +
         `</div>` +
         `<div class="doop-section">` +
         `<div class="doop-row-between"><span class="doop-muted">Artboard Overlaps</span><span class="doop-badge ${findings.overlaps.length > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${esc(overlapText)}</span></div>` +
         `<div class="doop-row-between"><span class="doop-muted">Missing img alt</span><span class="doop-badge ${findings.missingAltCount > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${findings.missingAltCount}</span></div>` +
         (findings.minWidthIssues.length > 0
-          ? `<span class="doop-muted" style="color:var(--doop-warn)">Overflow: ${esc(findings.minWidthIssues.join('; '))}</span>`
+          ? `<span class="doop-muted" style="color:var(--accent-ink)">Overflow: ${esc(findings.minWidthIssues.join('; '))}</span>`
           : '') +
         `</div>` +
         `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">WCAG Contrast Pairs</span><span class="doop-badge">${findings.contrastPairs.length}</span></div>` +
+        `<div class="doop-section-hd"><span class="doop-row" style="gap:5px"><span class="doop-ico">${ICO_CONTRAST}</span><span class="doop-section-title">WCAG Contrast Pairs</span></span><span class="doop-badge">${findings.contrastPairs.length}</span></div>` +
         (contrastRows || `<span class="doop-muted">Add fg/bg hex tokens in tokens.css to audit contrast.</span>`) +
         `</div>` +
         `</div>`,
@@ -229,6 +263,7 @@ const plugin = {
       if (!overlayEnabled) {
         lastOverlaySvg = null
         void bridge.renderStageOverlay(null).then(() => {
+          syncRailTool(bridge)
           bridge.notify('Stage overlay cleared.')
           rerender()
         })
@@ -237,6 +272,7 @@ const plugin = {
       const nextSvg = buildOverlaySvg(ctx, analyze(ctx))
       lastOverlaySvg = nextSvg
       void bridge.renderStageOverlay(nextSvg).then(() => {
+        syncRailTool(bridge)
         bridge.notify('Stage bounds SVG overlay rendered.')
         rerender()
       })
@@ -245,11 +281,24 @@ const plugin = {
       overlayEnabled = false
       lastOverlaySvg = null
       void bridge.renderStageOverlay(null).then(() => {
+        syncRailTool(bridge)
         bridge.notify('Stage overlay cleared.')
         rerender()
       })
     })
   },
+}
+
+function syncRailTool(bridge: LensBridge) {
+  if (typeof bridge.registerTool === 'function') {
+    void bridge.registerTool({
+      id: LENS_TOOL_ID,
+      label: 'Layout Lens',
+      iconSvg: ICO_LENS,
+      shortcut: 'L',
+      active: overlayEnabled,
+    })
+  }
 }
 
 export default plugin

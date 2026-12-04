@@ -34,8 +34,9 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 
 - `[data-panel-root]` — present on every `<Panel>` root (`layers-panel`, `inspector`, `activity-panel`) so `PagesPanel` measurements and scrollbar-hiding rules remain intact when `data-slot` is specialized.
 - `[data-slot="panel-header"]`, `[data-slot="panel-body"]`, `[data-slot="panel-tabs"]`, `[data-slot="panel-icon-tab"]`, `[data-slot="panel-search"]`
+- `[data-slot="comments-panel"]`, `[data-slot="comment-draft-pin"]`
 - `[data-slot="top-bar"]` (`data-variant="canvas" | "docked" | "solid"`), `[data-slot="bar-pill"]`
-- `[data-slot="toolbar"]`, `[data-slot="toolbar-button"]`, `[data-slot="toolbar-dot"]`
+- `[data-slot="toolbar"]`, `[data-slot="toolbar-button"]`, `[data-slot="toolbar-dot"]`, `[data-slot="plugin-tool-button"]`
 
 ## 3. Root `--ui-*` CSS Custom Properties
 

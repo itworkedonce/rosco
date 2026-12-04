@@ -187,8 +187,8 @@ export function Inspector({
     const save = isPositionOnly
       ? api.patchLayout({
           frameId: frame.id,
-          ...(patch.x !== undefined ? { x: patch.x } : {}),
-          ...(patch.y !== undefined ? { y: patch.y } : {}),
+          x: patch.x ?? frame.x,
+          y: patch.y ?? frame.y,
         })
       : api.updateFrame(frame.id, patch)
     trackSave(save)
@@ -233,8 +233,15 @@ export function Inspector({
       if (!store.canvas?.frames.some((f) => f.id === id)) return
       store.patchFrameLocal(id, { [key]: to })
       recordUpdate(id, { [key]: from }, { [key]: to }, true)
+      const cur = useStore.getState().canvas?.frames.find((f) => f.id === id)
       const save =
-        key === 'x' || key === 'y' ? api.patchLayout({ frameId: id, [key]: to }) : api.updateFrame(id, { [key]: to })
+        key === 'x' || key === 'y'
+          ? api.patchLayout({
+              frameId: id,
+              x: key === 'x' ? to : (cur?.x ?? frame.x),
+              y: key === 'y' ? to : (cur?.y ?? frame.y),
+            })
+          : api.updateFrame(id, { [key]: to })
       trackSave(save)
       save.catch(console.error)
     },

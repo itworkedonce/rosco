@@ -282,7 +282,16 @@ export async function redo() {
   try {
     await inflight
     const entry = redoStack.pop()
-    if (entry && (await applyMeta(entry, 'redo'))) undoStack.push(entry)
+    if (entry && (await applyMeta(entry, 'redo'))) {
+      undoStack.push(entry)
+      return
+    }
+    if ((useStore.getState().aiUndo.redoCount ?? 0) > 0) {
+      const result = await api.redoAiEdit()
+      useStore.getState().setAiUndo(result.aiUndo)
+      useStore.getState().bumpTokenTick()
+      if (result.redoneIntent) useStore.getState().pushNotice(`Redone: ${result.redoneIntent}`)
+    }
   } catch (err) {
     console.error('redo failed', err)
   } finally {

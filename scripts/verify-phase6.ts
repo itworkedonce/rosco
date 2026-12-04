@@ -204,7 +204,14 @@ function assertStaticGuardrails(): void {
     'Expected a11y-layout-lens overlayEnabled = false on load',
   )
 
-  for (const retired of ['file-explorer.ts', 'layers.ts', 'node-inspector.ts', 'token-inspector.ts', 'ai-copilot.ts']) {
+  for (const retired of [
+    'file-explorer.ts',
+    'layers.ts',
+    'node-inspector.ts',
+    'token-inspector.ts',
+    'ai-copilot.ts',
+    'comments.ts',
+  ]) {
     assert.equal(
       existsSync(path.join(REPO_ROOT, '.canvas', 'plugins', retired)),
       false,
@@ -487,12 +494,12 @@ async function main(): Promise<void> {
       'Expected undo to restore .canvas/layout.json without cloned artboard entry',
     )
 
-    // 4. Plugins config (3 enabled, 4 opt-in disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
+    // 4. Plugins config (3 enabled, 3 opt-in disabled across fixed zones) + toggle + gitStatus gating + RAM compile guard
     const pluginsInitial = await requestJson<{
       config: { enabled: string[]; disabled: string[] }
       plugins: Array<{ id: string; enabled: boolean; ok: boolean; category: string; zone: string }>
     }>(srv1.baseUrl, '/api/plugins')
-    assert.equal(pluginsInitial.data.plugins.length, 7, 'Expected 7 modular starter plugins')
+    assert.equal(pluginsInitial.data.plugins.length, 6, 'Expected 6 modular starter plugins')
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => p.enabled).length,
       3,
@@ -500,19 +507,25 @@ async function main(): Promise<void> {
     )
     assert.equal(
       pluginsInitial.data.plugins.filter((p) => !p.enabled).length,
-      4,
-      'Expected 4 opt-in plugins disabled by default (comments, webhooks, git-sync, studio-buddy)',
+      3,
+      'Expected 3 opt-in plugins disabled by default (webhooks, git-sync, studio-buddy)',
     )
     const zoneById = new Map(pluginsInitial.data.plugins.map((p) => [p.id, p.zone]))
     assert.equal(zoneById.get('responsive-viewport'), 'top-bar')
     assert.equal(zoneById.get('a11y-layout-lens'), 'top-bar')
     assert.equal(zoneById.get('import-studio'), 'top-bar')
     assert.equal(zoneById.get('git-sync'), 'top-bar')
-    assert.equal(zoneById.get('comments'), 'floating')
     assert.equal(zoneById.get('webhooks'), 'floating')
     assert.equal(zoneById.get('studio-buddy'), 'floating')
-    for (const retiredId of ['file-explorer', 'layers', 'node-inspector', 'token-inspector', 'ai-copilot']) {
-      assert.equal(zoneById.has(retiredId), false, `Retired duplicate plugin ${retiredId} must not exist`)
+    for (const retiredId of [
+      'file-explorer',
+      'layers',
+      'node-inspector',
+      'token-inspector',
+      'ai-copilot',
+      'comments',
+    ]) {
+      assert.equal(zoneById.has(retiredId), false, `Retired plugin ${retiredId} must not exist`)
     }
 
     const filesBeforeGit = await requestJson<{

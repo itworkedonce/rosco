@@ -224,7 +224,7 @@ export function PrototypeComments({
             const pos = isFrameComment(c) ? { x: c.x, y: c.y } : elementCommentPosition(c, pinPos[c.id])
             if (!pos) return null
             const open = openThread === c.id
-            const thread = threadOf(c, frameComments)
+            const thread = threadOf(c, all)
             return (
               <CommentPin
                 key={c.id}

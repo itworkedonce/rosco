@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
 import { canEditOpenCanvas, useStore, type PanelTab } from '../lib/store'
+import { useOpenThreadCount } from '../lib/comments'
 import { cn } from '@/lib/utils'
 import { Tooltip } from './ui/tooltip'
-import { Toolbar, ToolbarButton, ToolbarControl, ToolbarDot } from './ui/toolbar'
-import { BookOpenIcon, GearIcon, HelpIcon, PulseIcon, SlidersIcon, SparkIcon } from './ui/icons'
+import { Toolbar, ToolbarButton, ToolbarControl, ToolbarDivider, ToolbarDot } from './ui/toolbar'
+import { BookOpenIcon, CommentIcon, GearIcon, HelpIcon, PulseIcon, SlidersIcon, SparkIcon } from './ui/icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { useT } from '../lib/i18n'
 
@@ -146,35 +147,51 @@ export function PanelTabButtons({
   const t = useT()
   const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
   const proposalPending = useStore((s) => s.proposals.some((p) => p.status === 'pending'))
+  const openComments = useOpenThreadCount()
   const canEdit = useStore(canEditOpenCanvas)
-  if (!canEdit) return null
   return (
     <>
+      {canEdit && (
+        <ToolbarControl
+          side={tooltipSide}
+          label={working ? t('canvas.agentsWorking', { working }) : t('canvas.agents')}
+          onClick={() => onOpen('tasks')}
+        >
+          <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+            <SparkIcon />
+          </span>
+          {working > 0 && <ToolbarDot className="bg-success" />}
+        </ToolbarControl>
+      )}
       <ToolbarControl
         side={tooltipSide}
-        label={working ? t('canvas.agentsWorking', { working }) : t('canvas.agents')}
-        onClick={() => onOpen('tasks')}
+        label={openComments ? t('canvas.commentsOpen', { open: openComments }) : t('canvas.comments')}
+        onClick={() => onOpen('comments')}
       >
         <span data-slot="panel-icon" className="inline-flex items-center justify-center">
-          <SparkIcon />
+          <CommentIcon />
         </span>
-        {working > 0 && <ToolbarDot className="bg-success" />}
+        {openComments > 0 && <ToolbarDot className="bg-brand" />}
       </ToolbarControl>
-      <ToolbarControl side={tooltipSide} label={t('canvas.activity')} onClick={() => onOpen('activity')}>
-        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
-          <PulseIcon />
-        </span>
-      </ToolbarControl>
-      <ToolbarControl
-        side={tooltipSide}
-        label={proposalPending ? t('canvas.memorySuggestion') : t('canvas.memory')}
-        onClick={() => onOpen('memory')}
-      >
-        <span data-slot="panel-icon" className="inline-flex items-center justify-center">
-          <BookOpenIcon />
-        </span>
-        {proposalPending && <ToolbarDot className="bg-brand" />}
-      </ToolbarControl>
+      {canEdit && (
+        <>
+          <ToolbarControl side={tooltipSide} label={t('canvas.activity')} onClick={() => onOpen('activity')}>
+            <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+              <PulseIcon />
+            </span>
+          </ToolbarControl>
+          <ToolbarControl
+            side={tooltipSide}
+            label={proposalPending ? t('canvas.memorySuggestion') : t('canvas.memory')}
+            onClick={() => onOpen('memory')}
+          >
+            <span data-slot="panel-icon" className="inline-flex items-center justify-center">
+              <BookOpenIcon />
+            </span>
+            {proposalPending && <ToolbarDot className="bg-brand" />}
+          </ToolbarControl>
+        </>
+      )}
     </>
   )
 }
@@ -186,5 +203,35 @@ export function MobilePanelTabs({ onOpen }: { onOpen: (tab: PanelTab) => void })
     <Toolbar aria-label={t('canvas.canvasPanels')} className={cn(island, 'top-2 right-2')}>
       <PanelTabButtons onOpen={onOpen} tooltipSide="bottom" />
     </Toolbar>
+  )
+}
+
+/** Left-rail buttons dynamically registered by sandboxed PluginDock plugins. */
+export function PluginRailTools() {
+  const pluginTools = useStore((s) => s.pluginTools)
+  if (pluginTools.length === 0) return null
+  return (
+    <>
+      <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
+      {pluginTools.map((tool) => (
+        <ToolbarControl
+          key={`${tool.pluginId}:${tool.toolId}`}
+          data-slot="plugin-tool-button"
+          data-plugin-id={tool.pluginId}
+          data-tool-id={tool.toolId}
+          side="right"
+          label={tool.shortcut ? `${tool.label} (${tool.shortcut})` : tool.label}
+          aria-pressed={Boolean(tool.active)}
+          className={cn(tool.active && 'bg-paper-deep text-ink')}
+          onClick={() => useStore.getState().triggerPluginTool(tool.pluginId, tool.toolId)}
+        >
+          <span
+            data-slot="panel-icon"
+            className="inline-flex size-4 items-center justify-center [&>svg]:size-3.5"
+            dangerouslySetInnerHTML={{ __html: tool.iconSvg }}
+          />
+        </ToolbarControl>
+      ))}
+    </>
   )
 }

@@ -463,10 +463,12 @@ export const api = {
       frames: Array<{ id: string; x: number; y: number; width: number; height: number }>
     }>('/api/layout'),
   patchLayout: (input: {
-    positions?: Record<string, { x: number; y: number }>
+    positions?: Record<string, { x: number; y: number; width?: number; height?: number }>
     frameId?: string
     x?: number
     y?: number
+    width?: number
+    height?: number
   }) =>
     req<{
       ok: boolean
@@ -517,6 +519,15 @@ export const api = {
       aiUndo: AiUndoState
       error?: string
     }>('/api/undo-ai', { method: 'POST' }),
+  redoAiEdit: () =>
+    req<{
+      ok: boolean
+      redoneIntent?: string
+      appliedFiles: string[]
+      durationMs: number
+      aiUndo: AiUndoState
+      error?: string
+    }>('/api/redo-ai', { method: 'POST' }),
   components: (canvasId: string) => req<ComponentInfo[]>(`/api/canvases/${canvasId}/components`),
   componentPreview: (canvasId: string, componentId: string) =>
     req<{ html: string; width: number; height: number; variants: number }>(
@@ -602,7 +613,11 @@ export const api = {
       y: number
       elementOrigin?: { x: number; y: number }
     },
-  ) => req<ElementComment>(`/api/frames/${frameId}/comments`, { method: 'POST', body: JSON.stringify(input) }),
+  ) =>
+    req<ElementComment>(`/api/frames/${frameId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ ...input, from: actor().name }),
+    }),
   /** the stable id of the element a positional selector names, stamped into the frame if needed */
   ensureElementId: (frameId: string, selector: string, snippet?: string) =>
     req<{ elementId: string }>(`/api/frames/${frameId}/element-id`, {
@@ -613,11 +628,25 @@ export const api = {
   addCanvasComment: (
     canvasId: string,
     input: { pageId: string; x: number; y: number; text: string; mentions?: string[] },
-  ) => req(`/api/canvases/${canvasId}/comments`, { method: 'POST', body: JSON.stringify(input) }),
+  ) =>
+    req<ElementComment>(`/api/canvases/${canvasId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ ...input, from: actor().name }),
+    }),
   /** `mentions`: the people picked from the @ list, for names several share */
   replyComment: (commentId: string, text: string, mentions: string[] = []) =>
-    req(`/api/comments/${commentId}/replies`, { method: 'POST', body: JSON.stringify({ text, mentions }) }),
-  resolveComment: (commentId: string) => req(`/api/comments/${commentId}/resolve`, { method: 'POST' }),
+    req<ElementComment>(`/api/comments/${commentId}/replies`, {
+      method: 'POST',
+      body: JSON.stringify({ text, mentions, from: actor().name }),
+    }),
+  resolveComment: (commentId: string, resolved?: boolean) =>
+    req<ElementComment>(`/api/comments/${commentId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({
+        from: actor().name,
+        ...(resolved !== undefined ? { resolved } : {}),
+      }),
+    }),
   /** who a comment on this canvas may @mention: owner, members, workspace members */
   canvasPeople: (canvasId: string) => req<CanvasPerson[]>(`/api/canvases/${canvasId}/people`),
   /** re-pin a thread (its root or any reply names it) where its pin was dropped */

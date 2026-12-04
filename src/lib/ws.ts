@@ -415,12 +415,8 @@ function handle(msg: ServerMessage) {
     case 'canvas:renamed':
       s.renameCanvasLocal(msg.name)
       break
-    case 'canvas:sharing-closed':
-      break
     case 'component':
       s.setComponentLocal(msg.id, msg.component)
-      break
-    case 'library':
       break
     case 'guidelines':
       s.setGuidelineLocal(msg.name, msg.doc)
@@ -450,6 +446,7 @@ function handle(msg: ServerMessage) {
       break
     case 'workspace:switched':
       s.setCanvas(msg.canvas, msg.loadedPageIds)
+      s.setComments(Array.isArray(msg.comments) ? msg.comments : [])
       s.setWorkspace(msg.workspace)
       s.setAiUndo(msg.aiUndo)
       s.bumpTokenTick()

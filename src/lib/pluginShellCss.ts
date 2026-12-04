@@ -482,4 +482,107 @@ code, .doop-mono {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Inline SVG Icons & Structured Source Picker */
+.doop-ico {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.doop-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.doop-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.doop-source-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-soft);
+  background: var(--paper-deep);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.doop-source-row:hover {
+  background: var(--hover);
+  border-color: var(--line);
+}
+.doop-source-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+.doop-source-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.doop-source-title {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.doop-source-desc {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doop-preview-box {
+  padding: 7px 8px;
+  border-radius: var(--radius-row);
+  border: 1px solid var(--line-soft);
+  background: var(--paper-deep);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.doop-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+  cursor: pointer;
+}
+.doop-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.doop-back-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 `

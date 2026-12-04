@@ -18,6 +18,7 @@ import {
 } from '../lib/frameBridge'
 import { ancestorsOf, buildLayerTree, elementHtml, findLayer, layerName } from '../lib/layers'
 import { replaceLayerHtml } from '../lib/layerEdits'
+import { distributeSpacingOf, tidy } from '../lib/actions/edits'
 import {
   aspectRatio,
   borderSummary,
@@ -1181,6 +1182,42 @@ function DesignTab({
             </Button>
           ))}
         </div>
+        {selection.length >= 2 && (
+          <div className="mt-1.5 flex gap-1">
+            <Button
+              variant="bare"
+              size="sm"
+              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              disabled={selection.length < 3}
+              onClick={() => {
+                distributeSpacingOf('x')
+              }}
+            >
+              {t('inspector.distributeH')}
+            </Button>
+            <Button
+              variant="bare"
+              size="sm"
+              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              disabled={selection.length < 3}
+              onClick={() => {
+                distributeSpacingOf('y')
+              }}
+            >
+              {t('inspector.distributeV')}
+            </Button>
+            <Button
+              variant="bare"
+              size="sm"
+              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              onClick={() => {
+                tidy()
+              }}
+            >
+              {t('inspector.tidyUp')}
+            </Button>
+          </div>
+        )}
       </PropertySection>
       <PropertySection title={t('inspector.sectionPosition')}>
         <div className="grid grid-cols-2 gap-1.5" title={t('inspector.positionTitle')}>
@@ -1458,6 +1495,39 @@ function DesignTab({
             onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
           />
         </label>
+        <div className="mt-2">
+          <PropertyRow label={t('inspector.rowShadow')}>
+            <SelectField
+              label={t('inspector.rowShadow')}
+              value={
+                common((el) => {
+                  const s = el.inline['box-shadow']
+                  if (!s || s === 'none') return 'none'
+                  if (s.includes('28px')) return 'strong'
+                  if (s.includes('12px')) return 'medium'
+                  if (s.includes('3px')) return 'subtle'
+                  return ''
+                }) ?? ''
+              }
+              placeholder={placeholder}
+              options={[
+                { value: 'none', label: t('inspector.shadowNone') },
+                { value: 'subtle', label: t('inspector.shadowSubtle') },
+                { value: 'medium', label: t('inspector.shadowMedium') },
+                { value: 'strong', label: t('inspector.shadowStrong') },
+              ]}
+              onChange={(preset) => {
+                const SHADOWS: Record<string, string | null> = {
+                  none: 'none',
+                  subtle: '0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08)',
+                  medium: '0 4px 12px rgba(0, 0, 0, 0.14), 0 2px 4px rgba(0, 0, 0, 0.08)',
+                  strong: '0 12px 28px rgba(0, 0, 0, 0.22), 0 4px 8px rgba(0, 0, 0, 0.12)',
+                }
+                apply({ 'box-shadow': SHADOWS[preset] ?? 'none' })
+              }}
+            />
+          </PropertyRow>
+        </div>
       </PropertySection>
       <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
       <PropertySection title={t('inspector.sectionStroke')}>
@@ -1496,6 +1566,24 @@ function DesignTab({
             }
           />
         </div>
+        {!info.vector && (
+          <div className="mt-1.5">
+            <PropertyRow label={t('inspector.rowStrokeStyle')}>
+              <SelectField
+                label={t('inspector.rowStrokeStyle')}
+                value={common((el) => el.inline['border-style'] || el.borderStyle || 'none') ?? ''}
+                placeholder={placeholder}
+                options={[
+                  { value: 'none', label: t('inspector.borderNone') },
+                  { value: 'solid', label: t('inspector.borderSolid') },
+                  { value: 'dashed', label: t('inspector.borderDashed') },
+                  { value: 'dotted', label: t('inspector.borderDotted') },
+                ]}
+                onChange={(styleVal) => apply({ 'border-style': styleVal })}
+              />
+            </PropertyRow>
+          </div>
+        )}
         {!multiple && !info.vector && border.sides && (
           <p className="mt-1 text-[10.5px] text-ink-faint">
             {t('inspector.sides', {
@@ -1587,6 +1675,38 @@ function DesignTab({
               token={chip('color', textLiteral)}
               trailing={menu('color', ['color'], textLiteral)}
               onCommit={(v) => apply({ color: v })}
+            />
+          </PropertyRow>
+          <PropertyRow label={t('inspector.rowLineHeight')}>
+            <NumberField
+              label={t('inspector.rowLineHeight')}
+              min={0.5}
+              max={6}
+              unit=""
+              value={common((el) => {
+                const raw = el.inline['line-height']
+                if (!raw) return null
+                const n = Number.parseFloat(raw)
+                return Number.isFinite(n) ? n : null
+              })}
+              placeholder={placeholder ?? '1.5'}
+              onCommit={(v) => apply({ 'line-height': String(Math.max(0.5, Number(v.toFixed(2)))) })}
+            />
+          </PropertyRow>
+          <PropertyRow label={t('inspector.rowLetterSpacing')}>
+            <NumberField
+              label={t('inspector.rowLetterSpacing')}
+              min={-20}
+              max={40}
+              unit="px"
+              value={common((el) => {
+                const raw = el.inline['letter-spacing']
+                if (!raw) return null
+                const n = Number.parseFloat(raw)
+                return Number.isFinite(n) ? n : null
+              })}
+              placeholder={placeholder ?? '0'}
+              onCommit={(v) => apply({ 'letter-spacing': `${v}px` })}
             />
           </PropertyRow>
           <PropertyRow label={t('inspector.rowAlign')}>
