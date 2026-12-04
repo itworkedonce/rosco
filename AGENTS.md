@@ -1,5 +1,12 @@
 # Doop Semantic Canvas — Project Map & Invariants
 
+## Orchestration & Subtask Policy
+
+- **Default Executor (`Hydrogen`):** Use **Hydrogen** by default for everyday coding tasks, targeted UI/token tweaks, localized fixes, and routine passes. Keep execution direct and lightweight to avoid unnecessary token or quota burn.
+- **Orchestrator & Delegator (`Neon` for Architecture & Complex Tasks):** Bring in **Neon** when a task is architectural, high-risk, or genuinely complex/multi-part. Neon scopes the problem, splits only genuinely distinct work into focused subtasks, delegates cleanly, and reports a concise summary.
+- **No Over-Orchestration on Simple Requests:** Do not break small, single-target, or straightforward tasks into multi-subtask plans or extra subagent fan-out.
+- **Guardrails & Verification:** All work—whether run directly by Hydrogen or coordinated by Neon—must follow the **Non-Negotiable Guardrails** and **Mandatory Verification Gate** above[cite: 11].
+
 ## Architecture & Directory Map
 
 - **Native Core (`src/components/`, `src/pages/CanvasPage.tsx`):** 60fps React canvas editor (`Stage.tsx`, `SideRail.tsx`, `Inspector.tsx`, `ElementPanel.tsx`, `PagePanel.tsx`, `LayersPanel.tsx`, `TokensPanel.tsx`, `ActivityPanel.tsx`, `PromptBar.tsx`, `TopBar.tsx`, `SettingsModal.tsx`). Floating overlays (`modal`, `popover`, `dropdown-menu`, `context-menu`, `select`, `tooltip`, `alert-dialog`, `toast`) portal to `document.body`.
