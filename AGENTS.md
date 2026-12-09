@@ -26,6 +26,7 @@
 
 - **Routine Turns:** `bun run verify:fast` and `bunx prettier --check <touched-files>`.
 - **Before Every Merge:** `bun run verify:all` and `bunx prettier --check <touched-files>`.
+- **Docs & Rules Sync:** Whenever `AGENTS.md`, `.agents/rules/*.md`, or `docs/**/*.md` is added or updated, link new docs in `docs/INDEX.md` and run `bun run notebook:sync`.
 
 ## Progressive Disclosure
 

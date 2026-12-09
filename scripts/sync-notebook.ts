@@ -312,6 +312,14 @@ function createBundleSpecs(): BundleFileSpec[] {
   const ruleFiles = listSortedMarkdownFiles('.agents/rules')
   const planFiles = listSortedMarkdownFiles('docs/plans', ['README.md'])
   const researchFiles = listSortedMarkdownFiles('docs/research', ['README.md'])
+  const extraTopLevelDocs = listSortedMarkdownFiles('docs', [
+    'INDEX.md',
+    'ARCHITECTURE.md',
+    'ROADMAP.md',
+    'rebrand-rosco.md',
+    'phase-8-red-team-report.md',
+    'phase-9-audit-report.md',
+  ])
 
   return [
     {
@@ -371,6 +379,7 @@ function createBundleSpecs(): BundleFileSpec[] {
       sources: [
         'docs/rebrand-rosco.md',
         ...researchFiles,
+        ...extraTopLevelDocs,
         'docs/phase-8-red-team-report.md',
         'docs/phase-9-audit-report.md',
       ],
@@ -383,6 +392,9 @@ function createBundleSpecs(): BundleFileSpec[] {
           ),
           ...researchFiles.map((file) =>
             formatSection(`Research: \`${path.basename(file)}\``, file, readRepoFile(file)),
+          ),
+          ...extraTopLevelDocs.map((file) =>
+            formatSection(`Doc: \`${path.basename(file)}\``, file, readRepoFile(file)),
           ),
           formatSection(
             'Phase 8 Red-Team Report (Executive Excerpt)',

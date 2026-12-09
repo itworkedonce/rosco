@@ -9,6 +9,7 @@ description: Runs repository verification gates, formats touched files, validate
    - Routine turns: `bun run verify:fast`
    - Before merging: `bun run verify:all`
    - If plugin APIs changed, confirm `bun run check:contract` passes.
+   - If `AGENTS.md`, `.agents/rules/*.md`, or `docs/**/*.md` changed, link new docs in `docs/INDEX.md` and run `bun run notebook:sync`.
 
 2. **Format and check touched files:**
    - Run `bunx prettier --check <touched-files>` (or `--write` if formatting is needed).
