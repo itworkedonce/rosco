@@ -12,10 +12,10 @@
 	<string>Apple Distribution</string>
 	<key>provisioningProfiles</key>
 	<dict>
-		<key>design.doop.ios</key>
-		<string>Doop App Store CI</string>
-		<key>design.doop.ios.activity</key>
-		<string>Doop Activity App Store CI</string>
+		<key>design.rosco.ios</key>
+		<string>Rosco App Store CI</string>
+		<key>design.rosco.ios.activity</key>
+		<string>Rosco Activity App Store CI</string>
 	</dict>
 	<key>teamID</key>
 	<string>N29YR8ZK97</string>

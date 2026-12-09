@@ -4,14 +4,14 @@ import { EDITOR_EMBED_PATH } from '../../shared/editorConnect.ts'
 import type { Auth, EmbedTicket } from './auth.ts'
 import { serverUrl } from './server.ts'
 
-/* A canvas, live, in an editor tab: the Doop app itself in an iframe inside a
+/* A canvas, live, in an editor tab: the Rosco app itself in an iframe inside a
    webview, so it is the same multiplayer canvas as in the browser (cursors,
    agents streaming frames in, comments), not a copy. The iframe first loads
    /editor/embed with a one-minute ticket, which signs that one view in
    (server/editorConnect.ts explains the partitioned cookie) and lands on the
    canvas. */
 
-export const VIEW_TYPE = 'doop.canvas'
+export const VIEW_TYPE = 'rosco.canvas'
 
 export interface CanvasRef {
   id: string
@@ -43,7 +43,7 @@ export class CanvasPanels implements vscode.WebviewPanelSerializer<PanelState> {
     private readonly auth: Auth,
   ) {}
 
-  /** The canvas in the focused Doop tab, if one is focused. */
+  /** The canvas in the focused Rosco tab, if one is focused. */
   activeCanvas(): CanvasRef | undefined {
     return this.active
   }
@@ -58,7 +58,7 @@ export class CanvasPanels implements vscode.WebviewPanelSerializer<PanelState> {
     await this.attach(panel, canvas)
   }
 
-  /** VS Code restoring a Doop tab after a reload: a fresh ticket, the same canvas. */
+  /** VS Code restoring a Rosco tab after a reload: a fresh ticket, the same canvas. */
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: PanelState | undefined): Promise<void> {
     /* a canvas id means nothing on another server */
     if (!state?.id || (state.server && state.server !== serverUrl())) {
@@ -89,7 +89,7 @@ export class CanvasPanels implements vscode.WebviewPanelSerializer<PanelState> {
 
   private async attach(panel: vscode.WebviewPanel, canvas: CanvasRef): Promise<void> {
     this.open.set(canvas.id, { panel, canvas })
-    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'doop.svg')
+    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'rosco.svg')
     panel.title = canvas.name
     if (panel.active) this.active = canvas
     panel.onDidChangeViewState(({ webviewPanel }) => {
@@ -101,7 +101,7 @@ export class CanvasPanels implements vscode.WebviewPanelSerializer<PanelState> {
       if (this.active?.id === canvas.id) this.active = undefined
     })
     panel.webview.onDidReceiveMessage((message: { type?: string; title?: string }) => {
-      if (message.type === 'signIn') void vscode.commands.executeCommand('doop.signIn')
+      if (message.type === 'signIn') void vscode.commands.executeCommand('rosco.signIn')
       if (message.type === 'retry') void this.render(panel, canvas)
     })
     await this.render(panel, canvas)
@@ -154,8 +154,8 @@ function bar(answer: EmbedTicket, origin: string): string {
   if ('error' in answer)
     return `<div class="bar show">Could not reach ${escape(new URL(origin).host)}: ${escape(answer.error)}<button id="retry">Retry</button></div>`
   if ('signedOut' in answer)
-    return `<div class="bar show">Not signed in to Doop: only canvases shared by link open here.<button id="signin">Sign in</button></div>`
+    return `<div class="bar show">Not signed in to Rosco: only canvases shared by link open here.<button id="signin">Sign in</button></div>`
   if (insecure(origin))
-    return `<div class="bar show">${escape(new URL(origin).host)} is served over plain http, so this view cannot stay signed in. Serve Doop over https, or open the canvas in your browser.</div>`
+    return `<div class="bar show">${escape(new URL(origin).host)} is served over plain http, so this view cannot stay signed in. Serve Rosco over https, or open the canvas in your browser.</div>`
   return ''
 }

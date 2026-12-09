@@ -54,9 +54,9 @@ const plugin = {
       .slice(0, 15)
       .map(
         (f) =>
-          `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
+          `<div class="rosco-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
           `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:10px">${esc(f.path)}</span>` +
-          `<span class="doop-badge doop-badge-brand">${esc(f.gitStatus ?? '')}</span>` +
+          `<span class="rosco-badge rosco-badge-brand">${esc(f.gitStatus ?? '')}</span>` +
           `</div>`,
       )
       .join('')
@@ -64,26 +64,26 @@ const plugin = {
     return {
       title: 'Git & Session Sync',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-section">` +
-        `<div class="doop-row-between"><span class="doop-row" style="gap:5px"><span class="doop-ico">${ICO_BRANCH}</span><span class="doop-muted">Branch</span></span><span class="doop-badge doop-badge-brand">${esc(ctx.session.branch ?? 'detached / local')}</span></div>` +
-        `<div class="doop-row-between"><span class="doop-muted">Mode · Dirty</span><span class="doop-badge">${esc(ctx.session.mode)} · ${dirtyFiles.length}</span></div>` +
+        `<div class="rosco-stack">` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-row-between"><span class="rosco-row" style="gap:5px"><span class="rosco-ico">${ICO_BRANCH}</span><span class="rosco-muted">Branch</span></span><span class="rosco-badge rosco-badge-brand">${esc(ctx.session.branch ?? 'detached / local')}</span></div>` +
+        `<div class="rosco-row-between"><span class="rosco-muted">Mode · Dirty</span><span class="rosco-badge">${esc(ctx.session.mode)} · ${dirtyFiles.length}</span></div>` +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-row">` +
-        `<input id="gs-branch-name" class="doop-input" type="text" placeholder="feat/explore-v2" style="flex:1" />` +
-        `<button id="gs-create-branch" type="button" class="doop-btn doop-btn-primary doop-btn-sm"><span class="doop-ico">${ICO_BRANCH}</span>Branch</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-row">` +
+        `<input id="gs-branch-name" class="rosco-input" type="text" placeholder="feat/explore-v2" style="flex:1" />` +
+        `<button id="gs-create-branch" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm"><span class="rosco-ico">${ICO_BRANCH}</span>Branch</button>` +
         `</div>` +
-        `<label class="doop-check-row"><input id="gs-worktree" type="checkbox" checked /> Create isolated worktree</label>` +
-        `<div class="doop-row">` +
-        `<input id="gs-commit-msg" class="doop-input" type="text" value="studio: design checkpoint" style="flex:1" />` +
-        `<button type="button" id="gs-checkpoint" class="doop-btn doop-btn-sm"><span class="doop-ico">${ICO_COMMIT}</span>Checkpoint</button>` +
+        `<label class="rosco-check-row"><input id="gs-worktree" type="checkbox" checked /> Create isolated worktree</label>` +
+        `<div class="rosco-row">` +
+        `<input id="gs-commit-msg" class="rosco-input" type="text" value="studio: design checkpoint" style="flex:1" />` +
+        `<button type="button" id="gs-checkpoint" class="rosco-btn rosco-btn-sm"><span class="rosco-ico">${ICO_COMMIT}</span>Checkpoint</button>` +
         `</div>` +
-        `<button type="button" class="doop-btn" data-patch='{"type":"git-push"}'><span class="doop-ico">${ICO_PUSH}</span>Push Branch</button>` +
+        `<button type="button" class="rosco-btn" data-patch='{"type":"git-push"}'><span class="rosco-ico">${ICO_PUSH}</span>Push Branch</button>` +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Working Tree (${dirtyFiles.length})</span></div>` +
-        (dirtyHtml || `<span class="doop-muted">Clean working tree.</span>`) +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Working Tree (${dirtyFiles.length})</span></div>` +
+        (dirtyHtml || `<span class="rosco-muted">Clean working tree.</span>`) +
         `</div>` +
         `</div>`,
     }

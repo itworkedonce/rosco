@@ -49,7 +49,7 @@ enum Trigger {
     Manual,
 }
 
-/// Official installers point at doop.design. Replacing a self-hosted shell
+/// Official installers point at rosco.design. Replacing a self-hosted shell
 /// with one would silently change its server, and a debug build would be
 /// replaced by a release. On macOS the feed names the Chromium build, so the
 /// WebKit app updates into it and the Chromium app keeps updating from it.
@@ -57,7 +57,7 @@ fn updates_enabled() -> bool {
     !cfg!(debug_assertions)
         && matches!(
             crate::APP_URL.trim_end_matches('/'),
-            "https://doop.design" | "https://www.doop.design"
+            "https://rosco.design" | "https://www.rosco.design"
         )
 }
 
@@ -89,7 +89,7 @@ pub fn install_on_quit(app: &AppHandle) {
     let ready = state.ready.lock().ok().and_then(|mut ready| ready.take());
     if let Some((update, bytes)) = ready {
         if let Err(error) = update.install(&bytes) {
-            eprintln!("Installing doop {} on quit failed: {error}", update.version);
+            eprintln!("Installing rosco {} on quit failed: {error}", update.version);
         }
     }
 }
@@ -108,7 +108,7 @@ async fn run(app: &AppHandle, trigger: Trigger) {
             dialog(
                 app,
                 "You’re up to date",
-                &format!("doop {current} is up to date."),
+                &format!("rosco {current} is up to date."),
             )
             .show()
             .await;
@@ -190,15 +190,15 @@ async fn offer(app: &AppHandle, update: Update, bytes: Vec<u8>) {
         return;
     }
     let later = if cfg!(target_os = "macos") {
-        "\n\nChoose Later to install it when you quit doop."
+        "\n\nChoose Later to install it when you quit rosco."
     } else {
         ""
     };
     let choice = dialog(
         app,
-        "A new version of doop is ready",
+        "A new version of rosco is ready",
         &format!(
-            "doop {} is ready to install. You have {}.\n\nRestarting stops an agent run in progress.{later}",
+            "rosco {} is ready to install. You have {}.\n\nRestarting stops an agent run in progress.{later}",
             update.version,
             app.package_info().version
         ),
@@ -232,11 +232,11 @@ async fn install(app: &AppHandle, update: Update, bytes: Vec<u8>) -> Result<(), 
     match update.install(&bytes) {
         Ok(()) => app.restart(),
         Err(error) => {
-            eprintln!("Installing doop {} failed: {error}", update.version);
+            eprintln!("Installing rosco {} failed: {error}", update.version);
             dialog(
                 app,
                 "Couldn’t install the update",
-                "Download the latest doop from doop.design and install it over this version.",
+                "Download the latest rosco from rosco.design and install it over this version.",
             )
             .set_level(MessageLevel::Error)
             .show()
@@ -347,7 +347,7 @@ pub mod menu {
                 dialog(
                     &app,
                     "Custom desktop build",
-                    "This app connects to a custom Doop server or is a development build. Contact whoever provided this app for an updated desktop build.",
+                    "This app connects to a custom Rosco server or is a development build. Contact whoever provided this app for an updated desktop build.",
                 )
                 .show()
                 .await;

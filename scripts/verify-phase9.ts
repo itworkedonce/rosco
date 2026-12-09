@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { Window } from 'happy-dom'
-import { initializeStarterWorkspace, stampElementDoopId } from '../packages/design-engine/src/index.ts'
+import { initializeStarterWorkspace, stampElementRoscoId } from '../packages/design-engine/src/index.ts'
 import {
   STARTER_PLUGIN_CONTRACT_DTS,
   STARTER_PLUGIN_FILES,
@@ -248,12 +248,12 @@ function verifyStaticPhase9(): void {
 
   // 6. Deterministic element ID stamping check
   const sampleHtml = '<!doctype html><html><body><section><button>Click Me</button></section></body></html>'
-  const stamped = stampElementDoopId(sampleHtml, 'body > section:nth-of-type(1) > button:nth-of-type(1)')
+  const stamped = stampElementRoscoId(sampleHtml, 'body > section:nth-of-type(1) > button:nth-of-type(1)')
   assert.ok(
     stamped && stamped.changed && isElementId(stamped.elementId),
     'Expected 6-char [a-z0-9]{6} elementId stamped',
   )
-  const second = stampElementDoopId(stamped.html, 'body > section:nth-of-type(1) > button:nth-of-type(1)')
+  const second = stampElementRoscoId(stamped.html, 'body > section:nth-of-type(1) > button:nth-of-type(1)')
   assert.ok(second && !second.changed && second.elementId === stamped.elementId, 'Expected idempotent re-stamp')
 
   // 7. Pruned dead files absent
@@ -268,7 +268,7 @@ function verifyStaticPhase9(): void {
 }
 
 async function runDynamicPhase9(): Promise<void> {
-  const tempRoot = mkdtempSync(path.join(tmpdir(), 'doop-phase9-'))
+  const tempRoot = mkdtempSync(path.join(tmpdir(), 'rosco-phase9-'))
   const wsRoot = path.join(tempRoot, 'workspace')
   const registryPath = path.join(tempRoot, 'workspaces.json')
   const pluginsHomeDir = path.join(tempRoot, 'plugins-home')

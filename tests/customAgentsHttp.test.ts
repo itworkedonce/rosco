@@ -90,7 +90,7 @@ describe('personal custom agents', () => {
     /* a canvas's viewers get the team, not its instructions */
     expect(canvas.team.every((a: AgentRole) => a.brief === '')).toBe(true)
     expect(teamIds(await (await owner.get(`/api/canvases/${mine.id}/agents`)).json())).toEqual([
-      'doop',
+      'rosco',
       'ux',
       'copy',
       'brand',
@@ -214,8 +214,8 @@ describe('built-in agents', () => {
     expect((await mention(owner, mine, '@copy tighten this')).targetAgent).toBe('Copywriter')
   })
 
-  it('keeps Doop on, since work addressed to no one goes to it', async () => {
-    const res = await owner.patch(`/api/agents/builtin/doop?workspace=${workspaceId}`, { disabled: true })
+  it('keeps Rosco on, since work addressed to no one goes to it', async () => {
+    const res = await owner.patch(`/api/agents/builtin/rosco?workspace=${workspaceId}`, { disabled: true })
     expect(res.status).toBe(400)
     expect((await owner.patch(`/api/agents/builtin/nobody?workspace=${workspaceId}`, { disabled: true })).status).toBe(
       400,

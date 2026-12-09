@@ -85,7 +85,7 @@ describe('local Claude run ownership', () => {
     const later = Date.now() + 46_000
     expect(runs.poll('alice', 'second', later)).toBeNull()
     await runs.expire(later)
-    expect(await result).toEqual({ success: false, text: 'Desktop disconnected. Retry the task.', fromDoop: true })
+    expect(await result).toEqual({ success: false, text: 'Desktop disconnected. Retry the task.', fromRosco: true })
     expect(runs.authorized(job.id, job.token)).toBeUndefined()
   })
 
@@ -124,7 +124,7 @@ describe('local Claude run ownership', () => {
     expect(await result).toEqual({
       success: false,
       text: 'The run reached its 30-minute limit.',
-      fromDoop: true,
+      fromRosco: true,
       limitReached: true,
     })
   })
@@ -157,7 +157,7 @@ it('stops a canceled canvas run without stopping another run on the same account
   await expect(runs.execute(job.id, job.token, 'create_frame', {})).rejects.toThrow()
   expect(execute).not.toHaveBeenCalled()
   await runs.expire()
-  expect(await first).toEqual({ success: false, text: 'Task stopped.', fromDoop: true })
+  expect(await first).toEqual({ success: false, text: 'Task stopped.', fromRosco: true })
   const next = runs.poll('alice', 'desktop')!
   expect(next.id).not.toBe(job.id)
   await runs.finish(next.id, 'alice', 'desktop', { success: true, text: 'Done' })

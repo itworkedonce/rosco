@@ -4,7 +4,7 @@ import { api } from './api'
 import { defaultPageId } from './pageLink'
 import { useStore } from './store'
 
-/** An element link names the element by its `data-doop-id`, which lives in the
+/** An element link names the element by its `data-rosco-id`, which lives in the
  *  frame HTML: `/c/<canvas>?frame=<frame>&element=<id>`. Agents find the
  *  attribute in get_frame's HTML; the editor resolves it in the live iframe. */
 export function elementLink(frame: Pick<Frame, 'id' | 'canvasId'>, elementId: string): string {
@@ -35,7 +35,7 @@ const OPENABLE = new Set(['http:', 'https:', 'mailto:', 'tel:'])
  *  into the open canvas naming a frame or page that is gone or hidden goes
  *  nowhere (it would only reopen this canvas; a link to the canvas itself
  *  opens its default page), and so does a scheme that is
- *  not `OPENABLE`. A relative path resolves against Doop's own address, as
+ *  not `OPENABLE`. A relative path resolves against Rosco's own address, as
  *  it would on a page served from there. */
 export function resolveFrameLink(canvas: Omit<Canvas, 'components'>, href: string): FrameLinkTarget | null {
   const raw = href.trim()

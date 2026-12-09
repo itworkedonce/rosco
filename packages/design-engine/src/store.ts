@@ -94,7 +94,7 @@ export function parseTokensCss(css: string): { tokens: DesignToken[]; tokenTheme
     const selector = match[1]!.trim()
     const body = match[2]!
 
-    const themeMatch = /\[(?:data-(?:doop-)?)?theme\s*=\s*['"]?([a-z0-9-]+)['"]?\s*\]/i.exec(selector)
+    const themeMatch = /\[(?:data-(?:rosco-)?)?theme\s*=\s*['"]?([a-z0-9-]+)['"]?\s*\]/i.exec(selector)
     const themeName = themeMatch?.[1]?.toLowerCase()
     const isRoot = !themeName && /^:root\b/i.test(selector)
     if (!isRoot && !themeName) continue
@@ -141,10 +141,10 @@ export function parseTokensCss(css: string): { tokens: DesignToken[]; tokenTheme
   }
 }
 
-export const FONT_HEADER_START = '/* @doop-fonts:start */'
-export const FONT_HEADER_END = '/* @doop-fonts:end */'
+export const FONT_HEADER_START = '/* @rosco-fonts:start */'
+export const FONT_HEADER_END = '/* @rosco-fonts:end */'
 
-const FONT_HEADER_RE = /^\s*\/\*\s*@doop-fonts:start\s*\*\/[\s\S]*?\/\*\s*@doop-fonts:end\s*\*\/\s*/
+const FONT_HEADER_RE = /^\s*\/\*\s*@rosco-fonts:start\s*\*\/[\s\S]*?\/\*\s*@rosco-fonts:end\s*\*\/\s*/
 
 export function splitFontHeaderBlock(css: string): { header: string; body: string } {
   const match = FONT_HEADER_RE.exec(css)
@@ -174,7 +174,7 @@ export function patchTokenInCss(css: string, rawName: string, value: string, the
     !theme || theme === 'default'
       ? /(:root\s*\{)([^}]*)(\})/
       : new RegExp(
-          `((?::root)?\\[(?:data-(?:doop-)?)?theme\\s*=\\s*['"]?${escapeRegExp(theme)}['"]?\\]\\s*\\{)([^}]*)(\\})`,
+          `((?::root)?\\[(?:data-(?:rosco-)?)?theme\\s*=\\s*['"]?${escapeRegExp(theme)}['"]?\\]\\s*\\{)([^}]*)(\\})`,
         )
 
   const match = targetBlockRe.exec(cssBody)
@@ -1071,7 +1071,7 @@ export class DesignEngine {
               lowerHtml.includes(`<${dep}`) ||
               lowerHtml.includes(`component="${dep}"`) ||
               lowerHtml.includes(`component='${dep}'`) ||
-              lowerHtml.includes(`data-doop-instance="${dep}"`),
+              lowerHtml.includes(`data-rosco-instance="${dep}"`),
           )
         ) {
           this.emit({ type: 'artifact:upserted', artifact: entry.artifact, html: entry.html })

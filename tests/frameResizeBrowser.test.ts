@@ -96,7 +96,7 @@ describe.skipIf(!findBrowserPath())('frame resize handles', () => {
   }, 60_000)
 
   afterEach(async () => {
-    await page.screenshot({ path: '/tmp/doop-frame-resize.png' })
+    await page.screenshot({ path: '/tmp/rosco-frame-resize.png' })
   })
 
   afterAll(() => {
@@ -115,7 +115,7 @@ describe.skipIf(!findBrowserPath())('frame resize handles', () => {
     /* on the frame's edge, where the ring's centre line runs */
     expect(se).toEqual({ x: surface.right, y: surface.bottom })
     expect(await page.$eval('[data-frame-surface]', (el) => getComputedStyle(el).outlineOffset)).toBe('-1px')
-    await page.screenshot({ path: '/tmp/doop-frame-resize-grips.png' })
+    await page.screenshot({ path: '/tmp/rosco-frame-resize-grips.png' })
   })
 
   it('keeps the grips and the ring at screen size when zoomed in', async () => {

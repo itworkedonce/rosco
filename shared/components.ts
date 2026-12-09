@@ -1,38 +1,38 @@
 /**
  * Components: one design used in many places. A component's main is an ordinary
- * element in a frame, marked `data-doop-component`. An instance is that markup
- * written out in full in the frame that uses it, marked `data-doop-instance`, so
+ * element in a frame, marked `data-rosco-component`. An instance is that markup
+ * written out in full in the frame that uses it, marked `data-rosco-instance`, so
  * everything that reads frame HTML (the iframe, exports, screenshots, comments,
  * the Layers panel) needs no idea components exist. Agents read and write the
- * short form, `<doop-use component="Button" label="Buy"></doop-use>`, and it is
+ * short form, `<rosco-use component="Button" label="Buy"></rosco-use>`, and it is
  * also how a frame's row keeps an instance at rest (server/frameRest.ts).
  * Spec: .context/specs/components.md.
  */
 
-export const COMPONENT_ATTR = 'data-doop-component'
-export const INSTANCE_ATTR = 'data-doop-instance'
-export const REV_ATTR = 'data-doop-rev'
-export const PROPS_ATTR = 'data-doop-props'
-export const OVERRIDES_ATTR = 'data-doop-overrides'
+export const COMPONENT_ATTR = 'data-rosco-component'
+export const INSTANCE_ATTR = 'data-rosco-instance'
+export const REV_ATTR = 'data-rosco-rev'
+export const PROPS_ATTR = 'data-rosco-props'
+export const OVERRIDES_ATTR = 'data-rosco-overrides'
 /** A template element's stable key: what an override is pinned to. */
-export const PART_ATTR = 'data-doop-part'
-export const SLOT_ATTR = 'data-doop-slot'
-export const SLOT_SUGGEST_ATTR = 'data-doop-slot-suggest'
+export const PART_ATTR = 'data-rosco-part'
+export const SLOT_ATTR = 'data-rosco-slot'
+export const SLOT_SUGGEST_ATTR = 'data-rosco-slot-suggest'
 /** `label` binds the text; `href:link,--accent:accent,style.color:ink` bind attributes and styles. */
-export const BIND_ATTR = 'data-doop-prop'
+export const BIND_ATTR = 'data-rosco-prop'
 /** `showIcon`, `!showIcon`, `tone=ghost` or `tone!=ghost`: the element exists only when this holds. */
-export const IF_ATTR = 'data-doop-if'
+export const IF_ATTR = 'data-rosco-if'
 /** The component's scoped CSS in the head of a frame that uses it. */
-export const CSS_ATTR = 'data-doop-component-css'
+export const CSS_ATTR = 'data-rosco-component-css'
 /** A stylesheet link or framework script a component brought into a frame's head: never the frame's own. */
-export const HEAD_ATTR = 'data-doop-component-head'
+export const HEAD_ATTR = 'data-rosco-component-head'
 /** The stylesheet update_component writes in the frame holding the main. */
-export const SOURCE_CSS_ATTR = 'data-doop-component-source'
-export const USE_TAG = 'doop-use'
+export const SOURCE_CSS_ATTR = 'data-rosco-component-source'
+export const USE_TAG = 'rosco-use'
 /** A detached instance's root: `<component id>.<rev>`, what its own frozen stylesheet is scoped to. */
-export const DETACHED_ATTR = 'data-doop-detached-from'
+export const DETACHED_ATTR = 'data-rosco-detached-from'
 /** That stylesheet, in the head of the frame holding the detached element. Nothing regenerates it. */
-export const DETACHED_CSS_ATTR = 'data-doop-detached-css'
+export const DETACHED_CSS_ATTR = 'data-rosco-detached-css'
 
 export const MAX_COMPONENTS = 500
 export const MAX_COMPONENT_HISTORY = 20
@@ -47,7 +47,7 @@ export const PROP_TYPES = ['text', 'image', 'link', 'enum', 'boolean'] as const
 export type ComponentPropType = (typeof PROP_TYPES)[number]
 
 export interface ComponentProp {
-  /** lowercase, since it doubles as an HTML attribute on `<doop-use>` */
+  /** lowercase, since it doubles as an HTML attribute on `<rosco-use>` */
   name: string
   type: ComponentPropType
   /** enum and boolean only: text-like defaults are the template's own content */
@@ -90,7 +90,7 @@ export interface ComponentDef {
   id: string
   name: string
   description: string
-  /** compact main markup: the root and every element keyed, nested instances as `<doop-use>` */
+  /** compact main markup: the root and every element keyed, nested instances as `<rosco-use>` */
   template: string
   /** scoped to the instance root; goes in the head of every frame using this */
   css: string
@@ -278,7 +278,7 @@ export interface InstanceSummary {
 }
 
 const PROP_NAME = /^[a-z][a-z0-9-]{0,39}$/
-/* a prop doubles as an attribute on `<doop-use>`, and these already mean something there */
+/* a prop doubles as an attribute on `<rosco-use>`, and these already mean something there */
 const RESERVED_PROP_NAMES = new Set(['component', 'id', 'class', 'style', 'overrides', 'slot'])
 
 export function isPropName(value: unknown): value is string {
@@ -286,7 +286,7 @@ export function isPropName(value: unknown): value is string {
     typeof value === 'string' &&
     PROP_NAME.test(value) &&
     !RESERVED_PROP_NAMES.has(value) &&
-    !value.startsWith('data-doop-')
+    !value.startsWith('data-rosco-')
   )
 }
 
@@ -323,7 +323,7 @@ export interface Binding {
   prop: string
 }
 
-/** What a bare binding (`data-doop-prop="photo"`) fills on an element that holds no text:
+/** What a bare binding (`data-rosco-prop="photo"`) fills on an element that holds no text:
  *  an image's source, a field's value. Elsewhere a bare binding is the text. */
 const BARE_TARGET = new Map([
   ['img', 'src'],
@@ -335,7 +335,7 @@ const BARE_TARGET = new Map([
   ['input', 'value'],
 ])
 
-/** The bindings in a data-doop-prop value. Pass the element's tag so a bare name on an <img>
+/** The bindings in a data-rosco-prop value. Pass the element's tag so a bare name on an <img>
  *  binds its src: as text it would fill nothing, and the prop would silently do nothing. */
 export function parseBindings(value: string, tagName?: string): Binding[] {
   const bare = (tagName && BARE_TARGET.get(tagName.toLowerCase())) ?? null

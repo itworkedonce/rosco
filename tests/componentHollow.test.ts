@@ -28,7 +28,7 @@ import { stubEnv, unstubAllEnvs } from './envStub.ts'
  * the main gives the definition its markup back.
  *
  * The frames here are stored as they were when that happened, with their components'
- * stylesheets written into them (DOOP_LEAN_FRAME_STORAGE=false while they are made): the
+ * stylesheets written into them (ROSCO_LEAN_FRAME_STORAGE=false while they are made): the
  * copy in the frame is the only one left, and lean storage has to keep it there too.
  */
 const actor = { name: 'Tester', kind: 'user', color: '#000', clientId: 'x' } as unknown as Actor
@@ -37,7 +37,7 @@ const doc = (body: string, css = '') =>
   `<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`
 
 function setup() {
-  stubEnv('DOOP_LEAN_FRAME_STORAGE', 'false')
+  stubEnv('ROSCO_LEAN_FRAME_STORAGE', 'false')
   const made = composedFrames()
   unstubAllEnvs()
   return made
@@ -52,14 +52,14 @@ function composedFrames() {
     main.id,
     {
       html: doc(
-        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-doop-prop="label">Buy</span></button>`,
+        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-rosco-prop="label">Buy</span></button>`,
         '.btn { padding: 8px; background: teal }',
       ),
     },
     actor,
   )
   const page = actions.createFrame(canvas.id, { name: 'Page', html: '' }, actor)!
-  actions.updateFrame(page.id, { html: doc('<doop-use component="Button" label="Go"></doop-use><p>text</p>') }, actor)
+  actions.updateFrame(page.id, { html: doc('<rosco-use component="Button" label="Go"></rosco-use><p>text</p>') }, actor)
   const filled = store.getComponents(canvas.id).find((d) => d.id === def.id)!
   /* the row a boot loads after the blank write landed last */
   store.saveComponent(canvas.id, {
@@ -82,7 +82,7 @@ describe('a hollow component', () => {
   it('reads back to an agent with its instances written out and their stylesheet', () => {
     const { def, page } = setup()
     const compact = compactFrameHtml(store.getFrame(page.id)!)
-    expect(compact).not.toContain('<doop-use')
+    expect(compact).not.toContain('<rosco-use')
     expect(compact).toContain(`${INSTANCE_ATTR}="${def.id}"`)
     expect(compact).toContain(`${CSS_ATTR}="${def.id}"`)
     expect(compact).toContain('Go')
@@ -152,7 +152,7 @@ function nested() {
     cardMain.id,
     {
       html: doc(
-        `<div class="card" ${COMPONENT_ATTR}="${card.id}"><h2 data-doop-prop="title">Title</h2><doop-use component="Button" label="Inside"></doop-use></div>`,
+        `<div class="card" ${COMPONENT_ATTR}="${card.id}"><h2 data-rosco-prop="title">Title</h2><rosco-use component="Button" label="Inside"></rosco-use></div>`,
         '.card { border: 1px solid }',
       ),
     },
@@ -165,7 +165,7 @@ function nested() {
     mixed.id,
     {
       html: doc(
-        `<span class="badge" ${COMPONENT_ATTR}="${badge.id}">New</span><doop-use component="Card" title="Hello"></doop-use><p>text</p>`,
+        `<span class="badge" ${COMPONENT_ATTR}="${badge.id}">New</span><rosco-use component="Card" title="Hello"></rosco-use><p>text</p>`,
         '.badge { color: red }',
       ),
     },

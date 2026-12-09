@@ -15,8 +15,8 @@
 #                                 a base64 .p12 of an Apple Distribution certificate, and its password
 #                                 (set on the environment: the repo-level pair is desktop's Developer ID)
 #   IOS_PROFILE_APP / IOS_PROFILE_ACTIVITY
-#                                 base64 App Store profiles "Doop App Store CI" and
-#                                 "Doop Activity App Store CI" for that certificate
+#                                 base64 App Store profiles "Rosco App Store CI" and
+#                                 "Rosco Activity App Store CI" for that certificate
 # The archive is signed for development (automatic signing, as the targets are set up):
 # Xcode creates the development certificate and profiles through the API key. The signing
 # keychain is made the default so the private key Xcode generates lands where it searches.
@@ -42,7 +42,7 @@ jobs:
     # PR runs archive unsigned and need no secrets, so they stay outside the environment.
     environment: ${{ github.event_name != 'pull_request' && 'ios-release' || '' }}
     env:
-      ARCHIVE: ios/DerivedData/Doop.xcarchive
+      ARCHIVE: ios/DerivedData/Rosco.xcarchive
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Use the newest Xcode on the runner
@@ -82,8 +82,8 @@ jobs:
           set -euo pipefail
           for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"
-            echo "$IOS_PROFILE_APP" | base64 --decode > "$dir/doop-appstore.mobileprovision"
-            echo "$IOS_PROFILE_ACTIVITY" | base64 --decode > "$dir/doop-activity-appstore.mobileprovision"
+            echo "$IOS_PROFILE_APP" | base64 --decode > "$dir/rosco-appstore.mobileprovision"
+            echo "$IOS_PROFILE_ACTIVITY" | base64 --decode > "$dir/rosco-activity-appstore.mobileprovision"
           done
       - name: Write the App Store Connect API key
         if: github.event_name != 'pull_request'
@@ -98,7 +98,7 @@ jobs:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: >-
-          xcodebuild -project ios/Doop.xcodeproj -scheme Doop -configuration Release
+          xcodebuild -project ios/Rosco.xcodeproj -scheme Rosco -configuration Release
           -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath ios/DerivedData -archivePath "$ARCHIVE"
           -allowProvisioningUpdates
@@ -109,7 +109,7 @@ jobs:
       - name: Archive (unsigned, pipeline check)
         if: github.event_name == 'pull_request'
         run: >-
-          xcodebuild -project ios/Doop.xcodeproj -scheme Doop -configuration Release
+          xcodebuild -project ios/Rosco.xcodeproj -scheme Rosco -configuration Release
           -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath ios/DerivedData -archivePath "$ARCHIVE"
           CODE_SIGNING_ALLOWED=NO archive

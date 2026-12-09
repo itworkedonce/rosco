@@ -1,14 +1,14 @@
 {
   "manifest_version": "0.3",
-  "name": "doop",
-  "display_name": "Doop",
+  "name": "rosco",
+  "display_name": "Rosco",
   "version": "0.1.0",
   "description": "Design with Claude on a shared canvas. Create, edit and review designs together in real time.",
-  "author": { "name": "Doop", "url": "https://doop.design" },
-  "homepage": "https://doop.design",
-  "documentation": "https://github.com/kgoedecke/doop/tree/main/claude-extension",
-  "support": "https://github.com/kgoedecke/doop/issues",
-  "repository": { "type": "git", "url": "https://github.com/kgoedecke/doop" },
+  "author": { "name": "Rosco", "url": "https://rosco.design" },
+  "homepage": "https://rosco.design",
+  "documentation": "https://github.com/kgoedecke/rosco/tree/main/claude-extension",
+  "support": "https://github.com/kgoedecke/rosco/issues",
+  "repository": { "type": "git", "url": "https://github.com/kgoedecke/rosco" },
   "license": "AGPL-3.0-only",
   "icon": "icon.png",
   "server": {
@@ -24,16 +24,16 @@
         "--auth-timeout",
         "300",
         "--static-oauth-client-metadata",
-        "{\"client_name\":\"Doop for Claude Desktop\",\"client_uri\":\"https://doop.design\"}"
+        "{\"client_name\":\"Rosco for Claude Desktop\",\"client_uri\":\"https://rosco.design\"}"
       ]
     }
   },
   "user_config": {
     "server_url": {
       "type": "string",
-      "title": "Doop server URL",
-      "description": "Keep this for Doop Cloud. For self-hosting, use your Doop server's URL followed by /mcp. HTTPS is required except on localhost.",
-      "default": "https://doop.design/mcp",
+      "title": "Rosco server URL",
+      "description": "Keep this for Rosco Cloud. For self-hosting, use your Rosco server's URL followed by /mcp. HTTPS is required except on localhost.",
+      "default": "https://rosco.design/mcp",
       "required": true
     }
   },

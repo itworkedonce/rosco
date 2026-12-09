@@ -19,9 +19,9 @@ import { Client, startServer, type Server } from './harness.ts'
  */
 
 const BODY =
-  '<h1 style="margin:0;height:40px;background:var(--brand)">Title</h1><doop-use component="Badge" label="New"></doop-use>'
+  '<h1 style="margin:0;height:40px;background:var(--brand)">Title</h1><rosco-use component="Badge" label="New"></rosco-use>'
 const PAGE = `<!doctype html><html><head><style>body{margin:0}</style></head><body>${BODY}</body></html>`
-const BADGE = '<span class="badge" style="display:block;height:40px"><b data-doop-prop="label">Hi</b></span>'
+const BADGE = '<span class="badge" style="display:block;height:40px"><b data-rosco-prop="label">Hi</b></span>'
 const BADGE_CSS = '.badge { background: var(--accent); color: white }'
 
 const shared = (html: string | undefined) => ({
@@ -31,7 +31,7 @@ const shared = (html: string | undefined) => ({
 
 describe.each([
   ['lean storage (the default)', {}, true],
-  ['DOOP_LEAN_FRAME_STORAGE=false', { DOOP_LEAN_FRAME_STORAGE: 'false' }, false],
+  ['ROSCO_LEAN_FRAME_STORAGE=false', { ROSCO_LEAN_FRAME_STORAGE: 'false' }, false],
 ] as const)('%s', (_name, env, lean) => {
   let server: Server
   let owner: Client

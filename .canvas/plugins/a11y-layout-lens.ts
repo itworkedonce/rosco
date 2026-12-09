@@ -205,12 +205,12 @@ const plugin = {
       .map((p) => {
         const passAAA = p.ratio >= 7
         const passAA = p.ratio >= 4.5
-        const badgeCls = passAA ? 'doop-badge-success' : 'doop-badge-warn'
+        const badgeCls = passAA ? 'rosco-badge-success' : 'rosco-badge-warn'
         const level = passAAA ? 'AAA' : passAA ? 'AA' : 'LOW'
         return (
-          `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
+          `<div class="rosco-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
           `<span style="font-family:var(--font-mono);font-size:10px">${esc(p.fg)} / ${esc(p.bg)}</span>` +
-          `<span class="doop-badge ${badgeCls}">${p.ratio.toFixed(2)}:1 ${level}</span>` +
+          `<span class="rosco-badge ${badgeCls}">${p.ratio.toFixed(2)}:1 ${level}</span>` +
           `</div>`
         )
       })
@@ -222,23 +222,23 @@ const plugin = {
     return {
       title: 'Contrast & Overflow Lens',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-row">` +
-        `<button id="lens-toggle-overlay" type="button" class="doop-btn ${overlayEnabled ? 'doop-btn-primary' : ''}" style="flex:1"><span class="doop-ico">${ICO_LENS}</span>${
+        `<div class="rosco-stack">` +
+        `<div class="rosco-row">` +
+        `<button id="lens-toggle-overlay" type="button" class="rosco-btn ${overlayEnabled ? 'rosco-btn-primary' : ''}" style="flex:1"><span class="rosco-ico">${ICO_LENS}</span>${
           overlayEnabled ? 'Overlay Active · Hide' : 'Show Stage Bounds Overlay'
         }</button>` +
-        `<button id="lens-clear-overlay" type="button" class="doop-btn doop-btn-sm" title="Clear overlay"><span class="doop-ico">${ICO_CLEAR}</span>Clear</button>` +
+        `<button id="lens-clear-overlay" type="button" class="rosco-btn rosco-btn-sm" title="Clear overlay"><span class="rosco-ico">${ICO_CLEAR}</span>Clear</button>` +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-row-between"><span class="doop-muted">Artboard Overlaps</span><span class="doop-badge ${findings.overlaps.length > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${esc(overlapText)}</span></div>` +
-        `<div class="doop-row-between"><span class="doop-muted">Missing img alt</span><span class="doop-badge ${findings.missingAltCount > 0 ? 'doop-badge-warn' : 'doop-badge-success'}">${findings.missingAltCount}</span></div>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-row-between"><span class="rosco-muted">Artboard Overlaps</span><span class="rosco-badge ${findings.overlaps.length > 0 ? 'rosco-badge-warn' : 'rosco-badge-success'}">${esc(overlapText)}</span></div>` +
+        `<div class="rosco-row-between"><span class="rosco-muted">Missing img alt</span><span class="rosco-badge ${findings.missingAltCount > 0 ? 'rosco-badge-warn' : 'rosco-badge-success'}">${findings.missingAltCount}</span></div>` +
         (findings.minWidthIssues.length > 0
-          ? `<span class="doop-muted" style="color:var(--accent-ink)">Overflow: ${esc(findings.minWidthIssues.join('; '))}</span>`
+          ? `<span class="rosco-muted" style="color:var(--accent-ink)">Overflow: ${esc(findings.minWidthIssues.join('; '))}</span>`
           : '') +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-row" style="gap:5px"><span class="doop-ico">${ICO_CONTRAST}</span><span class="doop-section-title">WCAG Contrast Pairs</span></span><span class="doop-badge">${findings.contrastPairs.length}</span></div>` +
-        (contrastRows || `<span class="doop-muted">Add fg/bg hex tokens in tokens.css to audit contrast.</span>`) +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-row" style="gap:5px"><span class="rosco-ico">${ICO_CONTRAST}</span><span class="rosco-section-title">WCAG Contrast Pairs</span></span><span class="rosco-badge">${findings.contrastPairs.length}</span></div>` +
+        (contrastRows || `<span class="rosco-muted">Add fg/bg hex tokens in tokens.css to audit contrast.</span>`) +
         `</div>` +
         `</div>`,
     }

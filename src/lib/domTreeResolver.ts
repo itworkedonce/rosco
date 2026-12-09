@@ -21,7 +21,7 @@ const SKIP_TAGS = new Set(['SCRIPT', 'STYLE'])
 
 function nodeLabel(el: Element): string {
   const tag = el.tagName.toLowerCase()
-  const name = el.getAttribute('data-doop-name')
+  const name = el.getAttribute('data-rosco-name')
   if (name) return name
   if (el.id) return `${tag}#${el.id}`
   const cls = (el.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean)[0]
@@ -49,7 +49,7 @@ function readAttrs(el: Element): Record<string, string> {
 
 /**
  * Walk a frame's parsed HTML body alongside its server-computed `PluginDomNode[]`
- * so `data-doop-id` nodeIds map deterministically 1:1 to live iframe CSS selectors
+ * so `data-rosco-id` nodeIds map deterministically 1:1 to live iframe CSS selectors
  * and ancestor breadcrumbs.
  */
 export function buildFrameDomIndex(html: string, serverTree: PluginDomNode[] | undefined): FrameDomIndex {
@@ -71,14 +71,14 @@ export function buildFrameDomIndex(html: string, serverTree: PluginDomNode[] | u
       const el = childEls[i]!
       const treeNode = treeNodes?.[i]
       const selector = elementPath(el)
-      const doopAttr = el.getAttribute('data-doop-id')
-      const nodeId = doopAttr || treeNode?.id || selector
+      const roscoAttr = el.getAttribute('data-rosco-id')
+      const nodeId = roscoAttr || treeNode?.id || selector
       const tag = el.tagName.toLowerCase()
       const crumb = [...ancestors, { nodeId, tag, label: nodeLabel(el) }]
 
       nodeIdToSelector.set(nodeId, selector)
-      if (doopAttr) {
-        nodeIdToSelector.set(doopAttr, selector)
+      if (roscoAttr) {
+        nodeIdToSelector.set(roscoAttr, selector)
       }
 
       const idAttr = el.id || undefined
@@ -96,8 +96,8 @@ export function buildFrameDomIndex(html: string, serverTree: PluginDomNode[] | u
         breadcrumb: crumb,
       }
       selectorToMeta.set(selector, meta)
-      if (doopAttr) {
-        selectorToMeta.set(`[data-doop-id="${doopAttr}"]`, meta)
+      if (roscoAttr) {
+        selectorToMeta.set(`[data-rosco-id="${roscoAttr}"]`, meta)
       }
 
       walk(el, treeNode?.children, crumb)
@@ -121,9 +121,9 @@ export function buildFallbackDomTree(html: string): PluginDomNode[] {
     const out: PluginDomNode[] = []
     for (const el of Array.from(parentEl.children)) {
       if (SKIP_TAGS.has(el.tagName)) continue
-      const id = el.getAttribute('data-doop-id') || elementPath(el)
+      const id = el.getAttribute('data-rosco-id') || elementPath(el)
       const tag = el.tagName.toLowerCase()
-      const nameAttr = el.getAttribute('data-doop-name')
+      const nameAttr = el.getAttribute('data-rosco-name')
       const name = nameAttr || (el.id ? `#${el.id}` : undefined)
       const classes = (el.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean)
       const field = el.getAttribute('data-field') ?? undefined

@@ -71,11 +71,11 @@ export function inspect(selector: unknown): ElementInfo | null {
     }
   }
   const media = el as HTMLElement & Partial<HTMLImageElement> & Partial<HTMLVideoElement>
-  const doopId = el.getAttribute('data-doop-id') || undefined
+  const roscoId = el.getAttribute('data-rosco-id') || undefined
   return {
     tag: el.tagName.toLowerCase(),
     id: el.id || '',
-    ...(doopId ? { doopId } : {}),
+    ...(roscoId ? { roscoId } : {}),
     classes,
     parent:
       parentEl && parentEl !== document.documentElement

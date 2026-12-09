@@ -1,4 +1,4 @@
-# CODESTYLE - doop
+# CODESTYLE - rosco
 
 ## Formatting (Prettier, `.prettierrc.json`)
 

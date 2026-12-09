@@ -72,7 +72,7 @@ describe('component revisions over HTTP and the room', () => {
     const main = (await (
       await owner.post(`/api/canvases/${canvasId}/frames`, {
         name: 'Main',
-        html: doc('<span class="tag" data-doop-id="tagone">One</span>'),
+        html: doc('<span class="tag" data-rosco-id="tagone">One</span>'),
       })
     ).json()) as { id: string }
     const created = (await (
@@ -83,13 +83,13 @@ describe('component revisions over HTTP and the room', () => {
     const page = (await (
       await owner.post(`/api/canvases/${canvasId}/frames`, {
         name: 'Page',
-        html: doc('<doop-use component="Tag" text="Two"></doop-use>'),
+        html: doc('<rosco-use component="Tag" text="Two"></rosco-use>'),
       })
     ).json()) as { id: string }
     pageFrameId = page.id
     /* what a browser that stops listening now would later save: the instance at revision 1 */
     staleHtml = await frameHtml(owner, pageFrameId)
-    expect(staleHtml).toContain(`data-doop-instance="${componentId}" data-doop-rev="1"`)
+    expect(staleHtml).toContain(`data-rosco-instance="${componentId}" data-rosco-rev="1"`)
   }, 60_000)
 
   afterAll(() => server?.stop())
@@ -157,7 +157,7 @@ describe('component revisions over HTTP and the room', () => {
 
   it('still merges a stale save after a restart, from the revisions the database kept', async () => {
     /* the instance has caught up with its main before the server goes down */
-    await until(async () => ((await frameHtml(owner, pageFrameId)).includes('data-doop-rev="3"') ? true : undefined))
+    await until(async () => ((await frameHtml(owner, pageFrameId)).includes('data-rosco-rev="3"') ? true : undefined))
     const before = await revisionsOf(owner, canvasId)
 
     server.stop({ keepData: true })
@@ -176,7 +176,7 @@ describe('component revisions over HTTP and the room', () => {
     const html = await frameHtml(again, pageFrameId)
     expect(html).toContain('<p>added</p>')
     expect(html).toContain('class="tag fresh newer"')
-    expect(html).toContain(`data-doop-instance="${componentId}" data-doop-rev="3"`)
-    expect(html).not.toContain('data-doop-overrides')
+    expect(html).toContain(`data-rosco-instance="${componentId}" data-rosco-rev="3"`)
+    expect(html).not.toContain('data-rosco-overrides')
   }, 60_000)
 })

@@ -5,12 +5,12 @@ const links = (text: string) => linkSegments(text).flatMap((part) => (part.href 
 
 describe('linkSegments', () => {
   it('cuts a bare address out of the text around it, keeping every character', () => {
-    const text = 'https://chromewebstore.google.com/detail/doop-capture/piegednp?pli=1\n\nThis could be an option'
+    const text = 'https://chromewebstore.google.com/detail/rosco-capture/piegednp?pli=1\n\nThis could be an option'
     const parts = linkSegments(text)
     expect(parts).toEqual([
       {
-        text: 'https://chromewebstore.google.com/detail/doop-capture/piegednp?pli=1',
-        href: 'https://chromewebstore.google.com/detail/doop-capture/piegednp?pli=1',
+        text: 'https://chromewebstore.google.com/detail/rosco-capture/piegednp?pli=1',
+        href: 'https://chromewebstore.google.com/detail/rosco-capture/piegednp?pli=1',
       },
       { text: '\n\nThis could be an option' },
     ])
@@ -22,20 +22,20 @@ describe('linkSegments', () => {
   })
 
   it('drops the punctuation that ends the sentence around an address', () => {
-    expect(links('see https://doop.design.')).toEqual(['https://doop.design'])
-    expect(links('(https://doop.design/docs)')).toEqual(['https://doop.design/docs'])
-    expect(links('"https://doop.design/a?b=1", then')).toEqual(['https://doop.design/a?b=1'])
+    expect(links('see https://rosco.design.')).toEqual(['https://rosco.design'])
+    expect(links('(https://rosco.design/docs)')).toEqual(['https://rosco.design/docs'])
+    expect(links('"https://rosco.design/a?b=1", then')).toEqual(['https://rosco.design/a?b=1'])
   })
 
   it('keeps a bracket the address opened itself', () => {
-    expect(links('https://en.wikipedia.org/wiki/Doop_(film) is it')).toEqual([
-      'https://en.wikipedia.org/wiki/Doop_(film)',
+    expect(links('https://en.wikipedia.org/wiki/Rosco_(film) is it')).toEqual([
+      'https://en.wikipedia.org/wiki/Rosco_(film)',
     ])
   })
 
   it('links www. addresses over https and finds several in one line', () => {
-    expect(links('www.doop.design and http://localhost:4300/c/abc')).toEqual([
-      'https://www.doop.design',
+    expect(links('www.rosco.design and http://localhost:4300/c/abc')).toEqual([
+      'https://www.rosco.design',
       'http://localhost:4300/c/abc',
     ])
   })

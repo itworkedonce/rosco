@@ -154,13 +154,13 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
     await until(async () => ((await canvas()).components?.length ?? 0) === 1, 'the component')
     const made = (await canvas()).components![0]!
     expect(made.name).toBe('Pill')
-    expect(await frameHtml()).toContain(`data-doop-component="${made.id}"`)
+    expect(await frameHtml()).toContain(`data-rosco-component="${made.id}"`)
 
     /* undo takes back this step, not whatever came before it, and redo links the main again */
     await shortcut('z')
-    await until(async () => !(await frameHtml()).includes('data-doop-component='), 'undo of the create')
+    await until(async () => !(await frameHtml()).includes('data-rosco-component='), 'undo of the create')
     await shortcut('z', true)
-    await until(async () => (await frameHtml()).includes(`data-doop-component="${made.id}"`), 'redo of the create')
+    await until(async () => (await frameHtml()).includes(`data-rosco-component="${made.id}"`), 'redo of the create')
   })
 
   it('lists it in the panel with a preview, and places it into the selected frame', async () => {
@@ -170,10 +170,10 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
     /* a click on the card places nothing; its menu does */
     await page.click('[data-component-card="Pill"] iframe')
     await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await frameHtml()).not.toContain(' data-doop-instance=')
+    expect(await frameHtml()).not.toContain(' data-rosco-instance=')
     await page.click('[data-component-card="Pill"] [data-component-menu]')
     await clickByText('Insert instance')
-    await until(async () => (await frameHtml()).includes(' data-doop-instance='), 'the instance')
+    await until(async () => (await frameHtml()).includes(' data-rosco-instance='), 'the instance')
     expect(await frameHtml()).toContain('Buy now')
   })
 
@@ -194,7 +194,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
     await field!.type('Sign up')
     await page.keyboard.press('Enter')
     await until(async () => (await frameHtml()).includes('Sign up'), 'the prop to save')
-    expect(await frameHtml()).toMatch(/data-doop-props="[^"]*Sign up/)
+    expect(await frameHtml()).toMatch(/data-rosco-props="[^"]*Sign up/)
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await shortcut('z')
@@ -241,7 +241,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
       const frames = page.frames()
       for (const frame of frames) {
         const count = await frame
-          .evaluate(() => document.querySelectorAll('[data-doop-instance].live-update').length)
+          .evaluate(() => document.querySelectorAll('[data-rosco-instance].live-update').length)
           .catch(() => 0)
         if (count > 0) return true
       }
@@ -257,9 +257,9 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
       button: 'right',
     })
     await clickByText('Detach instance')
-    await until(async () => !(await frameHtml()).includes(' data-doop-instance='), 'the detach')
+    await until(async () => !(await frameHtml()).includes(' data-rosco-instance='), 'the detach')
     const html = await frameHtml()
-    expect(html).toContain(' data-doop-component=')
+    expect(html).toContain(' data-rosco-component=')
     expect(html.match(/live-update/g)!.length).toBeGreaterThanOrEqual(2)
 
     /* cut loose, it still wears the component's styles: a ghost-free dark pill on the page */
@@ -267,7 +267,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
       for (const frame of page.frames()) {
         const background = await frame
           .evaluate(() => {
-            const el = document.querySelector('[data-doop-detached-from]')
+            const el = document.querySelector('[data-rosco-detached-from]')
             return el ? getComputedStyle(el).backgroundColor : null
           })
           .catch(() => null)
@@ -322,7 +322,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
     await switchTab('Components')
     await page.click('[data-component-card="Tag"] [data-component-menu]')
     await clickByText('Insert instance')
-    await until(async () => (await frameHtml()).includes(` data-doop-instance="${id}"`), 'the instance')
+    await until(async () => (await frameHtml()).includes(` data-rosco-instance="${id}"`), 'the instance')
     await switchTab('Layers')
     const instanceRow = await page.waitForFunction(
       (frame) =>
@@ -341,7 +341,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
     await page.keyboard.press('Enter')
     const named = (html: string) =>
       new RegExp(
-        `data-doop-instance="${id}"[^>]*data-doop-name="Hero CTA"|data-doop-name="Hero CTA"[^>]*data-doop-instance="${id}"`,
+        `data-rosco-instance="${id}"[^>]*data-rosco-name="Hero CTA"|data-rosco-name="Hero CTA"[^>]*data-rosco-instance="${id}"`,
       ).test(html)
     await until(async () => named(await frameHtml()), 'the instance to carry its own name')
     expect((await component()).name).toBe('Tag')
@@ -378,7 +378,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             find: 'class="pill live-update renamed-check"',
-            replace: 'class="pill live-update renamed-check" data-doop-name="Old layer"',
+            replace: 'class="pill live-update renamed-check" data-rosco-name="Old layer"',
           }),
         })
         if (!res.ok) throw new Error(await res.text())
@@ -387,14 +387,14 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
       id,
     )
     await until(
-      async () => (await frameHtml()).includes('data-doop-name="Old layer"'),
+      async () => (await frameHtml()).includes('data-rosco-name="Old layer"'),
       'the main to carry a layer name',
     )
     await switchTab('Components')
     await page.click('[data-component-card="Tag"] [data-component-menu]')
     await clickByText('Insert instance')
     await until(
-      async () => (await frameHtml()).split(` data-doop-instance="${id}"`).length - 1 >= 2,
+      async () => (await frameHtml()).split(` data-rosco-instance="${id}"`).length - 1 >= 2,
       'the second instance',
     )
     await switchTab('Layers')
@@ -418,7 +418,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
         const res = await fetch(`/api/canvases/${canvas}/components/${ref}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ find: 'data-doop-name="Old layer"', replace: 'data-doop-name="Hero CTA"' }),
+          body: JSON.stringify({ find: 'data-rosco-name="Old layer"', replace: 'data-rosco-name="Hero CTA"' }),
         })
         if (!res.ok) throw new Error(await res.text())
       },
@@ -452,7 +452,7 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
         y: 100,
         width: 80,
         height: 80,
-        html: '<!doctype html><html><head></head><body data-doop-canvas-element="true"><div data-doop-id="dotdot" data-doop-drawing="rect" style="width:80px;height:80px;background:#0177d3"></div></body></html>',
+        html: '<!doctype html><html><head></head><body data-rosco-canvas-element="true"><div data-rosco-id="dotdot" data-rosco-drawing="rect" style="width:80px;height:80px;background:#0177d3"></div></body></html>',
       })
       const { component } = await post(`/api/canvases/${id}/components`, {
         name: 'Dot',

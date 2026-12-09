@@ -1,4 +1,4 @@
-# DESIGN - doop
+# DESIGN - rosco
 
 Design tokens live in `src/styles.css` as CSS custom properties, mapped into Tailwind 4 via
 `@theme`. shadcn is configured with style `radix-nova`, base color `neutral`, CSS variables on,
@@ -7,7 +7,7 @@ rather than hand-rolling primitives; it writes into `src/components/ui` per the 
 
 ## Palette
 
-White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no warm cream.
+White system (Rosco UI v2, canvas guideline `rosco-ui-system`): neutral greys, no warm cream.
 
 - `--paper` `#fdfdfd` (page ground) / `--paper-deep` `#f0f0f0` (pressed or selected row fill) / `--sub`
   `#f7f7f7` (filled field wells) - background layers.
@@ -33,7 +33,7 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
   aliases). `--font-mono`: `'Geist Mono', ui-monospace, monospace` - values only (ids, sizes,
   numbers, key caps, code); the mono-uppercase caption voice is retired, captions and field labels
   are `text-caption` / `text-label` in sentence case. `--font-hero`: `'Hanken Grotesk'` Light - the
-  home greeting, and nothing else (loaded in `index.html`). Every font stack lists `'Doop Keys'`
+  home greeting, and nothing else (loaded in `index.html`). Every font stack lists `'Rosco Keys'`
   after its face: a 5 KB cut of the full Inter, inlined in `src/styles.css`, carrying only
   the key symbols (⌘ ⌥ ⇧ ⌃ ⌫ ↩ ⇥ ⎋, arrows) the Google Fonts builds of Inter and Geist Mono drop, so
   shortcut hints never fall back to the OS font's undersized glyphs. A new symbol in a hint goes
@@ -82,7 +82,7 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
 
 - Light is the default; `.dark` on `<html>` switches every token above. The shadcn semantic set
   resolves through `--paper` / `--ink`, so `.dark` redefines only the primitives and shadows.
-- The preference (`light` / `dark` / `system`) lives in `localStorage` under `doop-theme`, per
+- The preference (`light` / `dark` / `system`) lives in `localStorage` under `rosco-theme`, per
   browser. `index.html` paints it before the bundle loads; `src/lib/theme.ts` owns it after that
   (`initTheme()` in `main.tsx`, `useTheme()` in components). Controls: Settings -> Appearance and
   the account menu.
@@ -150,7 +150,7 @@ Each has a story.
   caption, `tone` done/muted: the "connected / not connected" line), `Progress`, `Skeleton` (`shape="tile"` takes the
   Tile's `aspect` and matches its footprint, `row` a 56px list row, `card` a 150px card),
   `CodeBlock`, `List` (`PersonRow` is one person on a line: `avatar`, `name`, `detail`,
-  `trailing`), `ChoiceList` / `ChoiceRow` (a ringed panel of rows to go to, as Settings → Doop Agent lists its connections: `icon` an `AppIcon`, `title`, `description`, a chevron unless `trailing`; the import picker's sources, a frame's export formats), `SelectionBar` (`count`, `total`, `actions` of `SelectionBarAction`s: the "N of M
+  `trailing`), `ChoiceList` / `ChoiceRow` (a ringed panel of rows to go to, as Settings → Rosco Agent lists its connections: `icon` an `AppIcon`, `title`, `description`, a chevron unless `trailing`; the import picker's sources, a frame's export formats), `SelectionBar` (`count`, `total`, `actions` of `SelectionBarAction`s: the "N of M
   selected · Clear" line over a checklist), `Steps` / `Step` (a numbered how-to, numbered by a CSS
   counter), `Tabs` (`TabsList variant="card"` is the phone's full-width pane
   switcher), `Dash*` (the dashboard frame; on a phone `DashHeader` draws the
@@ -191,11 +191,11 @@ density="rail"` (the group caption with its chevron) and `DashNavItem density="r
   (the one first-and-last-letter rule), `BrandMark` - every third-party logo (`<BrandMark brand="figma" size={16} />`; figma, github,
   canva, photoshop, meta, claude, openai, cursor, gemini, google, apple, microsoft, slack, linear, openrouter,
   deepseek, kimi, grok, opencode, pi);
-  `AppIcon` is a model provider, import source or export format as doop.design's "Works with" row draws it:
+  `AppIcon` is a model provider, import source or export format as rosco.design's "Works with" row draws it:
   the brand tile (23% corners, inset edge and soft drop) with its glyph at 56% (`claude`, `claude-code`, `openai`,
   `gemini`, `openrouter`, `deepseek`, `kimi`, `seedream`, `codex`, `cursor`, `mcp`, `headless`, `github`, `figma`, `photoshop`, `canva`, `website`, `live-app`, `pdf`, `png`, `svg`,
   `jpg`), 32px in a list row and 40px beside a modal title,
-  `Wordmark`, `Logo` / `DoopMark` (the bare Disc-D; `animated` hops its dot, as the home greeting
+  `Wordmark`, `Logo` / `RoscoMark` (the bare Disc-D; `animated` hops its dot, as the home greeting
   wears it), `icons.tsx` - identity. Feature tiles (`FigmaTile`, `MetaTile`, the integrations'
   `Tile`s, `AgentIcon`) compose a `BrandMark`; nothing else inlines a logo path.
 - Editor chrome (`PropertyField`, `Toolbar`, `Panel`, `Menu`) - the canvas page's own set, still on

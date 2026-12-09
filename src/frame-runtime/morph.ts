@@ -22,8 +22,8 @@ function isPreservedScript(el: Element): boolean {
   return (
     el.nodeName === 'SCRIPT' &&
     (el.hasAttribute('data-v-boot') ||
-      el.hasAttribute('data-doop-morphdom') ||
-      el.hasAttribute('data-doop-preview-runtime'))
+      el.hasAttribute('data-rosco-morphdom') ||
+      el.hasAttribute('data-rosco-preview-runtime'))
   )
 }
 
@@ -35,8 +35,8 @@ function isPreservedStyle(el: Element): boolean {
       el.hasAttribute('data-v-outline') ||
       el.hasAttribute('data-v-still') ||
       el.hasAttribute('data-v-bleed') ||
-      el.hasAttribute('data-doop-tokens') ||
-      el.hasAttribute('data-doop-component'))
+      el.hasAttribute('data-rosco-tokens') ||
+      el.hasAttribute('data-rosco-component'))
   )
 }
 
@@ -44,18 +44,18 @@ function getNodeKey(node: Node): string | undefined {
   if (node.nodeType !== 1) return undefined
   const el = node as Element
   if (el.id) return `id:${el.id}`
-  const doopId = el.getAttribute('data-doop-id')
-  if (doopId) return `doop:${doopId}`
+  const roscoId = el.getAttribute('data-rosco-id')
+  if (roscoId) return `rosco:${roscoId}`
   if (el.nodeName === 'LINK') {
     const href = el.getAttribute('href')
     if (href) return `link:${el.getAttribute('rel') ?? ''}:${href}`
   }
-  if (el.hasAttribute('data-doop-tokens')) return 'doop-tokens'
-  const cmp = el.getAttribute('data-doop-component')
-  if (cmp) return `doop-cmp:${cmp}`
+  if (el.hasAttribute('data-rosco-tokens')) return 'rosco-tokens'
+  const cmp = el.getAttribute('data-rosco-component')
+  if (cmp) return `rosco-cmp:${cmp}`
   if (el.hasAttribute('data-v-boot')) return 'v-boot'
-  if (el.hasAttribute('data-doop-morphdom')) return 'doop-morphdom'
-  if (el.hasAttribute('data-doop-preview-runtime')) return 'doop-preview-runtime'
+  if (el.hasAttribute('data-rosco-morphdom')) return 'rosco-morphdom'
+  if (el.hasAttribute('data-rosco-preview-runtime')) return 'rosco-preview-runtime'
   if (el.hasAttribute('data-v-edit')) return 'v-edit'
   if (el.hasAttribute('data-v-cursor')) return 'v-cursor'
   if (el.hasAttribute('data-v-outline')) return 'v-outline'
@@ -103,7 +103,7 @@ function morphOptions() {
 /* cloned/imported script nodes never execute — swap in fresh ones */
 function activateScripts(): void {
   for (const old of document.querySelectorAll(
-    'script:not([data-v-ran]):not([data-v-boot]):not([data-doop-morphdom]):not([data-doop-preview-runtime])',
+    'script:not([data-v-ran]):not([data-v-boot]):not([data-rosco-morphdom]):not([data-rosco-preview-runtime])',
   )) {
     const s = document.createElement('script')
     for (const attr of old.attributes) s.setAttribute(attr.name, attr.value)

@@ -10,36 +10,36 @@ import { changelogSection, DESCRIPTION_LIMIT, discordMessage } from '../scripts/
 
 const run = promisify(execFile)
 const SCRIPT = path.resolve(import.meta.dirname, '../scripts/discord-release.ts')
-const RELEASE_URL = 'https://github.com/doop-design/doop/releases/tag/v0.16.0'
+const RELEASE_URL = 'https://github.com/rosco-design/rosco/releases/tag/v0.16.0'
 
 const CHANGELOG = `# Changelog
 
-## [0.16.0](https://github.com/doop-design/doop/compare/v0.15.0...v0.16.0) (2026-11-27)
+## [0.16.0](https://github.com/rosco-design/rosco/compare/v0.15.0...v0.16.0) (2026-11-27)
 
 
 ### Features
 
-* **agents:** custom agents ([#510](https://github.com/doop-design/doop/issues/510)) ([802d7a2](https://github.com/doop-design/doop/commit/802d7a2))
-* describe hand-placed layers ([b04df14](https://github.com/doop-design/doop/commit/b04df14))
+* **agents:** custom agents ([#510](https://github.com/rosco-design/rosco/issues/510)) ([802d7a2](https://github.com/rosco-design/rosco/commit/802d7a2))
+* describe hand-placed layers ([b04df14](https://github.com/rosco-design/rosco/commit/b04df14))
 
 
 ### Bug Fixes
 
-* **canvas:** races from the [#261](https://github.com/doop-design/doop/issues/261) review ([#263](https://github.com/doop-design/doop/issues/263)) ([9319a7c](https://github.com/doop-design/doop/commit/9319a7c))
+* **canvas:** races from the [#261](https://github.com/rosco-design/rosco/issues/261) review ([#263](https://github.com/rosco-design/rosco/issues/263)) ([9319a7c](https://github.com/rosco-design/rosco/commit/9319a7c))
 
-## [0.15.0](https://github.com/doop-design/doop/compare/v0.14.0...v0.15.0) (2026-11-16)
+## [0.15.0](https://github.com/rosco-design/rosco/compare/v0.14.0...v0.15.0) (2026-11-16)
 
 
 ### Features
 
-* **older:** not part of 0.16.0 ([5ce1770](https://github.com/doop-design/doop/commit/5ce1770))
+* **older:** not part of 0.16.0 ([5ce1770](https://github.com/rosco-design/rosco/commit/5ce1770))
 
 ## 0.1.0 (2026-08-01)
 
 
 ### Features
 
-* first release ([a1b2c3d](https://github.com/doop-design/doop/commit/a1b2c3d))
+* first release ([a1b2c3d](https://github.com/rosco-design/rosco/commit/a1b2c3d))
 `
 
 describe('changelogSection', () => {
@@ -66,7 +66,7 @@ describe('changelogSection', () => {
 describe('discordMessage', () => {
   it('is one embed linked to the release, its sections as headings over bullets', () => {
     const message = discordMessage({
-      title: 'Doop v0.16.0',
+      title: 'Rosco v0.16.0',
       url: RELEASE_URL,
       sections: changelogSection(CHANGELOG, '0.16.0'),
     })
@@ -74,7 +74,7 @@ describe('discordMessage', () => {
       allowed_mentions: { parse: [] },
       embeds: [
         {
-          title: 'Doop v0.16.0',
+          title: 'Rosco v0.16.0',
           url: RELEASE_URL,
           color: 0x0177d3,
           description:
@@ -86,8 +86,8 @@ describe('discordMessage', () => {
   })
 
   it('is the title and link alone when the release has no notes', () => {
-    const [embed] = discordMessage({ title: 'Doop v0.16.0', url: RELEASE_URL, sections: [] }).embeds
-    expect(embed).toEqual({ title: 'Doop v0.16.0', url: RELEASE_URL, color: 0x0177d3 })
+    const [embed] = discordMessage({ title: 'Rosco v0.16.0', url: RELEASE_URL, sections: [] }).embeds
+    expect(embed).toEqual({ title: 'Rosco v0.16.0', url: RELEASE_URL, color: 0x0177d3 })
   })
 
   it('keeps whole entries within Discord’s limit and counts the ones left out', () => {
@@ -98,7 +98,7 @@ describe('discordMessage', () => {
       { heading: 'Bug Fixes', entries: entries('fix') },
     ]
     const description =
-      discordMessage({ title: 'Doop v0.16.0', url: RELEASE_URL, sections }).embeds[0]?.description ?? ''
+      discordMessage({ title: 'Rosco v0.16.0', url: RELEASE_URL, sections }).embeds[0]?.description ?? ''
 
     expect(description.length).toBeLessThanOrEqual(DESCRIPTION_LIMIT)
     const shown = description.split('\n').filter((line) => line.startsWith('- '))
@@ -118,7 +118,7 @@ describe('discordMessage', () => {
       { heading: 'Bug Fixes', entries: [long] },
     ]
     const description =
-      discordMessage({ title: 'Doop v0.16.0', url: RELEASE_URL, sections }).embeds[0]?.description ?? ''
+      discordMessage({ title: 'Rosco v0.16.0', url: RELEASE_URL, sections }).embeds[0]?.description ?? ''
     expect(description).toBe(`**Features**\n- ${long}\n\n…and 1 more in the [release notes](${RELEASE_URL}).`)
   })
 })
@@ -129,7 +129,7 @@ describe('the script', () => {
   const args = [
     SCRIPT,
     '--title',
-    'Doop v0.16.0',
+    'Rosco v0.16.0',
     '--url',
     RELEASE_URL,
     '--changelog',
@@ -154,12 +154,12 @@ describe('the script', () => {
       const env = { ...process.env, DISCORD_RELEASE_WEBHOOK_URL: `http://127.0.0.1:${port}/webhook` }
       const { stdout } = await run(process.execPath, args, { env })
 
-      expect(stdout).toContain('Posted "Doop v0.16.0" to Discord')
+      expect(stdout).toContain('Posted "Rosco v0.16.0" to Discord')
       expect(received).toHaveLength(1)
       expect(received[0]?.method).toBe('POST')
       expect(received[0]?.type).toBe('application/json')
       expect(JSON.parse(received[0]?.body ?? '')).toEqual(
-        discordMessage({ title: 'Doop v0.16.0', url: RELEASE_URL, sections: changelogSection(CHANGELOG, '0.16.0') }),
+        discordMessage({ title: 'Rosco v0.16.0', url: RELEASE_URL, sections: changelogSection(CHANGELOG, '0.16.0') }),
       )
     } finally {
       server.close()
@@ -184,6 +184,6 @@ describe('the script', () => {
     const env = { ...process.env, DISCORD_RELEASE_WEBHOOK_URL: '' }
     const { stdout } = await run(process.execPath, args, { env })
     expect(stdout).toContain('DISCORD_RELEASE_WEBHOOK_URL is not set, so nothing is posted')
-    expect(stdout).toContain('"title": "Doop v0.16.0"')
+    expect(stdout).toContain('"title": "Rosco v0.16.0"')
   })
 })

@@ -66,9 +66,9 @@ const nestedCard = (frameId: string) =>
     .slice(1)
     .find(Boolean)!
 
-const ids = (html: string) => [...html.matchAll(/data-doop-id="([^"]+)"/g)].map((match) => match[1]!)
+const ids = (html: string) => [...html.matchAll(/data-rosco-id="([^"]+)"/g)].map((match) => match[1]!)
 const instanceIdOf = (html: string, componentId: string) =>
-  new RegExp(`<[^>]*${INSTANCE_ATTR}="${componentId}"[^>]*>`).exec(html)![0].match(/data-doop-id="([^"]+)"/)![1]!
+  new RegExp(`<[^>]*${INSTANCE_ATTR}="${componentId}"[^>]*>`).exec(html)![0].match(/data-rosco-id="([^"]+)"/)![1]!
 
 describe('components edge cases', () => {
   let canvasId: string
@@ -87,18 +87,18 @@ describe('components edge cases', () => {
     const button = makeComponent(
       canvasId,
       'Button',
-      (id) => `<button class="btn" ${COMPONENT_ATTR}="${id}"><span data-doop-prop="label">Buy</span></button>`,
+      (id) => `<button class="btn" ${COMPONENT_ATTR}="${id}"><span data-rosco-prop="label">Buy</span></button>`,
       '.btn { color: red }',
     )
     const card = makeComponent(
       canvasId,
       'Card',
       (id) =>
-        `<div class="card" ${COMPONENT_ATTR}="${id}"><h2>Title</h2><doop-use component="${button.def.id}"></doop-use></div>`,
+        `<div class="card" ${COMPONENT_ATTR}="${id}"><h2>Title</h2><rosco-use component="${button.def.id}"></rosco-use></div>`,
       '.card { padding: 8px }',
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${card.def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${card.def.id}"></rosco-use>`) }, actor)
     return { button, card, page }
   }
 
@@ -110,7 +110,7 @@ describe('components edge cases', () => {
       '.pill { color: red }',
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"></rosco-use>`) }, actor)
     const id = instanceIdOf(store.getFrame(page.id)!.html, def.id)
     changeInstances(canvasId, page.id, [{ instanceId: id, detach: true }], actor)
     const html = store.getFrame(page.id)!.html
@@ -132,7 +132,7 @@ describe('components edge cases', () => {
       '.pill { color: red }',
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"></rosco-use>`) }, actor)
     const before = store.getFrame(page.id)!.html
     deleteComponent(canvasId, def.id, actor)
     /* deleting writes nothing: the instance is the markup it was */
@@ -165,7 +165,7 @@ describe('components edge cases', () => {
     const { missing } = changeInstances(canvasId, page.id, [{ instanceId: id, props: { label: 'Pay' } }], actor)
     expect(missing).toEqual([])
     expect(store.getFrame(page.id)!.html).toContain('Pay')
-    expect(store.getFrame(page.id)!.html).toContain(`data-doop-id="${id}"`)
+    expect(store.getFrame(page.id)!.html).toContain(`data-rosco-id="${id}"`)
   })
 
   it('detaches a nested instance from its own id', () => {
@@ -178,7 +178,7 @@ describe('components edge cases', () => {
     /* only that link is cut: the card around it stays an instance, and the button keeps its look */
     expect(html).toContain(`${INSTANCE_ATTR}="${card}"`)
     expect(html).not.toContain(` ${INSTANCE_ATTR}="${button.def.id}"`)
-    expect(html).toMatch(/data-doop-detached-from="[^"]+"/)
+    expect(html).toMatch(/data-rosco-detached-from="[^"]+"/)
     expect(html).toContain('color: red')
   })
 
@@ -197,10 +197,10 @@ describe('components edge cases', () => {
     const { def } = makeComponent(
       canvasId,
       'Box',
-      (id) => `<div class="box" data-doop-slot="content" ${COMPONENT_ATTR}="${id}"></div>`,
+      (id) => `<div class="box" data-rosco-slot="content" ${COMPONENT_ATTR}="${id}"></div>`,
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"><p>Custom</p></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"><p>Custom</p></rosco-use>`) }, actor)
     const frame = store.getFrame(page.id)!
     expect(frame.html).toContain('<p>Custom</p>')
     expect(compactDocument(frame.html, contextFor(canvasId))).toContain('<p>Custom</p>')
@@ -220,7 +220,7 @@ describe('components edge cases', () => {
       'Hero',
       (id) => `<section ${COMPONENT_ATTR}="${id}"><style>.t { color: red }</style><h1 class="t">Hi</h1></section>`,
     )
-    const page = makeFrame(`<doop-use component="${def.id}"></doop-use>`)
+    const page = makeFrame(`<rosco-use component="${def.id}"></rosco-use>`)
     expect(html(page)).not.toContain(OVERRIDES_ATTR)
     const before = html(page)
     actions.updateFrame(page, { html: before }, actor)
@@ -235,10 +235,10 @@ describe('components edge cases', () => {
     const { def } = makeComponent(
       canvasId,
       'Box',
-      (id) => `<div class="box" ${COMPONENT_ATTR}="${id}"><div data-doop-slot="">Empty</div></div>`,
+      (id) => `<div class="box" ${COMPONENT_ATTR}="${id}"><div data-rosco-slot="">Empty</div></div>`,
     )
     const page = makeFrame(
-      `<doop-use component="${def.id}"><doop-use component="${def.id}"><p>Inner</p></doop-use></doop-use>`,
+      `<rosco-use component="${def.id}"><rosco-use component="${def.id}"><p>Inner</p></rosco-use></rosco-use>`,
     )
     expect(html(page).match(new RegExp(` ${INSTANCE_ATTR}="${def.id}"`, 'g'))).toHaveLength(2)
     expect(html(page)).toContain('<p>Inner</p>')
@@ -257,13 +257,13 @@ describe('components edge cases', () => {
       '.btn { color: var(--brand) }',
     )
     /* the token and font blocks landed after the first pass: the second save sees them */
-    expect(html(frame.id)).toContain('data-doop-tokens')
+    expect(html(frame.id)).toContain('data-rosco-tokens')
     actions.updateFrame(frame.id, { html: html(frame.id) }, actor)
     expect(revOf(def.id)).toBe(1)
-    const page = makeFrame(`<doop-use component="${def.id}"></doop-use>`)
-    expect(html(page)).not.toMatch(/data-doop-component-css[\s\S]*?--brand: red/)
+    const page = makeFrame(`<rosco-use component="${def.id}"></rosco-use>`)
+    expect(html(page)).not.toMatch(/data-rosco-component-css[\s\S]*?--brand: red/)
     actions.setTokens(canvasId, [{ name: '--brand', value: 'blue' }], actor)
-    expect(html(page)).toMatch(/data-doop-tokens[\s\S]*?--brand:\s*blue/)
+    expect(html(page)).toMatch(/data-rosco-tokens[\s\S]*?--brand:\s*blue/)
     expect(html(page)).not.toContain('red')
   })
 
@@ -271,15 +271,15 @@ describe('components edge cases', () => {
     const button = makeComponent(
       canvasId,
       'Button',
-      (id) => `<button ${COMPONENT_ATTR}="${id}"><span data-doop-prop="label">Buy</span></button>`,
+      (id) => `<button ${COMPONENT_ATTR}="${id}"><span data-rosco-prop="label">Buy</span></button>`,
     )
     const card = makeComponent(
       canvasId,
       'Card',
       (id) =>
-        `<div class="card" ${COMPONENT_ATTR}="${id}"><doop-use component="${button.def.id}" label="Go"></doop-use></div>`,
+        `<div class="card" ${COMPONENT_ATTR}="${id}"><rosco-use component="${button.def.id}" label="Go"></rosco-use></div>`,
     )
-    const page = makeFrame(`<doop-use component="${card.def.id}"></doop-use>`)
+    const page = makeFrame(`<rosco-use component="${card.def.id}"></rosco-use>`)
     expect(html(page)).toContain('Go')
     actions.updateFrame(card.frame.id, { html: html(card.frame.id).replace('>Go<', '>Stop<') }, actor)
     await propagation.whenIdle()
@@ -291,9 +291,9 @@ describe('components edge cases', () => {
     const { def } = makeComponent(
       canvasId,
       'Btn',
-      (id) => `<button ${COMPONENT_ATTR}="${id}"><span data-doop-prop="label">Buy</span></button>`,
+      (id) => `<button ${COMPONENT_ATTR}="${id}"><span data-rosco-prop="label">Buy</span></button>`,
     )
-    const page = makeFrame(`<doop-use component="${def.id}" overrides='{"icon": null}'></doop-use>`)
+    const page = makeFrame(`<rosco-use component="${def.id}" overrides='{"icon": null}'></rosco-use>`)
     expect(html(page)).toContain(` ${INSTANCE_ATTR}="${def.id}"`)
     expect(html(page)).toContain('Buy')
     expect(html(page)).not.toContain(OVERRIDES_ATTR)
@@ -305,7 +305,7 @@ describe('components edge cases', () => {
     const b = makeComponent(canvasId, 'B', (id) => `<b class="b" ${COMPONENT_ATTR}="${id}">b</b>`)
     actions.updateFrame(
       b.frame.id,
-      { html: html(b.frame.id).replace('</body>', `<doop-use component="${a.def.id}"></doop-use></body>`) },
+      { html: html(b.frame.id).replace('</body>', `<rosco-use component="${a.def.id}"></rosco-use></body>`) },
       actor,
     )
     expect(html(b.frame.id)).toContain(`<link ${HEAD_ATTR} rel="stylesheet"`)
@@ -325,7 +325,7 @@ describe('components edge cases', () => {
       'Action',
       (id) => `<div ${COMPONENT_ATTR}="${id}"><button class="cta">Go</button></div>`,
     )
-    const page = makeFrame(`<doop-use component="${def.id}"></doop-use>`)
+    const page = makeFrame(`<rosco-use component="${def.id}"></rosco-use>`)
     const changed = html(page).replace(/<button class="cta"([^>]*)>Go<\/button>/, '<a class="cta"$1 href="/go">Go</a>')
     expect(changed).not.toBe(html(page))
     actions.updateFrame(page, { html: changed }, actor)
@@ -414,7 +414,7 @@ describe('components edge cases', () => {
       updateComponent(
         source,
         lib.def.id,
-        { html: `<div class="card"><h2>Title</h2><doop-use component="${badge.def.id}"></doop-use></div>` },
+        { html: `<div class="card"><h2>Title</h2><rosco-use component="${badge.def.id}"></rosco-use></div>` },
         actor,
       )
       const { updated } = syncComponent(canvasId, lib.def.id, actor, () => true)
@@ -430,7 +430,7 @@ describe('components edge cases', () => {
       const card = makeComponent(
         source,
         'Card',
-        (id) => `<div ${COMPONENT_ATTR}="${id}"><doop-use component="${badge.def.id}"></doop-use></div>`,
+        (id) => `<div ${COMPONENT_ATTR}="${id}"><rosco-use component="${badge.def.id}"></rosco-use></div>`,
       )
       importComponent(canvasId, source, card.def.id, actor)
       updateComponent(source, badge.def.id, { html: `<b>Newer</b>` }, actor)
@@ -465,14 +465,14 @@ describe('components edge cases', () => {
     })
   })
 
-  it.each(['id', 'component', 'class', 'style', 'overrides', 'slot', 'data-doop-part'])(
-    'refuses a prop called %s, which <doop-use> keeps for itself',
+  it.each(['id', 'component', 'class', 'style', 'overrides', 'slot', 'data-rosco-part'])(
+    'refuses a prop called %s, which <rosco-use> keeps for itself',
     (name) => {
       expect(() => validProps([{ name, type: 'text' }])).toThrow()
     },
   )
 
-  it('does not infer a prop from a class that would collide with <doop-use>', () => {
+  it('does not infer a prop from a class that would collide with <rosco-use>', () => {
     const created = createComponentFromElement(
       canvasId,
       { name: 'Reserved', frameId: makeFrame(`<p class="id">Hello</p>`), element: 'p' },
@@ -503,14 +503,14 @@ describe('components edge cases', () => {
       canvasId,
       'Panel',
       (id) =>
-        `<div ${COMPONENT_ATTR}="${id}" data-doop-prop="aria-expanded:open"><p data-doop-if="open">Body</p></div>`,
+        `<div ${COMPONENT_ATTR}="${id}" data-rosco-prop="aria-expanded:open"><p data-rosco-if="open">Body</p></div>`,
       '',
       [{ name: 'open', type: 'boolean', default: 'true' }],
     )
     const saved = store.getComponents(canvasId).find((candidate) => candidate.id === def.id)!
     expect(saved.props.find((prop) => prop.name === 'open')?.default).toBe('true')
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"></rosco-use>`) }, actor)
     expect(store.getFrame(page.id)!.html).toContain('Body')
   })
 
@@ -574,13 +574,13 @@ describe('components edge cases', () => {
     const { def } = makeComponent(
       canvasId,
       'Code',
-      (id) => `<div ${COMPONENT_ATTR}="${id}"><code data-doop-slot="body"></code></div>`,
+      (id) => `<div ${COMPONENT_ATTR}="${id}"><code data-rosco-slot="body"></code></div>`,
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
     const body = '  indented\n    code  '
     actions.updateFrame(
       page.id,
-      { html: doc(`<doop-use component="${def.id}"><template slot="body">${body}</template></doop-use>`) },
+      { html: doc(`<rosco-use component="${def.id}"><template slot="body">${body}</template></rosco-use>`) },
       actor,
     )
     expect(store.getFrame(page.id)!.html).toContain(`>${body}</code>`)
@@ -591,7 +591,7 @@ describe('components edge cases', () => {
   it('an idle stream still catches up on a component change', async () => {
     const { def } = makeComponent(canvasId, 'Pill', (id) => `<div class="pill" ${COMPONENT_ATTR}="${id}">Old</div>`)
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.appendFrameHtml(page.id, doc(`<doop-use component="${def.id}"></doop-use>`), actor, { start: true })
+    actions.appendFrameHtml(page.id, doc(`<rosco-use component="${def.id}"></rosco-use>`), actor, { start: true })
     updateComponent(canvasId, def.id, { html: `<div class="pill">Fresh</div>` }, actor)
     expect(store.getFrame(page.id)!.html).not.toContain('Fresh')
     await settleIdleStreams(Date.now() + 60_000)
@@ -610,7 +610,7 @@ describe('components edge cases', () => {
     /* the instance's markup still says `pulse`, so that is the name its keyframes keep */
     expect(saved.css).toMatch(/@keyframes pulse\s*\{/)
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"></rosco-use>`) }, actor)
     expect(html(page.id)).toContain('font-family: Brand; src: url(/brand.woff2)')
     expect(html(page.id)).toMatch(/@keyframes pulse\s*\{/)
   })
@@ -626,7 +626,7 @@ describe('components edge cases', () => {
       link,
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${def.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${def.id}"></rosco-use>`) }, actor)
     expect(html(page.id)).toContain(`<link ${HEAD_ATTR} rel="stylesheet"`)
     changeInstances(canvasId, page.id, [{ instanceId: instanceIdOf(html(page.id), def.id), detach: true }], actor)
     expect(html(page.id)).toContain(link)

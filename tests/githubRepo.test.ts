@@ -4,27 +4,27 @@ import { branchCandidates, parseRepoRef } from '../shared/githubRepo'
 describe('parseRepoRef', () => {
   it.each([
     ['owner/repo', { repo: 'owner/repo' }],
-    ['https://github.com/kgoedecke/doop', { repo: 'kgoedecke/doop' }],
-    ['https://www.github.com/kgoedecke/doop/', { repo: 'kgoedecke/doop' }],
-    ['github.com/kgoedecke/doop', { repo: 'kgoedecke/doop' }],
-    ['https://github.com/kgoedecke/doop.git', { repo: 'kgoedecke/doop' }],
-    ['git@github.com:kgoedecke/doop.git', { repo: 'kgoedecke/doop' }],
-    ['https://github.com/kgoedecke/doop?tab=readme#top', { repo: 'kgoedecke/doop' }],
-    ['https://github.com/kgoedecke/doop/tree/next', { repo: 'kgoedecke/doop', treePath: ['next'] }],
+    ['https://github.com/kgoedecke/rosco', { repo: 'kgoedecke/rosco' }],
+    ['https://www.github.com/kgoedecke/rosco/', { repo: 'kgoedecke/rosco' }],
+    ['github.com/kgoedecke/rosco', { repo: 'kgoedecke/rosco' }],
+    ['https://github.com/kgoedecke/rosco.git', { repo: 'kgoedecke/rosco' }],
+    ['git@github.com:kgoedecke/rosco.git', { repo: 'kgoedecke/rosco' }],
+    ['https://github.com/kgoedecke/rosco?tab=readme#top', { repo: 'kgoedecke/rosco' }],
+    ['https://github.com/kgoedecke/rosco/tree/next', { repo: 'kgoedecke/rosco', treePath: ['next'] }],
     [
       'https://github.com/acme/app/tree/feature/login-redesign',
       { repo: 'acme/app', treePath: ['feature', 'login-redesign'] },
     ],
     ['https://github.com/acme/app/tree/a%2Fb', { repo: 'acme/app', treePath: ['a/b'] }],
     ['https://github.com/o/r/blob/feature-x/src/App.tsx', { repo: 'o/r', treePath: ['feature-x', 'src', 'App.tsx'] }],
-    ['  https://github.com/kgoedecke/doop/pulls  ', { repo: 'kgoedecke/doop' }],
+    ['  https://github.com/kgoedecke/rosco/pulls  ', { repo: 'kgoedecke/rosco' }],
   ])('reads %s', (input, expected) => {
     expect(parseRepoRef(input)).toEqual(expected)
   })
 
   it.each([
     '',
-    'doop',
+    'rosco',
     'https://github.com/kgoedecke',
     'https://gitlab.com/a/b/c',
     'gitlab.com/acme/app',

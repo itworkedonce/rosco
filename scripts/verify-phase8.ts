@@ -13,7 +13,7 @@ import {
   renderPreviewDocument,
   renderStandaloneDocument,
 } from '../packages/design-engine/src/index.ts'
-import { expandDoopUseTagsInHtml } from '../server/componentStore.ts'
+import { expandRoscoUseTagsInHtml } from '../server/componentStore.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import { readUiTheme, writeUiTheme } from '../server/uiThemeStore.ts'
 import { sanitizeUiThemeCss } from '../shared/uiThemeSanitize.ts'
@@ -91,7 +91,7 @@ async function connectWs(wsUrl: string, clientId: string): Promise<WsRecorder> {
     ws.once('error', reject)
   })
 
-  return {
+  const recorder: WsRecorder = {
     events,
     async waitFor(predicate, timeoutMs = 5000) {
       const deadline = Date.now() + timeoutMs
@@ -118,6 +118,8 @@ async function connectWs(wsUrl: string, clientId: string): Promise<WsRecorder> {
       })
     },
   }
+  await recorder.waitFor((m) => m.type === 'init', 5000)
+  return recorder
 }
 
 async function startTestServer(params: {
@@ -238,8 +240,8 @@ function assertDomain2Unit(): void {
   // 3. patcher.ts reorder_node strips stale absolute positioning into Flex/Grid parents (inline and CSS rule)
   const patchDoc = `<!doctype html><html><head><style>.grid-target { display: grid; grid-template-columns: 1fr 1fr; }</style></head><body>
     <div id="stage">
-      <div id="floating-card" data-doop-id="floating-card" style="position: absolute; top: 90px; left: 45px; translate: 5px 10px; width: 120px;">Card</div>
-      <section id="grid-sec" data-doop-id="grid-sec" class="grid-target"></section>
+      <div id="floating-card" data-rosco-id="floating-card" style="position: absolute; top: 90px; left: 45px; translate: 5px 10px; width: 120px;">Card</div>
+      <section id="grid-sec" data-rosco-id="grid-sec" class="grid-target"></section>
     </div>
   </body></html>`
   const writtenFiles: Record<string, string> = {}
@@ -275,19 +277,19 @@ function assertDomain2Unit(): void {
 
 async function assertDomain3Unit(tempRoot: string): Promise<void> {
   const outerHtml = `<style>@scope { :scope { display: block; border: 1px solid #ddd; } .badge { color: teal; } }</style>
-<div class="outer-card"><h3 data-doop-prop="title">Fallback Title</h3><div class="badge"><slot name="badge">DEFAULT_BADGE</slot></div><div class="body"><slot><p>Default slot body</p></slot></div></div>`
+<div class="outer-card"><h3 data-rosco-prop="title">Fallback Title</h3><div class="badge"><slot name="badge">DEFAULT_BADGE</slot></div><div class="body"><slot><p>Default slot body</p></slot></div></div>`
   const innerHtml = `<style>@scope { :scope { display: inline-flex; background: #111; color: #fff; } }</style>
-<span class="pill" data-doop-prop="label">Pill</span>`
+<span class="pill" data-rosco-prop="label">Pill</span>`
 
   const components = new Map<string, string>([
     ['outer-card', outerHtml],
     ['inner-pill', innerHtml],
   ])
   const hostHtml = `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body>
-    <doop-use component="outer-card" title="Audit Title">
+    <rosco-use component="outer-card" title="Audit Title">
       <span slot="badge">P0_BADGE</span>
-      <doop-use component="inner-pill" label="Nested Active"></doop-use>
-    </doop-use>
+      <rosco-use component="inner-pill" label="Nested Active"></rosco-use>
+    </rosco-use>
   </body></html>`
 
   const preview = renderPreviewDocument({
@@ -298,12 +300,12 @@ async function assertDomain3Unit(tempRoot: string): Promise<void> {
     includeRuntime: false,
     includeLiveWs: false,
   })
-  assert.equal(preview.includes('<doop-use'), false, 'renderPreviewDocument must expand all nested <doop-use>')
-  assert.ok(preview.includes('Audit Title'), 'Outer prop must bind to data-doop-prop')
+  assert.equal(preview.includes('<rosco-use'), false, 'renderPreviewDocument must expand all nested <rosco-use>')
+  assert.ok(preview.includes('Audit Title'), 'Outer prop must bind to data-rosco-prop')
   assert.ok(preview.includes('P0_BADGE'), 'Named slot="badge" content must project')
-  assert.ok(preview.includes('Nested Active'), 'Nested <doop-use> inside default slot must expand recursively')
-  assert.ok(preview.includes('@scope (.doop-comp-outer-card)'), 'Outer @scope CSS must hoist')
-  assert.ok(preview.includes('@scope (.doop-comp-inner-pill)'), 'Inner @scope CSS must hoist')
+  assert.ok(preview.includes('Nested Active'), 'Nested <rosco-use> inside default slot must expand recursively')
+  assert.ok(preview.includes('@scope (.rosco-comp-outer-card)'), 'Outer @scope CSS must hoist')
+  assert.ok(preview.includes('@scope (.rosco-comp-inner-pill)'), 'Inner @scope CSS must hoist')
 
   const toDef = (id: string, fileHtml: string): ComponentDef => {
     const css = /<style>([\s\S]*?)<\/style>/.exec(fileHtml)?.[1] ?? ''
@@ -325,13 +327,13 @@ async function assertDomain3Unit(tempRoot: string): Promise<void> {
       updatedBy: 'verify-phase8',
     }
   }
-  const expanded = expandDoopUseTagsInHtml(hostHtml, [toDef('outer-card', outerHtml), toDef('inner-pill', innerHtml)])
-  assert.equal(expanded.changed, true, 'expandDoopUseTagsInHtml must report a change')
+  const expanded = expandRoscoUseTagsInHtml(hostHtml, [toDef('outer-card', outerHtml), toDef('inner-pill', innerHtml)])
+  assert.equal(expanded.changed, true, 'expandRoscoUseTagsInHtml must report a change')
   const expandedMap = expanded.html
-  assert.equal(expandedMap.includes('<doop-use'), false, 'expandDoopUseTagsInHtml must expand nested <doop-use>')
-  assert.ok(expandedMap.includes('P0_BADGE'), 'expandDoopUseTagsInHtml must preserve named slots')
-  assert.ok(expandedMap.includes('Nested Active'), 'expandDoopUseTagsInHtml must expand nested slot components')
-  assert.ok(expandedMap.includes('data-doop-instance="inner-pill"'), 'Nested instances must be stamped')
+  assert.equal(expandedMap.includes('<rosco-use'), false, 'expandRoscoUseTagsInHtml must expand nested <rosco-use>')
+  assert.ok(expandedMap.includes('P0_BADGE'), 'expandRoscoUseTagsInHtml must preserve named slots')
+  assert.ok(expandedMap.includes('Nested Active'), 'expandRoscoUseTagsInHtml must expand nested slot components')
+  assert.ok(expandedMap.includes('data-rosco-instance="inner-pill"'), 'Nested instances must be stamped')
 
   // Verify DesignEngine component watcher dependency closure re-emits artifact:upserted for nested edits
   const wsDir = path.join(tempRoot, 'engine-watch-test')
@@ -342,7 +344,7 @@ async function assertDomain3Unit(tempRoot: string): Promise<void> {
   writeFileSync(path.join(wsDir, 'design-system', 'components', 'inner-pill.html'), innerHtml, 'utf8')
   writeFileSync(
     path.join(wsDir, 'design-system', 'artifacts', 'screen.html'),
-    `<!doctype html><html><body><doop-use component="outer-card"><doop-use component="inner-pill" label="Watch"></doop-use></doop-use></body></html>`,
+    `<!doctype html><html><body><rosco-use component="outer-card"><rosco-use component="inner-pill" label="Watch"></rosco-use></rosco-use></body></html>`,
     'utf8',
   )
 
@@ -357,7 +359,7 @@ async function assertDomain3Unit(tempRoot: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 150))
     writeFileSync(
       path.join(wsDir, 'design-system', 'components', 'inner-pill.html'),
-      `<style>@scope { :scope { display: inline-flex; color: #0f0; } }</style><span data-doop-prop="label">Updated</span>`,
+      `<style>@scope { :scope { display: inline-flex; color: #0f0; } }</style><span data-rosco-prop="label">Updated</span>`,
       'utf8',
     )
     const deadline = Date.now() + 3000
@@ -407,7 +409,7 @@ async function assertDomain6Unit(tempRoot: string): Promise<void> {
   assert.equal(fixedRes.modified, true)
   assert.equal(/<\/style/i.test(fixedRes.css), false, 'Must strip </style breakout')
   assert.ok(fixedRes.css.includes('*/'), 'Must close unclosed comment')
-  assert.ok(fixedRes.css.includes('doop-ui-lockout-guard'), 'Must inject lockout safeguard when lockout detected')
+  assert.ok(fixedRes.css.includes('rosco-ui-lockout-guard'), 'Must inject lockout safeguard when lockout detected')
   assert.equal(fixedRes.css.includes('display: none'), false, 'Must neutralize dialog display: none lockout')
 
   // Disk write & passive read sanitization
@@ -436,13 +438,13 @@ async function assertDomain6Unit(tempRoot: string): Promise<void> {
   const standaloneHtml = renderStandaloneDocument({
     html: '<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><img src="./assets/logo.png" /></body></html>',
     tokensCss:
-      '/* @doop-fonts:start */\n@font-face { font-family: "Test"; src: url("/assets/fonts/t.woff2"); }\n/* @doop-fonts:end */\n:root { --accent: red; }',
+      '/* @rosco-fonts:start */\n@font-face { font-family: "Test"; src: url("/assets/fonts/t.woff2"); }\n/* @rosco-fonts:end */\n:root { --accent: red; }',
     components: new Map(),
     resolveAssetDataUri: (url) =>
       url.includes('logo.png') ? 'data:image/png;base64,AA==' : 'data:font/woff2;base64,BB==',
   })
   assert.equal(standaloneHtml.includes('href="../tokens.css"'), false, 'Must remove relative tokens.css link')
-  assert.ok(standaloneHtml.includes('@doop-fonts:start'), 'Must preserve @doop-fonts block')
+  assert.ok(standaloneHtml.includes('@rosco-fonts:start'), 'Must preserve @rosco-fonts block')
   assert.ok(standaloneHtml.includes('data:image/png;base64,AA=='), 'Must inline img asset URL')
   assert.ok(standaloneHtml.includes('data:font/woff2;base64,BB=='), 'Must inline CSS font url()')
 }
@@ -471,17 +473,17 @@ async function main(): Promise<void> {
   writeFileSync(path.join(workspaceRoot, 'assets', 'fonts', 'mono-test.woff2'), fontBytes)
   writeFileSync(
     path.join(workspaceRoot, 'design-system', 'components', 'outer-card.html'),
-    `<style>@scope { :scope { display: block; padding: 16px; } }</style><article class="outer-card"><h2 data-doop-prop="heading">Card</h2><slot name="badge"></slot><slot></slot></article>`,
+    `<style>@scope { :scope { display: block; padding: 16px; } }</style><article class="outer-card"><h2 data-rosco-prop="heading">Card</h2><slot name="badge"></slot><slot></slot></article>`,
     'utf8',
   )
   writeFileSync(
     path.join(workspaceRoot, 'design-system', 'components', 'inner-pill.html'),
-    `<style>@scope { :scope { display: inline-flex; border-radius: 999px; } }</style><span data-doop-prop="label">Pill</span>`,
+    `<style>@scope { :scope { display: inline-flex; border-radius: 999px; } }</style><span data-rosco-prop="label">Pill</span>`,
     'utf8',
   )
   writeFileSync(
     path.join(workspaceRoot, 'design-system', 'tokens.css'),
-    `/* @doop-fonts:start */\n@font-face { font-family: "MonoTest"; src: url("/assets/fonts/mono-test.woff2") format("woff2"); }\n/* @doop-fonts:end */\n\n:root {\n  --surface-bg: #ffffff;\n  --brand-accent: #2563eb;\n}\n`,
+    `/* @rosco-fonts:start */\n@font-face { font-family: "MonoTest"; src: url("/assets/fonts/mono-test.woff2") format("woff2"); }\n/* @rosco-fonts:end */\n\n:root {\n  --surface-bg: #ffffff;\n  --brand-accent: #2563eb;\n}\n`,
     'utf8',
   )
   writeFileSync(
@@ -489,10 +491,10 @@ async function main(): Promise<void> {
     `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body>
       <main id="main" style="background: var(--surface-bg);">
         <img src="./assets/badge.png" alt="Badge" />
-        <doop-use component="outer-card" heading="Standalone OK">
+        <rosco-use component="outer-card" heading="Standalone OK">
           <span slot="badge">BADGE_SLOT</span>
-          <doop-use component="inner-pill" label="INNER_SLOT"></doop-use>
-        </doop-use>
+          <rosco-use component="inner-pill" label="INNER_SLOT"></rosco-use>
+        </rosco-use>
       </main>
     </body></html>`,
     'utf8',
@@ -529,11 +531,17 @@ async function main(): Promise<void> {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="ai-baseline"><img src="./assets/badge.png" /><doop-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><doop-use component="inner-pill" label="INNER_SLOT"></doop-use></doop-use></main></body></html>`,
+        html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="ai-baseline"><img src="./assets/badge.png" /><rosco-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><rosco-use component="inner-pill" label="INNER_SLOT"></rosco-use></rosco-use></main></body></html>`,
         intent: 'ai:baseline',
       }),
     })
     assert.equal(aiRes.status, 200)
+
+    // Deterministically drain the ai-baseline broadcast on both clients before clearing
+    // so an in-flight baseline frame:updated cannot be miscounted as a client-a self-echo.
+    const isAiBaseline = (m: { type: string; [key: string]: unknown }) =>
+      m.type === 'frame:updated' && (m.frame as { html?: string } | undefined)?.html?.includes('ai-baseline') === true
+    await Promise.all([wsClientA.waitFor(isAiBaseline, 5000), wsClientB.waitFor(isAiBaseline, 5000)])
 
     wsClientA.events.length = 0
     wsClientB.events.length = 0
@@ -544,7 +552,7 @@ async function main(): Promise<void> {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="drag-${i}"><img src="./assets/badge.png" /><doop-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><doop-use component="inner-pill" label="INNER_SLOT"></doop-use></doop-use></main></body></html>`,
+          html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="drag-${i}"><img src="./assets/badge.png" /><rosco-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><rosco-use component="inner-pill" label="INNER_SLOT"></rosco-use></rosco-use></main></body></html>`,
           actor: { clientId: 'client-a', name: 'client-a', kind: 'user' },
         }),
       })
@@ -563,7 +571,7 @@ async function main(): Promise<void> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="ui-edit-1"><img src="./assets/badge.png" /><doop-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><doop-use component="inner-pill" label="INNER_SLOT"></doop-use></doop-use></main></body></html>`,
+        html: `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css" /></head><body><main id="main" data-step="ui-edit-1"><img src="./assets/badge.png" /><rosco-use component="outer-card" heading="Standalone OK"><span slot="badge">BADGE_SLOT</span><rosco-use component="inner-pill" label="INNER_SLOT"></rosco-use></rosco-use></main></body></html>`,
         actor: { clientId: 'client-a', name: 'client-a', kind: 'user' },
       }),
     })
@@ -588,7 +596,7 @@ async function main(): Promise<void> {
     const exportGet = await fetch(`${baseUrl}/api/frames/starter/export.html`)
     assert.equal(exportGet.status, 200)
     const exportedHtml = await exportGet.text()
-    assert.equal(exportedHtml.includes('<doop-use'), false, 'Standalone export must expand all <doop-use>')
+    assert.equal(exportedHtml.includes('<rosco-use'), false, 'Standalone export must expand all <rosco-use>')
     assert.equal(
       exportedHtml.includes('href="../tokens.css"'),
       false,
@@ -597,9 +605,9 @@ async function main(): Promise<void> {
     assert.ok(exportedHtml.includes('Standalone OK'), 'Standalone export must retain outer prop')
     assert.ok(exportedHtml.includes('BADGE_SLOT'), 'Standalone export must retain named slot override')
     assert.ok(exportedHtml.includes('INNER_SLOT'), 'Standalone export must expand nested slot component')
-    assert.ok(exportedHtml.includes('@scope (.doop-comp-outer-card)'), 'Standalone export must include outer @scope')
-    assert.ok(exportedHtml.includes('@scope (.doop-comp-inner-pill)'), 'Standalone export must include inner @scope')
-    assert.ok(exportedHtml.includes('@doop-fonts:start'), 'Standalone export must inline @doop-fonts header block')
+    assert.ok(exportedHtml.includes('@scope (.rosco-comp-outer-card)'), 'Standalone export must include outer @scope')
+    assert.ok(exportedHtml.includes('@scope (.rosco-comp-inner-pill)'), 'Standalone export must include inner @scope')
+    assert.ok(exportedHtml.includes('@rosco-fonts:start'), 'Standalone export must inline @rosco-fonts header block')
     assert.ok(exportedHtml.includes('data:image/png;base64,'), 'Standalone export must inline ./assets/badge.png')
     assert.ok(
       exportedHtml.includes('data:font/woff2;base64,'),
@@ -610,7 +618,7 @@ async function main(): Promise<void> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        html: `<!doctype html><html><body><doop-use component="inner-pill" label="DRAFT_POST"></doop-use></body></html>`,
+        html: `<!doctype html><html><body><rosco-use component="inner-pill" label="DRAFT_POST"></rosco-use></body></html>`,
       }),
     })
     assert.equal(exportPost.status, 200)
@@ -671,7 +679,7 @@ async function main(): Promise<void> {
     console.log('\n=== Phase 8 Verification Passed ===')
     console.log('- Domain 1 (Undo coalescing & WS self-echo/monotonic guards): OK')
     console.log('- Domain 2 (Box-model-aware Flex/Grid placement & reorder cleanup): OK')
-    console.log('- Domain 3 (Recursive <doop-use> slots, @scope & nested watcher reload): OK')
+    console.log('- Domain 3 (Recursive <rosco-use> slots, @scope & nested watcher reload): OK')
     console.log('- Domain 4 (Standalone HTML export with expanded slots, tokens & data-URI assets/fonts): OK')
     console.log('- Domain 5 (Sandbox ev.source/origin/error/rate-limit & asset CORS/OPTIONS): OK')
     console.log('- Domain 6 (Malformed CSS sanitization/lockout guard & Copilot 400/502/504 recovery): OK')

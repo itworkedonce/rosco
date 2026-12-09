@@ -62,7 +62,7 @@ describe.skipIf(!findBrowserPath())('shared canvas guest authentication', () => 
       headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1.15' },
     })
     expect(await response.text()).toContain(
-      `app-argument=doop://canvas/${url.split('/').pop()}?server=${encodeURIComponent(server.base)}`,
+      `app-argument=rosco://canvas/${url.split('/').pop()}?server=${encodeURIComponent(server.base)}`,
     )
   })
 

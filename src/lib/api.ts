@@ -118,6 +118,12 @@ export async function req<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json()
 }
 
+let commentAgentHook: ((comment: ElementComment, text: string) => void) | null = null
+
+export function registerCommentAgentHook(fn: (comment: ElementComment, text: string) => void): void {
+  commentAgentHook = fn
+}
+
 export const api = {
   listWebhooks: () => req<WebhookInfo[]>('/api/webhooks'),
   createWebhook: (input: { url: string; events: WebhookEventType[] }) =>
@@ -165,6 +171,67 @@ export const api = {
         ...(options?.signal ? { signal: options.signal } : {}),
       },
     ),
+  cliHarnesses: (options?: { refresh?: boolean; models?: boolean }) => {
+    const params = new URLSearchParams()
+    if (options?.models) params.set('models', '1')
+    if (options?.refresh) params.set('refresh', '1')
+    const qs = params.toString()
+    return req<{
+      ok: boolean
+      harnesses: Array<{
+        id: 'agy' | 'claude' | 'codex' | 'opencode'
+        label: string
+        command: string
+        installed: boolean
+        supported: boolean
+        path: string | null
+        version: string | null
+        models: Array<{ id: string; label: string }>
+        defaultModel: string
+        latencyMs: number
+        error?: string
+      }>
+    }>(`/api/copilot/cli/harnesses${qs ? `?${qs}` : ''}`)
+  },
+  cliHarnessStatus: (id: string, options?: { models?: boolean; refresh?: boolean; signal?: AbortSignal }) => {
+    const params = new URLSearchParams()
+    if (options?.models) params.set('models', '1')
+    if (options?.refresh) params.set('refresh', '1')
+    const qs = params.toString()
+    return req<{
+      ok: boolean
+      harness: {
+        id: 'agy' | 'claude' | 'codex' | 'opencode'
+        label: string
+        command: string
+        installed: boolean
+        supported: boolean
+        path: string | null
+        version: string | null
+        models: Array<{ id: string; label: string }>
+        defaultModel: string
+        latencyMs: number
+        error?: string
+      }
+    }>(`/api/copilot/cli/status/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`, {
+      ...(options?.signal ? { signal: options.signal } : {}),
+    })
+  },
+  cliHarnessChat: (
+    input: {
+      harness: 'agy' | 'claude' | 'codex' | 'opencode'
+      model?: string
+      systemPrompt?: string
+      prompt: string
+      timeoutMs?: number
+    },
+    options?: { signal?: AbortSignal },
+  ) =>
+    req<{ ok: boolean; reply: string; latencyMs: number; error?: string }>('/api/copilot/cli/chat', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    }),
   getUiTheme: () => req<{ exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme'),
   saveUiTheme: (css: string) =>
     req<{ ok: boolean; exists: boolean; css: string; path: string; updatedAt: number | null }>('/api/ui-theme', {
@@ -226,6 +293,44 @@ export const api = {
     req<{ ok: boolean; tokens: DesignToken[] }>(`/api/canvases/${canvasId}/tokens/${encodeURIComponent(name)}`, {
       method: 'DELETE',
       ...(intent ? { body: JSON.stringify({ intent }) } : {}),
+    }),
+  deleteTokens: (canvasId: string, opts: { names?: string[]; purgeAll?: boolean; intent?: string }) =>
+    req<{ ok: boolean; deleted: string[]; tokens: DesignToken[] }>(`/api/canvases/${canvasId}/tokens/delete`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+  listMcpTools: () =>
+    req<{
+      ok: boolean
+      tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
+    }>('/api/mcp/tools'),
+  callMcpTool: (tool: string, args: Record<string, unknown> = {}) =>
+    req<{
+      ok: boolean
+      isError?: boolean
+      content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+      durationMs: number
+      error?: string
+    }>('/api/mcp/call', {
+      method: 'POST',
+      body: JSON.stringify({ tool, args }),
+    }),
+  callMcpTools: (toolCalls: Array<{ tool: string; args?: Record<string, unknown> }>) =>
+    req<{
+      ok: boolean
+      isError?: boolean
+      failedIndex?: number
+      results?: Array<{
+        tool: string
+        ok: boolean
+        isError: boolean
+        content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+      }>
+      durationMs: number
+      error?: string
+    }>('/api/mcp/call', {
+      method: 'POST',
+      body: JSON.stringify({ toolCalls }),
     }),
   /* design memory */
   pinReference: (canvasId: string, frameId: string) =>
@@ -599,8 +704,8 @@ export const api = {
     req('/api/frames/' + frameId, { method: 'DELETE', body: JSON.stringify({ expectedUpdatedAt, actor: actor() }) }),
   /** x/y: where the comment was left, in frame design px */
   /** a comment on an element (its positional selector, which the server turns into a stamped
-   *  data-doop-id, or the id it already carries) or, with neither, on the frame at the point */
-  addComment: (
+   *  data-rosco-id, or the id it already carries) or, with neither, on the frame at the point */
+  addComment: async (
     frameId: string,
     input: {
       selector?: string
@@ -613,11 +718,14 @@ export const api = {
       y: number
       elementOrigin?: { x: number; y: number }
     },
-  ) =>
-    req<ElementComment>(`/api/frames/${frameId}/comments`, {
+  ) => {
+    const comment = await req<ElementComment>(`/api/frames/${frameId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ ...input, from: actor().name }),
-    }),
+    })
+    commentAgentHook?.(comment, input.text)
+    return comment
+  },
   /** the stable id of the element a positional selector names, stamped into the frame if needed */
   ensureElementId: (frameId: string, selector: string, snippet?: string) =>
     req<{ elementId: string }>(`/api/frames/${frameId}/element-id`, {
@@ -634,11 +742,14 @@ export const api = {
       body: JSON.stringify({ ...input, from: actor().name }),
     }),
   /** `mentions`: the people picked from the @ list, for names several share */
-  replyComment: (commentId: string, text: string, mentions: string[] = []) =>
-    req<ElementComment>(`/api/comments/${commentId}/replies`, {
+  replyComment: async (commentId: string, text: string, mentions: string[] = []) => {
+    const reply = await req<ElementComment>(`/api/comments/${commentId}/replies`, {
       method: 'POST',
       body: JSON.stringify({ text, mentions, from: actor().name }),
-    }),
+    })
+    commentAgentHook?.(reply, text)
+    return reply
+  },
   resolveComment: (commentId: string, resolved?: boolean) =>
     req<ElementComment>(`/api/comments/${commentId}/resolve`, {
       method: 'POST',

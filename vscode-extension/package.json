@@ -1,14 +1,14 @@
 {
-  "name": "doop",
-  "displayName": "Doop",
-  "description": "Your Doop canvases inside your editor: design live with your coding agents next to the code.",
+  "name": "rosco",
+  "displayName": "Rosco",
+  "description": "Your Rosco canvases inside your editor: design live with your coding agents next to the code.",
   "version": "0.1.1",
-  "publisher": "doop",
+  "publisher": "rosco",
   "license": "AGPL-3.0-only",
-  "homepage": "https://doop.design",
+  "homepage": "https://rosco.design",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kgoedecke/doop"
+    "url": "https://github.com/kgoedecke/rosco"
   },
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -21,7 +21,7 @@
     "Other"
   ],
   "keywords": [
-    "doop",
+    "rosco",
     "design",
     "canvas",
     "mcp",
@@ -36,7 +36,7 @@
   "activationEvents": [
     "onStartupFinished",
     "onUri",
-    "onWebviewPanel:doop.canvas"
+    "onWebviewPanel:rosco.canvas"
   ],
   "scripts": {
     "build": "node ../scripts/build-vscode-extension.mjs",
@@ -46,219 +46,219 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "doop",
-          "title": "Doop",
-          "icon": "media/doop.svg"
+          "id": "rosco",
+          "title": "Rosco",
+          "icon": "media/rosco.svg"
         }
       ]
     },
     "views": {
-      "doop": [
+      "rosco": [
         {
-          "id": "doop.canvases",
+          "id": "rosco.canvases",
           "name": "Canvases",
-          "icon": "media/doop.svg"
+          "icon": "media/rosco.svg"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "doop.canvases",
-        "when": "!doop.signedIn",
-        "contents": "Design on your Doop canvases right here, next to your code, while your coding agents work on them live.\n[Sign in to Doop](command:doop.signIn)\nOr [use an agent key](command:doop.useAgentKey) from Settings \u2192 Connect AI.\nWorking on a self-hosted server? Set it in [settings](command:workbench.action.openSettings?%5B%22doop.serverUrl%22%5D)."
+        "view": "rosco.canvases",
+        "when": "!rosco.signedIn",
+        "contents": "Design on your Rosco canvases right here, next to your code, while your coding agents work on them live.\n[Sign in to Rosco](command:rosco.signIn)\nOr [use an agent key](command:rosco.useAgentKey) from Settings \u2192 Connect AI.\nWorking on a self-hosted server? Set it in [settings](command:workbench.action.openSettings?%5B%22rosco.serverUrl%22%5D)."
       },
       {
-        "view": "doop.canvases",
-        "when": "doop.signedIn && doop.empty",
-        "contents": "No canvases yet.\n[New canvas](command:doop.newCanvas)"
+        "view": "rosco.canvases",
+        "when": "rosco.signedIn && rosco.empty",
+        "contents": "No canvases yet.\n[New canvas](command:rosco.newCanvas)"
       }
     ],
     "commands": [
       {
-        "command": "doop.signIn",
+        "command": "rosco.signIn",
         "title": "Sign In",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(account)"
       },
       {
-        "command": "doop.useAgentKey",
+        "command": "rosco.useAgentKey",
         "title": "Sign In with an Agent Key",
-        "category": "Doop"
+        "category": "Rosco"
       },
       {
-        "command": "doop.signOut",
+        "command": "rosco.signOut",
         "title": "Sign Out",
-        "category": "Doop"
+        "category": "Rosco"
       },
       {
-        "command": "doop.refresh",
+        "command": "rosco.refresh",
         "title": "Refresh",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(refresh)"
       },
       {
-        "command": "doop.newCanvas",
+        "command": "rosco.newCanvas",
         "title": "New Canvas",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(add)"
       },
       {
-        "command": "doop.openCanvas",
+        "command": "rosco.openCanvas",
         "title": "Open Canvas\u2026",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(search)"
       },
       {
-        "command": "doop.openCanvasUrl",
+        "command": "rosco.openCanvasUrl",
         "title": "Open Canvas from Link\u2026",
-        "category": "Doop"
+        "category": "Rosco"
       },
       {
-        "command": "doop.openInBrowser",
+        "command": "rosco.openInBrowser",
         "title": "Open in Browser",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(link-external)"
       },
       {
-        "command": "doop.copyLink",
+        "command": "rosco.copyLink",
         "title": "Copy Link",
-        "category": "Doop"
+        "category": "Rosco"
       },
       {
-        "command": "doop.copyAgentPrompt",
+        "command": "rosco.copyAgentPrompt",
         "title": "Copy Prompt for Your Agent",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(copilot)"
       },
       {
-        "command": "doop.reloadCanvas",
+        "command": "rosco.reloadCanvas",
         "title": "Reload Canvas",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(refresh)"
       },
       {
-        "command": "doop.connectAgents",
+        "command": "rosco.connectAgents",
         "title": "Connect Coding Agents\u2026",
-        "category": "Doop",
+        "category": "Rosco",
         "icon": "$(plug)"
       },
       {
-        "command": "doop.openDoop",
-        "title": "Open Doop in Browser",
-        "category": "Doop"
+        "command": "rosco.openRosco",
+        "title": "Open Rosco in Browser",
+        "category": "Rosco"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "doop.newCanvas",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.newCanvas",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "navigation@1"
         },
         {
-          "command": "doop.openCanvas",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.openCanvas",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "navigation@2"
         },
         {
-          "command": "doop.refresh",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.refresh",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "navigation@3"
         },
         {
-          "command": "doop.connectAgents",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.connectAgents",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "1_agents"
         },
         {
-          "command": "doop.openCanvasUrl",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.openCanvasUrl",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "2_open"
         },
         {
-          "command": "doop.openDoop",
-          "when": "view == doop.canvases",
+          "command": "rosco.openRosco",
+          "when": "view == rosco.canvases",
           "group": "2_open"
         },
         {
-          "command": "doop.signOut",
-          "when": "view == doop.canvases && doop.signedIn",
+          "command": "rosco.signOut",
+          "when": "view == rosco.canvases && rosco.signedIn",
           "group": "9_account"
         }
       ],
       "view/item/context": [
         {
-          "command": "doop.copyAgentPrompt",
-          "when": "view == doop.canvases && viewItem == canvas",
+          "command": "rosco.copyAgentPrompt",
+          "when": "view == rosco.canvases && viewItem == canvas",
           "group": "inline"
         },
         {
-          "command": "doop.openInBrowser",
-          "when": "view == doop.canvases && viewItem == canvas",
+          "command": "rosco.openInBrowser",
+          "when": "view == rosco.canvases && viewItem == canvas",
           "group": "1_open"
         },
         {
-          "command": "doop.copyLink",
-          "when": "view == doop.canvases && viewItem == canvas",
+          "command": "rosco.copyLink",
+          "when": "view == rosco.canvases && viewItem == canvas",
           "group": "2_copy@1"
         },
         {
-          "command": "doop.copyAgentPrompt",
-          "when": "view == doop.canvases && viewItem == canvas",
+          "command": "rosco.copyAgentPrompt",
+          "when": "view == rosco.canvases && viewItem == canvas",
           "group": "2_copy@2"
         }
       ],
       "editor/title": [
         {
-          "command": "doop.copyAgentPrompt",
-          "when": "activeWebviewPanelId == doop.canvas",
+          "command": "rosco.copyAgentPrompt",
+          "when": "activeWebviewPanelId == rosco.canvas",
           "group": "navigation@1"
         },
         {
-          "command": "doop.reloadCanvas",
-          "when": "activeWebviewPanelId == doop.canvas",
+          "command": "rosco.reloadCanvas",
+          "when": "activeWebviewPanelId == rosco.canvas",
           "group": "navigation@2"
         },
         {
-          "command": "doop.openInBrowser",
-          "when": "activeWebviewPanelId == doop.canvas",
+          "command": "rosco.openInBrowser",
+          "when": "activeWebviewPanelId == rosco.canvas",
           "group": "navigation@3"
         }
       ],
       "commandPalette": [
         {
-          "command": "doop.reloadCanvas",
-          "when": "activeWebviewPanelId == doop.canvas"
+          "command": "rosco.reloadCanvas",
+          "when": "activeWebviewPanelId == rosco.canvas"
         },
         {
-          "command": "doop.copyLink",
-          "when": "activeWebviewPanelId == doop.canvas"
+          "command": "rosco.copyLink",
+          "when": "activeWebviewPanelId == rosco.canvas"
         },
         {
-          "command": "doop.signOut",
-          "when": "doop.signedIn"
+          "command": "rosco.signOut",
+          "when": "rosco.signedIn"
         }
       ]
     },
     "configuration": {
-      "title": "Doop",
+      "title": "Rosco",
       "properties": {
-        "doop.serverUrl": {
+        "rosco.serverUrl": {
           "type": "string",
-          "default": "https://doop.design",
-          "markdownDescription": "The Doop server your canvases live on. Change it for a self-hosted Doop; you sign in again afterwards."
+          "default": "https://rosco.design",
+          "markdownDescription": "The Rosco server your canvases live on. Change it for a self-hosted Rosco; you sign in again afterwards."
         },
-        "doop.registerMcpServer": {
+        "rosco.registerMcpServer": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Offer Doop's MCP server to this editor's own agent mode (GitHub Copilot and other agents that read VS Code's MCP servers), signed in as you."
+          "markdownDescription": "Offer Rosco's MCP server to this editor's own agent mode (GitHub Copilot and other agents that read VS Code's MCP servers), signed in as you."
         }
       }
     },
     "mcpServerDefinitionProviders": [
       {
-        "id": "doop.mcp",
-        "label": "Doop"
+        "id": "rosco.mcp",
+        "label": "Rosco"
       }
     ]
   }

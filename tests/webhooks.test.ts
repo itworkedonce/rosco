@@ -78,7 +78,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const register = (userId = 'alice', events: unknown = ['comment.created'], url = 'https://hooks.example.com/doop') =>
+const register = (userId = 'alice', events: unknown = ['comment.created'], url = 'https://hooks.example.com/rosco') =>
   webhooks.createWebhook(userId, { url, events })
 
 describe('address screening', () => {
@@ -118,7 +118,7 @@ describe('address screening', () => {
     expect(webhooks.urlProblem('http://[::ffff:7f00:1]/')).toMatch(/private/)
     expect(webhooks.urlProblem('http://2130706433/')).toMatch(/private/)
     expect(webhooks.urlProblem('nope')).toMatch(/valid URL/)
-    expect(webhooks.urlProblem('https://hooks.example.com/doop')).toBeNull()
+    expect(webhooks.urlProblem('https://hooks.example.com/rosco')).toBeNull()
   })
 
   it('refuses a public name that resolves inward, and a name that does not resolve', async () => {
@@ -131,7 +131,7 @@ describe('address screening', () => {
 
   it('lets the operator allow private targets', async () => {
     stubEnv('WEBHOOK_ALLOW_PRIVATE_URLS', 'true')
-    expect(webhooks.urlProblem('http://n8n:5678/webhook/doop')).toBeNull()
+    expect(webhooks.urlProblem('http://n8n:5678/webhook/rosco')).toBeNull()
     expect(await webhooks.targetProblem('http://localhost:5678/hook')).toBeNull()
     expect(mocks.lookup).not.toHaveBeenCalled()
   })
@@ -175,8 +175,8 @@ describe('registry', () => {
     /* the rotation that failed must not have changed the signing secret */
     const [, init] = mocks.fetch.mock.calls[0] as [string, RequestInit]
     const headers = init.headers as Record<string, string>
-    expect(headers['x-doop-signature']).toBe(
-      webhooks.sign(secret, Number(headers['x-doop-timestamp']), String(init.body)),
+    expect(headers['x-rosco-signature']).toBe(
+      webhooks.sign(secret, Number(headers['x-rosco-timestamp']), String(init.body)),
     )
   })
 
@@ -224,16 +224,16 @@ describe('delivery', () => {
     webhooks.onCanvasEvent('c1', { type: 'comment.created', comment: COMMENT, frame: FRAME, actorKind: 'user' })
     await vi.advanceTimersByTimeAsync(0)
     const { url, init, headers } = lastCall()
-    expect(url).toBe('https://hooks.example.com/doop')
+    expect(url).toBe('https://hooks.example.com/rosco')
     expect(init.redirect).toBe('manual')
-    expect(headers['x-doop-event']).toBe('comment.created')
+    expect(headers['x-rosco-event']).toBe('comment.created')
     const body = String(init.body)
     const expected =
-      'sha256=' + createHmac('sha256', secret).update(`${headers['x-doop-timestamp']}.${body}`).digest('hex')
-    expect(headers['x-doop-signature']).toBe(expected)
+      'sha256=' + createHmac('sha256', secret).update(`${headers['x-rosco-timestamp']}.${body}`).digest('hex')
+    expect(headers['x-rosco-signature']).toBe(expected)
     const payload = JSON.parse(body)
     expect(payload.type).toBe('comment.created')
-    expect(payload.id).toBe(headers['x-doop-delivery'])
+    expect(payload.id).toBe(headers['x-rosco-delivery'])
     expect(payload.canvas).toEqual({ id: 'c1', name: 'Landing', url: 'http://localhost:4300/c/c1' })
     expect(payload.actor).toEqual({ name: 'Alice', kind: 'user' })
     expect(payload.comment.url).toBe('http://localhost:4300/c/c1?frame=f1&comment=cm1')
@@ -249,7 +249,7 @@ describe('delivery', () => {
     mocks.access.mockImplementation((userId) => userId === 'alice')
     webhooks.onCanvasEvent('c1', { type: 'comment.created', comment: COMMENT, frame: FRAME, actorKind: 'user' })
     await vi.advanceTimersByTimeAsync(0)
-    expect(mocks.fetch.mock.calls.map(([u]) => u)).toEqual(['https://hooks.example.com/doop'])
+    expect(mocks.fetch.mock.calls.map(([u]) => u)).toEqual(['https://hooks.example.com/rosco'])
   })
 
   it('retries a failed delivery on the schedule, then records the success', async () => {
@@ -310,7 +310,7 @@ describe('delivery', () => {
     webhooks.onCanvasEvent('c1', {
       type: 'frame.created',
       frame: FRAME,
-      actor: { name: 'Doop', kind: 'agent', color: '#000' },
+      actor: { name: 'Rosco', kind: 'agent', color: '#000' },
     })
     await vi.advanceTimersByTimeAsync(0)
     for (const delay of webhooks.RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay)
@@ -354,14 +354,14 @@ describe('payloads', () => {
   it('shapes every event', () => {
     const task = {
       id: 't1',
-      agentName: 'Doop',
+      agentName: 'Rosco',
       color: '#000',
       status: 'Make the hero pop',
       startedAt: 1,
       queuedBy: 'Alice',
     }
     expect(webhooks.payloadFor({ type: 'task.completed', task })).toMatchObject({
-      actor: { name: 'Doop', kind: 'agent' },
+      actor: { name: 'Rosco', kind: 'agent' },
       task: { id: 't1', title: 'Make the hero pop', queuedBy: 'Alice', frameIds: [] },
     })
     expect(webhooks.payloadFor({ type: 'task.failed', task, reason: 'rate limited' })).toMatchObject({

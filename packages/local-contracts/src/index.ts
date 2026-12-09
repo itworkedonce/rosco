@@ -2,7 +2,7 @@ export type ProjectionKind = 'web' | 'slides' | 'spec' | 'scratchpad'
 
 export type WriteBackDisposition = 'CARRIED' | 'LOWERED' | 'REFUSED'
 
-export interface DoopRuntimeInfo {
+export interface RoscoRuntimeInfo {
   workspaceRoot: string
   port: number
   wsUrl: string

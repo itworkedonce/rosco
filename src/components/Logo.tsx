@@ -1,19 +1,19 @@
 import { cn } from '@/lib/utils'
 
-/** The Disc-D: a half-disc with a dot resting under its stem, reading as
- *  Doop's initial — the frame and the cursor beside it. (Identity round 10.)
+/** Rosco's donut brand mark served from `/logo.png`.
  *
  *  The tile is part of the mark, so every call site gets the same lockup
  *  without having to supply its own background. */
 export function Logo({ className = 'size-[30px]' }: { className?: string }) {
   return (
-    <svg data-slot="brand-logo" className={className} viewBox="0 0 200 200" aria-hidden>
-      <rect width="200" height="200" rx="48" fill="#111110" />
-      <g fill="#fdfdfc" transform="translate(14,0)">
-        <path d="M78 36 A 64 64 0 0 1 78 164 Z" />
-        <circle cx="50" cy="146" r="19" />
-      </g>
-    </svg>
+    <img
+      data-slot="brand-logo"
+      src="/logo.png"
+      alt=""
+      aria-hidden
+      draggable={false}
+      className={cn('rounded-control object-cover select-none', className)}
+    />
   )
 }
 
@@ -22,7 +22,7 @@ export function Logo({ className = 'size-[30px]' }: { className?: string }) {
 const MARK_BOX = { x: 42, y: 32, w: 118, h: 137 }
 const HOP_HEADROOM = 12
 
-/** The bare Disc-D, no tile: the glyph that stands for a Doop agent inline
+/** The bare Disc-D, no tile: the glyph that stands for a Rosco agent inline
  *  next to text (presence chips, cursor pills, activity rows). Inherits the
  *  text colour unless a fill is given. The viewBox crops to the mark itself
  *  so it sits on the text baseline like a letter.
@@ -31,7 +31,7 @@ const HOP_HEADROOM = 12
  *  it; still under reduced motion). `size` is the height in px, or `fill` to
  *  take the box a parent sizes, for a mark that changes size across
  *  breakpoints. */
-export function DoopMark({
+export function RoscoMark({
   size = 13,
   color,
   animated = false,

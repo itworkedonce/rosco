@@ -1,7 +1,7 @@
 //! `background-clip: text` shows the background through transparent text instead of
 //! painting it as a box, for blocks and inline elements, with `color` or
 //! `-webkit-text-fill-color` making the text transparent.
-use doopblitz::*;
+use roscoblitz::*;
 use std::ffi::CString;
 
 fn render(body: &str) -> (usize, Vec<u8>) {
@@ -11,13 +11,13 @@ fn render(body: &str) -> (usize, Vec<u8>) {
          background-clip:text}}</style>{body}"
     ))
     .unwrap();
-    let base = CString::new("https://doop.design/").unwrap();
+    let base = CString::new("https://rosco.design/").unwrap();
     let (mut w, mut h, mut len) = (0, 0, 0);
-    let doc = doopblitz_doc_new(html.as_ptr(), base.as_ptr(), 400, 100, 1.0);
-    let buf = doopblitz_doc_render(doc, &mut w, &mut h, &mut len);
+    let doc = roscoblitz_doc_new(html.as_ptr(), base.as_ptr(), 400, 100, 1.0);
+    let buf = roscoblitz_doc_render(doc, &mut w, &mut h, &mut len);
     let pixels = unsafe { std::slice::from_raw_parts(buf, len) }.to_vec();
-    doopblitz_buffer_free(buf, len);
-    doopblitz_doc_free(doc);
+    roscoblitz_buffer_free(buf, len);
+    roscoblitz_doc_free(doc);
     (w as usize, pixels)
 }
 

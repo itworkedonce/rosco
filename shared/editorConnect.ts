@@ -1,10 +1,10 @@
-/* Connecting a code editor (the Doop extension for VS Code and its forks:
-   Cursor, Windsurf, VSCodium…) to a Doop account. The extension lives in
+/* Connecting a code editor (the Rosco extension for VS Code and its forks:
+   Cursor, Windsurf, VSCodium…) to a Rosco account. The extension lives in
    `vscode-extension/`; the flow is:
 
      1. The editor opens EDITOR_CONNECT_PATH in the system browser with a
         random `state` and the editor's own deep link as `redirect`
-        (`<uriScheme>://doop.doop/auth`, built by hand: `vscode.env.asExternalUri`
+        (`<uriScheme>://rosco.rosco/auth`, built by hand: `vscode.env.asExternalUri`
         folds a `windowId` into the path, which editorRedirect then refuses).
      2. That page (src/pages/EditorConnect.tsx), signed in, asks the person to
         confirm, and the server mints a short-lived exchange code. The browser
@@ -26,7 +26,7 @@ export const EDITOR_SIGN_OUT_PATH = '/editor/sign-out'
 export const EDITOR_EMBED_PATH = '/editor/embed'
 
 /** The extension's id (`publisher.name` in vscode-extension/package.json), as an editor's deep link names it. */
-export const EDITOR_EXTENSION_ID = 'doop.doop'
+export const EDITOR_EXTENSION_ID = 'rosco.rosco'
 
 /** URL schemes of the editors the extension runs in, with the name the key is given. */
 const EDITORS: Record<string, string> = {
@@ -93,7 +93,7 @@ export function editorCallbackURL(request: EditorConnectRequest, code: string): 
 export function embedTarget(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null
   try {
-    const base = 'http://doop.invalid'
+    const base = 'http://rosco.invalid'
     const url = new URL(raw, base)
     return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null
   } catch {

@@ -1,4 +1,4 @@
-# TECHSTACK - doop
+# TECHSTACK - rosco
 
 ## 1. Language and Runtime
 
@@ -22,9 +22,9 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - React 18.3.1 - UI framework in `src/`.
 - Zustand 4.5.4 - client-side state management.
 - Element ids (`shared/elementId.ts`): anything outside a frame that points at an element
-  inside it uses the element's `data-doop-id` attribute, stamped into the frame HTML the first
+  inside it uses the element's `data-rosco-id` attribute, stamped into the frame HTML the first
   time something needs it (a comment, an element link, a layer rename, whose undo and redo find the element by it) and kept by agents like every other
-  `data-doop-*` attribute. The server stamps (`server/elementIds.ts`, parse5 by source offset,
+  `data-rosco-*` attribute. The server stamps (`server/elementIds.ts`, parse5 by source offset,
   so nothing else is re-serialized; `actions.ensureElementId`, exposed as
   `POST /api/frames/:id/element-id` to the comment role) as an annotation: `store.updateFrame`'s
   `annotation` option keeps `ready_for_dev` sign-off, and no version or activity line is written.
@@ -37,7 +37,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   mid-stream) is refused, and a comment falls back to the frame at its point. The frame runtime's
   probe reports an existing id as `elementId`; its positional `cssPath` is now only the editor's
   internal selection language.
-- Element links use `/c/<canvasId>?frame=<frameId>&element=<data-doop-id>` (no selector form,
+- Element links use `/c/<canvasId>?frame=<frameId>&element=<data-rosco-id>` (no selector form,
   and no backwards compatibility for the old one). `src/lib/elementLink.ts` owns copying from the
   element menu and Layers menu, stamping first when the element has no id; `Stage.tsx`
   focuses its page and frame; `FrameView.tsx` resolves the id in the ready iframe, including
@@ -48,13 +48,13 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   Links inside a frame are followed with ⌘-click (Ctrl elsewhere) in Select (`resolveFrameLink`),
   every link the way a browser would take it: a link to a frame of the open canvas moves the camera
   there (`Stage.followFrameLink`), a page link switches to that page, `#id` scrolls the frame's own
-  document (`doop:anchor`; a bare `#` to the top), and anything else opens in a new tab (a relative
-  path against Doop's origin; the system browser in the desktop shell), `mailto:` and `tel:` in
+  document (`rosco:anchor`; a bare `#` to the top), and anything else opens in a new tab (a relative
+  path against Rosco's origin; the system browser in the desktop shell), `mailto:` and `tel:` in
   their app. Never followed: a scheme outside http(s), mailto and tel (`javascript:`, `data:`), and
   a link into this canvas naming a frame or page that is gone or hidden. Only while the chord is
   held does a followable link wear a hand cursor and a brand outline (`useLinkModifier`, the
   runtime's `linkRect`); a plain click still selects. The browser can show a frame document's own
-  cursor through the shield (a link's hand), so the frame wears the surface's cursor (`doop:cursor`,
+  cursor through the shield (a link's hand), so the frame wears the surface's cursor (`rosco:cursor`,
   the runtime's `vCursorSheet`) except while text is edited; the prototype player sends none, so a
   played design keeps its cursors. In a text edit, a click on nothing editable ends the edit as
   Escape does (not the click ending a text drag that let go past the text). Tests:
@@ -77,7 +77,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   "pages in the URL" cases in `tests/pageCanvasBrowser.test.ts`.
 - Radix UI primitives (`@radix-ui/react-*`, ^1.x-2.x) + shadcn 4.19.0 - accessible UI primitives
   generated into `src/components/ui`.
-- `@anthropic-ai/sdk` 0.115.0 and `@modelcontextprotocol/sdk` 1.12.0 - power the built-in Doop
+- `@anthropic-ai/sdk` 0.115.0 and `@modelcontextprotocol/sdk` 1.12.0 - power the built-in Rosco
   Agent and the MCP server that lets external agents (e.g. Claude Code) design on a canvas.
 - Design inspiration (`server/inspiration.ts`, `search_inspiration` in MCP and the resident agent):
   One Page Love's API (`ONEPAGELOVE_API_KEY`; unset, the tool tells agents to brief without an
@@ -86,7 +86,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   something matches; six-hour in-memory cache for the free plan's 1,000 requests a day. Every
   result credits One Page Love and the authors with the entry's link (their terms). Tests:
   `inspiration.test.ts`.
-- Icons and stock photos from Doop's origin (`server/hostedCopies.ts`, `server/iconProxy.ts`,
+- Icons and stock photos from Rosco's origin (`server/hostedCopies.ts`, `server/iconProxy.ts`,
   `server/photoProxy.ts`): `search_icons` hands out `/icons/iconify/<prefix>/<name>.svg` and `search_images`
   `/photos/pexels/<id>.jpeg?w=&h=` (the provider in the path, so another source can sit beside it), which the server fetches from Iconify or Pexels the first time
   anything loads them and keeps in the bucket (`iconify/` and `pexels/<sha256 of the source URL>.<ext>`)
@@ -97,10 +97,10 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   like an `/a/` asset (nosniff, open CORS, a script-free CSP on SVG; photos immutable). Hotlinks to
   `api.iconify.design` rendered blank in screenshots on and off, since the hosted renderer fetched
   them itself; the renderer (`loadFrameInto`) also points a frame's existing Iconify and Pexels
-  hotlinks at Doop before loading it; `hostedIconSvg` and `hostedPhoto` read both in-process,
+  hotlinks at Rosco before loading it; `hostedIconSvg` and `hostedPhoto` read both in-process,
   since a private `BETTER_AUTH_URL` is refused by `fetchRemote`. Pexels' licence
   allows rehosting; arbitrary hotlinked images are never copied. Every frame write also points
-  Iconify hotlinks (slash or colon form) at Doop (`withHostedIcons` in `withCanvasFaces`, and on a
+  Iconify hotlinks (slash or colon form) at Rosco (`withHostedIcons` in `withCanvasFaces`, and on a
   stream's healed partials) and starts fetching the copies two at a time (`warmHostedIcons`), since
   viewers' browsers loading a canvas full of hotlinked icons drew a 429 from Iconify and left icons
   blank until a reload. Tests: `iconProxy.test.ts`, `photoProxy.test.ts`, `iconFrameWrites.test.ts`.
@@ -115,12 +115,12 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   text. Tokens and components in the same guidance: the brief (`DESIGN_BRIEF`) creates the canvas's
   tokens before the first frame and keeps `save_decision` for the why behind a choice (never a copy
   of the values); `FRAME_STYLES` says to use `var(--…)` and never a frame's own `:root` palette;
-  `COMPONENTS` says mains nest `<doop-use>` and the repetition rule holds inside them; the review
+  `COMPONENTS` says mains nest `<rosco-use>` and the repetition rule holds inside them; the review
   checklist has a Reuse item. Tests: `frameStyleGuidance.test.ts`, `tokenComponentGuidance.test.ts`.
 - Agent teams (`shared/customAgents.ts`, `server/customAgents.ts`, `server/customAgentRoutes.ts`,
-  `src/components/CustomAgents.tsx`): the Doop Agent roster each workspace (Workspace → Agents) and
-  each person (Settings → Doop Agent, for their personal canvases) has, the way font libraries split.
-  The six built-in roles of `shared/agents.ts` can be switched off (Doop excepted: unaddressed work
+  `src/components/CustomAgents.tsx`): the Rosco Agent roster each workspace (Workspace → Agents) and
+  each person (Settings → Rosco Agent, for their personal canvases) has, the way font libraries split.
+  The six built-in roles of `shared/agents.ts` can be switched off (Rosco excepted: unaddressed work
   goes to it) or edited (colour, one-liner, instructions, reviewer flag; Reset undoes the edits and
   leaves on/off alone), stored per scope in `agent_overrides` with null for "as shipped". Custom
   agents are `AgentRole`s with `custom: true`: a fixed handle (its role id and its only @mention
@@ -136,16 +136,16 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   @mention there picks the card's pipeline), automation steps (the shared parser keeps the
   candidate ids, `narrowStepRoles` picks the canvas's first real one on save, and the step's canvas
   is checked again when it runs) and `get_canvas` (`customAgents`) read it. Work left for an agent
-  that is deleted or off goes to Doop. Routes: `/api/agents` and `/api/agents/builtin`
+  that is deleted or off goes to Rosco. Routes: `/api/agents` and `/api/agents/builtin`
   (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgentsHttp.test.ts`.
 - Editor extension (`vscode-extension/`, `server/editorConnect.ts`, `shared/editorConnect.ts`,
-  `src/pages/EditorConnect.tsx`): Doop in VS Code and its forks, online only. The activity bar lists the account's
+  `src/pages/EditorConnect.tsx`): Rosco in VS Code and its forks, online only. The activity bar lists the account's
   canvases (MCP `list_canvases` with the extension's agent key), a canvas opens as a webview tab holding the live app
   in an iframe, the editor's own agent mode gets `/mcp` through `registerMcpServerDefinitionProvider`, and "Connect
-  Coding Agents…" writes the `doop` entry into Claude Code (its CLI, else `~/.claude.json`), Codex (only its own
+  Coding Agents…" writes the `rosco` entry into Claude Code (its CLI, else `~/.claude.json`), Codex (only its own
   table, every header spelling found, `vscode-extension/src/toml.ts`), Cursor, Gemini CLI and Windsurf configs.
   Sign-in: `/editor/connect` (signed in, confirm) answers a two-minute code over the editor's deep link
-  (`<scheme>://doop.doop/auth`, only known editor schemes and this extension's authority), and `POST
+  (`<scheme>://rosco.rosco/auth`, only known editor schemes and this extension's authority), and `POST
 /editor/exchange` trades it once for an agent key named after the editor, minted then, so an unfinished sign-in
   leaves no key. `/editor/whoami` checks a pasted key; `/editor/sign-out` deletes the key. The canvas view signs in
   with `POST /editor/embed-ticket` (Bearer key, one minute, single use) and `GET /editor/embed`, which only for an
@@ -167,41 +167,41 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   could not be done with components), `notes` (reuse advice) and the human `feedback` it claimed. Errors are
   `{ error: { code, message } }`: 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 409 `conflict` (with the
   frame as it is now), 422 `refused` (inline data), 400 `invalid` (a body that is not HTML, a bad `If-Match`),
-  413 `too_large`. The agent is its account plus the `Doop-Agent` header, the identity an MCP agent of that
+  413 `too_large`. The agent is its account plus the `Rosco-Agent` header, the identity an MCP agent of that
   name has. Tested in `tests/agentApi.test.ts`.
-- Doop CLI (`cli/doop.ts`, `cli/doop/`, built to `public/cli/doop.mjs` by `bun run build:cli` and served at
-  `/cli/doop.mjs`; the same bundle is the npm package `@doop-design/cli`, packed into `cli/dist` by
+- Rosco CLI (`cli/rosco.ts`, `cli/rosco/`, built to `public/cli/rosco.mjs` by `bun run build:cli` and served at
+  `/cli/rosco.mjs`; the same bundle is the npm package `@rosco-design/cli`, packed into `cli/dist` by
   `bun run pack:cli` with its own version in `cli/package.json`, released as in
-  [RELEASE.md](RELEASE.md#doop-cli-npm)): Doop from a shell, for coding agents and scripts. Frame HTML goes over the agent API;
+  [RELEASE.md](RELEASE.md#rosco-cli-npm)): Rosco from a shell, for coding agents and scripts. Frame HTML goes over the agent API;
   everything else is plain `tools/call` requests to `/mcp` (no session, no SDK), so it has the MCP tools'
   permissions, transactions and human feedback. One dependency-free file, with an agent key for both.
   - Browser sign-in (`shared/cliConnect.ts`, `server/cliConnect.ts`, `src/pages/CliConnect.tsx`,
-    `cli/doop/login.ts`): `doop login` with no key listens on a loopback port and opens `/cli/connect` with a
+    `cli/rosco/login.ts`): `rosco login` with no key listens on a loopback port and opens `/cli/connect` with a
     random `state`, the port, the machine's name and the hash of a secret verifier. The page, signed in, asks
     the person to confirm; `POST /api/cli/connect` answers a two-minute, single-use code as the loopback
     address to go to (`http://127.0.0.1:<port>/callback`, nothing else) or, with `--no-browser`, as the code
-    itself to paste. `POST /cli/exchange` trades the code and the verifier for an agent key named `doop CLI on
+    itself to paste. `POST /cli/exchange` trades the code and the verifier for an agent key named `rosco CLI on
 <machine>`, minted then (`answerWithKey` in `server/editorConnect.ts`, shared with the editor flow); a wrong
     verifier spends the code. The flow is the editor extension's with a
     verifier in place of a deep-link allow-list. The CLI trades the code before it
     answers the browser, so the tab says it worked only when it did. With `CI` set it refuses at once, and where
     it gets no loopback port it falls back to pasting. Signing in again replaces a minted key and deletes the
-    old one; `doop logout` deletes a key a
+    old one; `rosco logout` deletes a key a
     browser sign-in minted (`POST /cli/sign-out`, where a key can only delete itself) and only forgets one the
     person brought. `BROWSER=none` keeps the CLI from opening a browser. Tests:
-    `cliConnect.test.ts`, `cliConnectHttp.test.ts`, and the whole flow in `doopCli.test.ts`.
-  - Sign-in: `doop login --key`, kept per server in `~/.config/doop/credentials.json` (0600), or `DOOP_API_KEY`.
+    `cliConnect.test.ts`, `cliConnectHttp.test.ts`, and the whole flow in `roscoCli.test.ts`.
+  - Sign-in: `rosco login --key`, kept per server in `~/.config/rosco/credentials.json` (0600), or `ROSCO_API_KEY`.
     A saved key goes to the server it was saved for. A key from the environment or `--key` goes only to a
-    server its holder named (`--server`, `DOOP_SERVER`, else doop.design), never to one that only a
-    `.doop/config.json` or a `doop link` URL names (exit 4): a cloned repository must not collect it.
-    A linked directory uses its config's server, whichever one was signed in to last, and `doop login` signs in
+    server its holder named (`--server`, `ROSCO_SERVER`, else rosco.design), never to one that only a
+    `.rosco/config.json` or a `rosco link` URL names (exit 4): a cloned repository must not collect it.
+    A linked directory uses its config's server, whichever one was signed in to last, and `rosco login` signs in
     to a server its holder named (never the linked one unasked) and checks the key it was given. `agent_name` is
-    `--agent`, `DOOP_AGENT_NAME`, else the harness it runs under (Claude, Cursor, Gemini, Codex), else "Doop CLI".
-  - `doop link <id, name or URL>` writes `.doop/config.json` (canvas, server, the directory frames are
-    pulled to; meant to be committed; a `dir` or a tracked path that leaves the project is refused) and `.doop/.gitignore` for `state.json`,
+    `--agent`, `ROSCO_AGENT_NAME`, else the harness it runs under (Claude, Cursor, Gemini, Codex), else "Rosco CLI".
+  - `rosco link <id, name or URL>` writes `.rosco/config.json` (canvas, server, the directory frames are
+    pulled to; meant to be committed; a `dir` or a tracked path that leaves the project is refused) and `.rosco/.gitignore` for `state.json`,
     `shots/` and `expanded/`.
   - Frames are files: `pull` writes a frame's HTML to `<dir>/<slug>.html`, `push` sends a changed file and
-    creates a frame from an untracked one. `.doop/state.json` holds, per file, the frame id, the sha256 of
+    creates a frame from an untracked one. `.rosco/state.json` holds, per file, the frame id, the sha256 of
     the HTML both sides last agreed on and the frame's version. A push carries that version, so the server
     refuses a stale file as it writes (exit 3) unless `--force`; a frame that moved on without its HTML
     changing (renamed, approved) is retried at its new version, and an element id stamped for a comment
@@ -220,32 +220,32 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
     pushing. A component's main
     frame is not pulled as a frame, and a component that follows a
     workspace library is listed but not pulled. `screenshot` on a component file is `get_component_preview`.
-  - `doop expand` (and `pull --expand`) writes a frame as it renders (`get_frame` with `expand_components`)
-    to `.doop/expanded/`, marked as generated; `push` refuses any path under `.doop/`.
-  - `screenshot`, `export` and `call` write images and PDFs to disk and print the path (`.doop/shots/` for
+  - `rosco expand` (and `pull --expand`) writes a frame as it renders (`get_frame` with `expand_components`)
+    to `.rosco/expanded/`, marked as generated; `push` refuses any path under `.rosco/`.
+  - `screenshot`, `export` and `call` write images and PDFs to disk and print the path (`.rosco/shots/` for
     screenshots); `inspect` prints `problems` only, the full report under `--json`.
-  - `doop wait` polls `get_comments` and then `get_feedback` (which claims the requests, so nothing may fail
+  - `rosco wait` polls `get_comments` and then `get_feedback` (which claims the requests, so nothing may fail
     after it) every 5s and exits when a person leaves something, or with exit 6 after `--timeout` (30m unless
-    set, 0 for none). New comments are those after the mark in `.doop/comments-seen.json`, the newest one a
+    set, 0 for none). New comments are those after the mark in `.rosco/comments-seen.json`, the newest one a
     wait has seen on that canvas, so one left between two waits is reported by the second, and a directory
     linked to another canvas starts again. The mark has its own file so that a wait, which runs for minutes
-    beside `push`, never writes `state.json` and cannot undo what a push tracked; `.doop` files are written
+    beside `push`, never writes `state.json` and cannot undo what a push tracked; `.rosco` files are written
     through a temporary file and renamed.
   - `tokens pull` writes `get_tokens` in any of its formats; `tokens push` sends only what differs from the
     canvas (`create_tokens`, then `set_tokens`), deleting only with `--prune`. `asset upload` fills the
     one-time upload ticket for a local file.
   - `pull` and `push` refuse `--canvas` for another canvas than the linked one, and what the server said
     beside an earlier step (warnings, claimed feedback) is printed even when a later step fails.
-  - `doop call <tool> key=text… key:=json… key@=file…` runs any MCP tool with `canvas_id` and `agent_name` filled in, `doop tools`
-    lists them, and `doop guide` prints the CLI's own primer (`cli/doop/primer.ts`) ahead of the agent guide.
-    `doop init` writes a marked block into `AGENTS.md` and, in a repository set up for Claude or with
-    `--skill`, `.claude/skills/doop/SKILL.md`.
-  - Ids are nanoid's ten characters, so one in 64 starts with a dash: `parseCommandLine` (`cli/doop/args.ts`)
+  - `rosco call <tool> key=text… key:=json… key@=file…` runs any MCP tool with `canvas_id` and `agent_name` filled in, `rosco tools`
+    lists them, and `rosco guide` prints the CLI's own primer (`cli/rosco/primer.ts`) ahead of the agent guide.
+    `rosco init` writes a marked block into `AGENTS.md` and, in a repository set up for Claude or with
+    `--skill`, `.claude/skills/rosco/SKILL.md`.
+  - Ids are nanoid's ten characters, so one in 64 starts with a dash: `parseCommandLine` (`cli/rosco/args.ts`)
     reads an id-shaped word that is no option's spelling as an argument, or as the value of the option before it,
-    where `parseArgs` alone refused it as an unknown option. Tests: `doopCliArgs.test.ts`.
+    where `parseArgs` alone refused it as an unknown option. Tests: `roscoCliArgs.test.ts`.
   - Output is text, or one JSON document (`ok`, `data`, `notes`, `feedback`) with `--json`. Exit codes: 1
     failed, 2 usage, 3 conflict, 4 not signed in, 5 not found, 6 wait timed out. Tested in
-    `tests/doopCli.test.ts` against a real server.
+    `tests/roscoCli.test.ts` against a real server.
 - Agent identity (`shared/agentIdentity.ts`): an outside agent is its account and its `agent_name`,
   not the name alone, so two people's "Claude" on a shared canvas are two agents with their own
   presence and tasks. `mcpAgentKey` hashes the two into the opaque `agentKey` on the `Actor`, the
@@ -261,7 +261,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `agentIdentity.test.ts`, `agentIdentityHttp.test.ts`, the shared-name cases in `locate.test.ts`.
 - Skills (`.context/specs/skills.md`, `shared/skills.ts`, `server/skills.ts`, `server/skillRoutes.ts`,
   `src/components/Skills.tsx`): named instructions a workspace (Workspace → Agents) or a person
-  (Settings → Doop Agent, for their personal canvases) writes once, at most 50 per scope, in
+  (Settings → Rosco Agent, for their personal canvases) writes once, at most 50 per scope, in
   `skills` (migration 0060, `scope` as in `custom_agents`, mirrored in memory). A handle
   (`brand-check`) is fixed once created. `/handle` in a request asks for one: `skillHandlesIn`
   finds a `/handle` that starts the text or follows whitespace or `(` and ends at whitespace or
@@ -279,9 +279,9 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   writes the `/`, and its menu ends with "New skill", the skills card's form via `?skill=new`. Tests: `skills.test.ts`, `skillsHttp.test.ts`, `residentSkills.test.ts`,
   `skillMenu.test.tsx`, `skillsCard.test.tsx`, `agentInstructionsSkills.test.tsx`.
 - GitHub import runners (`server/index.ts` import route, `server/githubRecon.ts`, `shared/agentLaunch.ts`,
-  `src/components/RepoAgentGuide.tsx`): the route answers who builds the cards (`runner`): the Doop Agent on a
+  `src/components/RepoAgentGuide.tsx`): the route answers who builds the cards (`runner`): the Rosco Agent on a
   model account; the Claude Plan, whose desktop session gets the cards with `read_repo_files` / `finish_repo_card`
-  harness tools (`runRepoCardsOnHarness`; it waits while the desktop is offline); or, with no Doop Agent but an MCP
+  harness tools (`runRepoCardsOnHarness`; it waits while the desktop is offline); or, with no Rosco Agent but an MCP
   agent of their own, cards marked `payload.outside` that no resident claims and only that person's agent takes with MCP
   `take_repo_cards`, `read_repo_files`, `finish_repo_card` (a REPO IMPORT notice tells it; a delivery runs the
   inline-data rule of every agent write, and a card lands once however often it is delivered; the repo tree is kept
@@ -289,7 +289,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   window asks who should build it and re-imports once an agent connects. The window opens the person's agent with
   the prompt filled in (`agentLaunch`: Claude Code `claude-cli://`, Claude Desktop `claude://`, claude.ai and
   ChatGPT `?q=`, Cursor `cursor.com/link/prompt`; Codex a terminal command) and shows the cards' progress. Connecting
-  a plan and importing again hands waiting cards to the Doop Agent. Repo runs narrate presence only
+  a plan and importing again hands waiting cards to the Rosco Agent. Repo runs narrate presence only
   (`narrateAgent`), so a failed card never leaves a finished-looking task; a card the person queued that fails while
   the canvas is open is a toast (`CardFailureNotices`), and repo cards nobody took yet show as waiting in Recent tasks. In a browser, Settings shows a Plan that is
   on as connected, with the desktop's online state from `/api/agent-runners`. A repo is connected by its GitHub link
@@ -297,9 +297,9 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   branch is the longest prefix of its path the repo has), connecting a repo the canvas already has on that branch
   gives that connection the new credential, and connecting goes straight on to the screen picker. Tests:
   `repoCards.test.ts`, `agentLaunch.test.ts`, `githubRepo.test.ts`, the connect-by-link cases in `github.test.ts`.
-- Agent feedback (`server/agentFeedback.ts`, `shared/agentFeedback.ts`): agents talk to the Doop
+- Agent feedback (`server/agentFeedback.ts`, `shared/agentFeedback.ts`): agents talk to the Rosco
   team through two MCP tools, which the resident agent has under the same names. `report_issue`
-  (kind `issue`: `bug`, `tool_error`, `confusing`, `missing_capability`, `other`) is for where Doop
+  (kind `issue`: `bug`, `tool_error`, `confusing`, `missing_capability`, `other`) is for where Rosco
   got in their way; `share_feedback` (kind `feedback`: `idea`, `improvement`, `praise`, `other`) is
   for what would help or what worked. Each takes a message and optionally the tool and canvas
   involved. Both land in `agent_feedback` with the account and the MCP client's name. `/mcp` is
@@ -322,18 +322,18 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   2.1+, else the newest known install. The shell is asked once per launch (`$SHELL -l -i -c`, 5s
   bound; Refresh asks again) and its `PATH` is given to every CLI process, since a GUI app's
   `/usr/bin:/bin` PATH lacks the `node` an npm install needs. Shells advertise this with
-  `__DOOP_CLAUDE_CHOOSE__`.
+  `__ROSCO_CLAUDE_CHOOSE__`.
   A run's outcome is read from Claude Code's closing `result` event (`run_result` in `claude.rs`):
   `is_error` decides success (an API error still says `subtype: "success"`), the text is `result`,
   else `errors`, and `error_max_turns` is sent as `limitReached`. The resident (`server/resident.ts`)
   sets no turn limit on the person's own connection (the shell passes Claude Code no `--max-turns`;
   older shells clamp the job's `HARNESS_MAX_TURNS` to 80), only `RUN_TIME_LIMIT_MS`, the 30 minutes
   the relay also gives a run (`expiry` in `server/localAgentRuns.ts` reports it as `limitReached`);
-  runs on Doop's key keep 60 / 80 turns. A run stopped at a limit is judged by its work as a capped
+  runs on Rosco's key keep 60 / 80 turns. A run stopped at a limit is judged by its work as a capped
   API run is, and the resident puts any other failure's own
   words on the card (`crashReason` in `server/runFailure.ts`): the CLI's text, or an error the model
   call itself threw on the person's own connection, never one of ours or a server-tier one. A
-  failure the relay words itself (`fromDoop`: the desktop went away, a worker is down) is shown as it
+  failure the relay words itself (`fromRosco`: the desktop went away, a worker is down) is shown as it
   is. A shell from before `limitReached` is read by its fallback text (`shellResult`).
   The shell's page polls the relay every 3s under an id it draws per page load
   (`src/lib/localAgent.ts`), and one id per account answers: another is kept out only while the
@@ -354,7 +354,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   only has to be shaped like the provider's, and the run is the final check. OpenRouter, DeepSeek,
   Kimi and Kimi Code stay on their curated rosters (the run-time vision check knows only the roster's flags).
 - DeepSeek and Kimi keys (`deepseek-key`, `kimi-key`) and the Kimi Code plan (`kimi-code`, a
-  Kimi membership's key, sent with a `Doop/<version>` User-Agent as Kimi Code's terms require)
+  Kimi membership's key, sent with a `Rosco/<version>` User-Agent as Kimi Code's terms require)
   run on the Chat Completions transport (`server/chatCompletionsAgent.ts`) against fixed URLs
   (`DEEPSEEK_CHAT_URL`, `KIMI_CHAT_URL`, `KIMI_CODE_CHAT_URL`, an operator's override only). Both refuse a tool-calling conversation that drops an earlier turn's
   `reasoning_content`, so the transport keeps it as a `thinking` block in the run's history and
@@ -368,7 +368,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   Tests: the `Gemini thought signatures` case in `chatCompletionsAgent.test.ts`.
 - Custom providers (`shared/customProvider.ts`, `server/customProviders.ts`,
   `server/customProviderFetch.ts`, `src/components/CustomProviderForm.tsx`): any OpenAI Chat
-  Completions or Anthropic Messages endpoint, added in Settings → Doop Agent by name, API type, base
+  Completions or Anthropic Messages endpoint, added in Settings → Rosco Agent by name, API type, base
   URL, an optional key and the models it offers (each with "Sees images" and an optional max output
   tokens, which caps the turn's budget). One is a `model_accounts` row of kind `custom:<id>` (id
   minted by the server, at most 10 per person) with its description in `custom` (jsonb) and extra
@@ -378,15 +378,15 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `/models` lists the endpoint's ids and `/test` runs one turn that must call a tool, both rationed per
   person and able to use an edited provider's stored secrets. Every request goes through
   `customProviderFetch`: https to public addresses only, DNS pinned per request, no redirects, 32 MB
-  response cap; `DOOP_CUSTOM_PROVIDER_PRIVATE_HOSTS` admits private hosts and http for a self-hosted
-  instance, `DOOP_CUSTOM_PROVIDERS=false` turns the feature off (existing ones read as disconnected).
+  response cap; `ROSCO_CUSTOM_PROVIDER_PRIVATE_HOSTS` admits private hosts and http for a self-hosted
+  instance, `ROSCO_CUSTOM_PROVIDERS=false` turns the feature off (existing ones read as disconnected).
   Advanced: extra headers (routing and framing headers refused), `max_tokens` vs
   `max_completion_tokens`, and echoing `reasoning_content`. Tests: `customProvider.test.ts`,
   `customProvidersHttp.test.ts`, `customProviderForm.test.tsx`.
 - Reasoning effort on a user's OpenAI account (ChatGPT subscription or OpenAI key): the pick lives
   in `model_accounts.reasoning_effort` (`REASONING_EFFORTS` in `shared/modelMenu.ts`: low / medium /
   high / xhigh), set through `PATCH /api/model-account/:kind { effort }`, read by `effortFor` in
-  `server/openaiAgent.ts` for every turn, with `DOOP_AGENT_OPENAI_EFFORT` as the default until a
+  `server/openaiAgent.ts` for every turn, with `ROSCO_AGENT_OPENAI_EFFORT` as the default until a
   user picks. The status reports the resolved `effort` for the OpenAI kinds only, which is what
   shows the `Segmented` switch in Settings and the radio group in the composer's `ModelPicker`.
 - Image descriptions (`.context/specs/image-descriptions.md`, `server/imageDescriptions.ts`,
@@ -407,7 +407,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - Connections and the default (`server/agentDefaults.ts`, `server/modelAccounts.ts`): a person can
   connect every provider at once, one `model_accounts` row per user and kind (composite key and an
   `enabled` flag, migration 0046), plus the Claude Plan on their desktop (`local_agent_preferences`,
-  whose `enabled` is the Plan's on/off). Settings → Doop Agent (`ConnectionTable.tsx`) is grouped
+  whose `enabled` is the Plan's on/off). Settings → Rosco Agent (`ConnectionTable.tsx`) is grouped
   lists: "Connected" (provider tile, name with a Default or Off badge, a short line, then the model
   dropdown with the effort as a `StepSlider`, the on/off switch and a "…" menu: Make default,
   Replace key (a modal) or Claude Code settings (a modal: which CLI, a pinned model), Disconnect),
@@ -427,7 +427,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - Which connection runs a task (`shared/agentRunner.ts`, `server/agentRunners.ts`):
   `GET /api/agent-runners` lists every connection that is on, with its menus, plus `default`.
   The composer's `ModelPicker` offers each one and its models; the pick is this browser's
-  (`src/lib/runnerPick.ts`, `doop:agent-runner`), rides on the card as `runner` (a `RunnerPick`:
+  (`src/lib/runnerPick.ts`, `rosco:agent-runner`), rides on the card as `runner` (a `RunnerPick`:
   provider, model, effort; `tasks.runner` JSON, migration 0045) and the send button's meter names
   it. `pickModel(payerId, pick)` honours it for that run when the named connection is on, a
   model the provider does not know runs on the connection's configured one, and anything else
@@ -452,7 +452,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   checked. The simple shared tools also share their handler (`server/sharedToolHandlers.ts`: `update_canvas`,
   `create_canvas_page`, `set_canvas_pages`, `get_prototype`, `set_prototype_start`): it does
   the work and gives the answer, the same JSON on both surfaces. Around it MCP checks the account's access to the
-  canvas (the handler's `access`), marks the agent present and adds the feedback waiting for it; the Doop Agent
+  canvas (the handler's `access`), marks the agent present and adds the feedback waiting for it; the Rosco Agent
   counts a call that changed how the canvas is organised (`arranged`) as delivered work. The other shared tools still
   have a handler on each surface. Tests: `agentToolParity.test.ts` (names, then each parameter's type, bounds and
   requiredness, with the exceptions listed), `residentPageTools.test.ts` (the check), `sharedToolHandlers.test.ts`
@@ -519,7 +519,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `text_formatted`, `svg_imported`, `pdf_imported`.
 - Which client: web events carry posthog-js's `$os`; the desktop shell registers `desktop_app`,
   `desktop_app_platform` (`macos` / `windows` / `linux`) and `desktop_app_version` on every event
-  (`src/lib/posthog.ts`); the iOS app sends its own through posthog-ios (`ios/Doop/Analytics.swift`,
+  (`src/lib/posthog.ts`); the iOS app sends its own through posthog-ios (`ios/Rosco/Analytics.swift`,
   `$lib = posthog-ios`, `ios_app: true`, named `$screen`s), with the token from the public
   `GET /api/analytics-config` (`analyticsConfig` in `server/analytics.ts`: `VITE_POSTHOG_KEY`, else
   `POSTHOG_KEY`, else null and the app sends nothing) and through that server's `/relay`.
@@ -527,15 +527,15 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - `ws` 8.18.0 - WebSocket server for realtime multiplayer (cursors, presence, frame edits,
   activity feed) over one room per canvas.
 - Storybook import (`.context/specs/storybook-import.md`, an extension: `server/storybook/`,
-  `src/integrations/storybook/`, shared `shared/storybook*.ts`, CLI `cli/doop-storybook.ts` built to
-  `public/cli/doop-storybook.mjs` by `bun run build:storybook-cli`): a Storybook's stories into Doop
+  `src/integrations/storybook/`, shared `shared/storybook*.ts`, CLI `cli/rosco-storybook.ts` built to
+  `public/cli/rosco-storybook.mjs` by `bun run build:storybook-cli`): a Storybook's stories into Rosco
   components. `storybookPage` runs in the story's page (the server's renderer for a public
   Storybook; the developer's Playwright, Puppeteer or Chrome through the CLI for localhost or a VPN,
   which sends captures to MCP `import_storybook` with an agent key): props from the preview's
   story store (enum and boolean controls as enum props, shown string args as text props), each
   value re-rendered over the addons channel, CSS from the CSSOM, decorators stepped past, dark
   through a theme global or `prefers-color-scheme`. `buildKit` turns the class differences between
-  renders into `[data-<prop>]` rules, `.dark` into `[data-doop-theme="dark"]`, theme colours into
+  renders into `[data-<prop>]` rules, `.dark` into `[data-rosco-theme="dark"]`, theme colours into
   tokens; the importer writes fonts (`addCanvasFont`), tokens and components (`runComponentTool`,
   so every note an agent gets applies), checks each main against its story's pixels
   (`fidelity.ts`) and keeps the source in `storybook_sources` for sync (a content
@@ -557,7 +557,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   asset, so removing a font never breaks a frame that loads it; re-uploading a face replaces it
   (writes queue per library, so racing uploads of one face leave one row).
   A frame stays self-contained: `withFontFaces` adds the `@font-face` rules for the library
-  families its CSS names to one `<style data-doop-fonts>` block in its own HTML (only adds, never
+  families its CSS names to one `<style data-rosco-fonts>` block in its own HTML (only adds, never
   removes). `actions.createFrame` / `updateFrame` / every append chunk run it on every write
   (`withCanvasFaces` in `server/canvasFaces.ts`; mid-stream a fragment from its first chunk, a
   document once a complete `<head>` or `<body>` tag has arrived (`streamTopSettled`), so the
@@ -590,8 +590,8 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   typed design values (Paper's eleven types: colour, opacity, radius, spacing, container,
   breakpoint, font family / weight / size, line height, letter spacing), each a CSS custom
   property frames use as `var(--name)`, with a value per theme (`canvas.tokenThemes`; a frame
-  switches with `data-doop-theme="dark"` on its `<html>`). `withTokenBlock` makes the
-  `<style data-doop-tokens>` block of the values a document names; it is composed in where a frame
+  switches with `data-rosco-theme="dark"` on its `<html>`). `withTokenBlock` makes the
+  `<style data-rosco-tokens>` block of the values a document names; it is composed in where a frame
   is rendered, not stored in it (Lean frame storage, below), so a value change writes no frame. A
   rename (`var(--old)` in frames' source) or a theme rename still rewrites the frames naming it, as
   an annotation (sign-off stands, no version). It reaches the canvas's own component definitions
@@ -608,7 +608,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - Compact frame storage (`server/frameRest.ts`, spec `.context/specs/components.md`, Model): in memory
   and on the wire a frame's HTML holds every component instance written out, as before; at rest
   (`frames.html`, `frame_versions.html`) an instance is a reference,
-  `<doop-use component="<id>" id="…" …>` with its props, overrides and slot content. `restingHtml` makes
+  `<rosco-use component="<id>" id="…" …>` with its props, overrides and slot content. `restingHtml` makes
   the references where `server/db/persist.ts` writes a frame row or a version (a canvas or page
   copy is stored written out and goes compact frame by frame; `persist.restFramesThrough`, wired in `server/index.ts`, hands it the canvas's components), and
   only for an instance whose reference, expanded there and then, gives exactly the markup the write
@@ -617,27 +617,27 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   (`store.wakeHtml`: page loads, `renderableFrame`, the version preview and restore), one frame per
   operation and per turn of the event loop, and brings instances stored written out up to their
   components' current revision; a reference it cannot render is kept as a visible placeholder
-  (`data-doop-lost-use`) that the next save stores as the reference again, never dropped. So a change to
+  (`data-rosco-lost-use`) that the next save stores as the reference again, never dropped. So a change to
   a component's markup writes no frame: frames in memory are rendered again (`store.rerenderFrame`:
   `html` and `rendered` move, `updatedAt` does not; the room gets `frame:updated` with `rerender`), and
   the rest are rendered from the component when their page is read. Both forms are read under either
-  setting of `DOOP_COMPACT_FRAME_STORAGE` (false stores instances written out again); existing frames
+  setting of `ROSCO_COMPACT_FRAME_STORAGE` (false stores instances written out again); existing frames
   go compact on their next write. Rolling the code back past
   this needs the compact rows written out first. Tests: `frameRest.test.ts`,
   `compactFramesHttp.test.ts`, `frameRerenderStore.test.ts`, `frameRestBench.test.ts` (what a heavy
   page costs to read and store).
 - Lean frame storage (`shared/frameCompose.ts`, `server/frameCompose.ts`, `src/lib/frameCompose.ts`): a
   frame's stored HTML is its source. What the canvas supplies to every frame is not in it: the
-  stylesheet of each component it uses (`<style data-doop-component-css>`), the head tags those
-  brought (`data-doop-component-head`) and the token block. `composeFrameHtml(source, { tokens,
+  stylesheet of each component it uses (`<style data-rosco-component-css>`), the head tags those
+  brought (`data-rosco-component-head`) and the token block. `composeFrameHtml(source, { tokens,
 themes, components })` puts them in (component blocks at the end of the head, token block first,
   as writes always placed them) and `stripSharedBlocks` / `sourceOf` take them out, both string
   level, idempotent, and the same for a frame stored before this with stale blocks in it, so
   nothing is backfilled: such a frame goes lean on its own next write. Font faces, the hosted-font
-  link, `data-doop-detached-css` and a hollow component's stylesheet stay in the frame. Writes
+  link, `data-rosco-detached-css` and a hollow component's stylesheet stay in the frame. Writes
   prepare the composed document as before (the font scan reads it) and store `storedHtml` of it.
   A token value change (`restyleTokenFrames`) and a revision of a component's rules alone
-  (`propagateIntoFrame`; an instance's `data-doop-rev` is its component's `renderRev`, which such
+  (`propagateIntoFrame`; an instance's `data-rosco-rev` is its component's `renderRev`, which such
   a revision leaves alone, see Components) write a frame only when its source changes. Composed on the way out: the renderer (`renderDocument` in
   `server/screenshot.ts`, the one place every screenshot, `/i/` image, thumbnail, inspection and PDF
   export passes; a print shell or preview sheet is marked
@@ -646,14 +646,14 @@ themes, components })` puts them in (component blocks at the end of the head, to
   source, token block gone; `edit_frame_html` (`editFrameHtml` in `server/componentActions.ts`, MCP
   and resident) matches its text in the compact form, the stored source or the composed document,
   stores the result as source, and refuses an edit that only touched what the canvas supplies, or
-  one whose replacement opens or closes more `<doop-use>` / `<template>` tags than its find text,
+  one whose replacement opens or closes more `<rosco-use>` / `<template>` tags than its find text,
   or closes one ahead of its opening further than the find text does, so the tags around it would
   pair up wrongly (`tagBalance` in `server/componentEngine.ts`, `unbalancedEdit`; it reads the
   command alone, so `runCanvasWrite` refuses it before it runs;
   `tests/editFrameHtmlBalance.test.ts`).
   `asset_refs` are projected from the composed document (`persist.viewAssetsThrough`), so an asset
   a component's stylesheet names counts, as of the frame's own last write. The browser composes too: its join says `composesFrames` and its REST
-  requests carry `x-doop-composes-frames`, so it is sent sources; the store keeps sources
+  requests carry `x-rosco-composes-frames`, so it is sent sources; the store keeps sources
   (`asSource`), `FrameView`, the prototype player and the drag preview post
   `useComposedFrame` / `composeFrame` output, re-posted when the tokens or a used component's
   rules change (no `frame:updated` involved), and what the runtime serializes back is stripped
@@ -669,7 +669,7 @@ themes, components })` puts them in (component blocks at the end of the head, to
   tokens its document names and the components it uses, taken when the render reads its HTML),
   so the `/i/` cache and thumbnails retire a render when one of those changes, not on any other
   change to the canvas, and checking a stamp reads no frame HTML.
-  `DOOP_LEAN_FRAME_STORAGE=false` is the temporary switch back to storing composed documents and
+  `ROSCO_LEAN_FRAME_STORAGE=false` is the temporary switch back to storing composed documents and
   rewriting frames on token changes; reads compose either way. Tests: `frameCompose.test.ts`,
   `leanFrameStorage.test.ts`, `leanFramesHttp.test.ts` (both settings, legacy and composing
   connections, renders), `legacyFrames.test.ts`, `sharedStylesBrowser.test.ts`.
@@ -679,7 +679,7 @@ themes, components })` puts them in (component blocks at the end of the head, to
   (Georgia, Verdana, Trebuchet, Helvetica, Arial, Times, Courier) were dropped from the menu since
   the server's renderer has none of them and exports disagreed with the editor. Naming a roster
   family in CSS is all it takes: `withWebFontLinks` adds one `<link rel="stylesheet"
-data-doop-webfonts>` for the roster families the frame names and does not load itself (a
+data-rosco-webfonts>` for the roster families the frame names and does not load itself (a
   library family of the same name wins, and leaves the link when uploaded later), run wherever
   `withFontFaces` runs (`actions` on every write, `FrameView`'s save path). The screenshot and
   PDF renderers already admit the two Google Fonts origins. Agents get the roster as `webFonts`
@@ -689,13 +689,13 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `elementPanelBrowser.test.ts`.
 - Fonts from this computer (`src/lib/localFonts.ts`, `desktop/src-tauri/src/fonts.rs`): in the
   desktop shell the font library card has "Add from this computer" (shells advertise it with
-  `__DOOP_LOCAL_FONTS__`). `fonts_choose_local` opens the native file panel in the platform's
+  `__ROSCO_LOCAL_FONTS__`). `fonts_choose_local` opens the native file panel in the platform's
   fonts folder (the person's own first) and remembers the picks; `fonts_read_local` hands the
   page one picked file's bytes once, by that path and no other, and the page uploads it through
   the ordinary `POST /api/fonts`, so a local font becomes a library font rather than a
   device-only reference. Collections (`.ttc`, `.dfont`) and files over 10 MB are left out by
   name. A confirm dialog before the upload says the fonts are shared with the library and that
-  OS fonts are often licensed for one person; Doop checks no licences (Figma's posture for shared
+  OS fonts are often licensed for one person; Rosco checks no licences (Figma's posture for shared
   fonts). Tests: the Rust unit tests in `fonts.rs`, `localFonts.test.ts`.
 - Profile photos (`shared/avatar.ts`, `server/avatars.ts`): Settings → Your account → Photo uploads a
   PNG/JPG/WebP/GIF under 2 MB as raw bytes to `POST /api/me/avatar`, which stores it as an ordinary
@@ -746,7 +746,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `canvasShares.test.ts`, `userEventsHttp.test.ts`.
 - Frame image export (`src/lib/frameRaster.ts`, `src/lib/frameExport.ts`): the PNG / JPG download
   and Copy as PNG are drawn by the browser showing the frame, not by the server's Chromium. The
-  runtime answers `doop:snapshot` with its live document (`exportSnapshot`: what an HTML copy
+  runtime answers `rosco:snapshot` with its live document (`exportSnapshot`: what an HTML copy
   loses is captured first, every `<canvas>` as its pixels, each `<img>` at the source the
   browser picked, a `blob:` image as its bytes, every stylesheet as the CSSOM holds it, adopted
   sheets included; `html: null` when a canvas is tainted, and the export goes to the server; `snapshotFrame` in
@@ -762,13 +762,13 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   person sees on the canvas is never the export's blocker. An element inside a frame exports
   too (the element menu's Export… dialog and Copy as PNG, `downloadElementExport` /
   `copyElementPng`): the frame is rendered whole and cut to the element's live box
-  (`doop:inspect` rect, `clipToFrame`, the raster's `clip` option), so every style it inherits
+  (`rosco:inspect` rect, `clipToFrame`, the raster's `clip` option), so every style it inherits
   and whatever paints behind it stay in the picture; a server render is cropped here the same
   way (`cropRaster`), unless a full screenshot would reduce a small layer’s density, in which case Chromium captures
   the layer by selector. A frame off screen says so. The element panel's Design tab ends with the same
   Export section (`LayerExportSection.tsx`: the shared scale and format, "Export <layer>", Copy as
   PNG), as Figma ends a layer's properties. Agents export a layer with `export_layer` (MCP and the
-  resident, `server/layerExport.ts`), named by `element_id` (its `data-doop-id`) or a CSS
+  resident, `server/layerExport.ts`), named by `element_id` (its `data-rosco-id`) or a CSS
   `selector`; it returns `/i/<frameId>.<ext>?scale=&element=` (or `&selector=`), which renders the
   frame whole and screenshots the first match's box clipped to the frame (`layer` in
   `renderFrame`; a missing, invalid or empty match is a 404). Tests: `layerExport.test.ts`, `layerExportHttp.test.ts`,
@@ -778,7 +778,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `ExportOptions.tsx`): the Inspector's Export group and the Export… dialog (frames, and elements
   from their menu) pick 0.5x / 1x / 2x / 3x / 4x or a typed multiplier (0.1-4, two decimals) and
   PNG / JPG / SVG (the frame Inspector adds PDF, the server's vector print of that frame; a layer
-  reads a PDF pick as PNG, `elementFormat`), remembered per browser under `doop:export-settings` (2x PNG by default) and
+  reads a PDF pick as PNG, `elementFormat`), remembered per browser under `rosco:export-settings` (2x PNG by default) and
   named `Name@2x.png` as Figma does. Up to 2x a scale is honoured as before; above it,
   `fitExportScale` brings a huge frame down to 16,384 px a side and 64 MP, the same limit
   for the browser render, `/i/<id>.png?scale=` (any parsed scale, 1x when unreadable) and MCP
@@ -856,7 +856,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   frame's `updatedAt`, a definition's identity). Presence touches are never queued.
   `store.duplicateCanvas` / `duplicatePage` are durable first and not undone. Every store write
   calls `requireBoundary`: outside a transaction and not marked with `outsideOperation(reason, …)`
-  it does what `DOOP_WRITE_BOUNDARY` says (`warn` in development, `throw` in the integration
+  it does what `ROSCO_WRITE_BOUNDARY` says (`warn` in development, `throw` in the integration
   harness, `off` in production). Tests: `journal.test.ts`, `storeJournal.test.ts`, the
   fault-injection sweep `workBudgetCommit.test.ts` (memory, a modelled database and a viewer's
   replayed copy, for every write operation) and `writeBoundaryHttp.test.ts` (the real server,
@@ -1049,13 +1049,13 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   the roster whenever they go idle and come back as the same `agent:<name>` clientId, so an agent
   follow outlives that (`followedAgent` keeps it named; the pill says it is idle) and ends only on a
   camera move of our own, Esc, the pill's ✕ or another canvas. Tests: `follow.test.ts`.
-- View options (`src/lib/viewOptions.ts`, per browser under `doop:view-options`): the zoom pill's
+- View options (`src/lib/viewOptions.ts`, per browser under `rosco:view-options`): the zoom pill's
   menu opens on a field for a typed level (`150`, `150%`; `parseZoomPercent`) and switches the
   pixel grid (⇧'), other people's cursors (⌘⌥\ / Ctrl+Alt+\) and the comment pins (⇧C), each read
   by `code` (registry actions `pixel-grid`, `comments`, `cursors`). Hidden pins still show under
   the Comment tool and for a thread that is open. Tests: `viewOptions.test.ts`, `zoomMenu.test.tsx`.
 - Canvas panel layout (Settings → Appearance → Canvas panels, `src/lib/panelLayout.ts`, per
-  browser under `doop:panel-layout`): `floating` (the default) keeps the islands over a
+  browser under `rosco:panel-layout`): `floating` (the default) keeps the islands over a
   full-window stage; `docked` makes Layers, the tool rail, the icon islands, the Inspector /
   element panel and Agents flush columns (`Panel surface="docked"`), the bar a solid strip
   (`TopBar variant="docked"`), and the stage itself the gap between them (`Stage bounds`), so its
@@ -1105,7 +1105,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   label key in the `actions` catalog, menu and section, chords, `edit`, `enabled`, `checked`,
   `run`), and the keyboard (`dispatchActionKey`, called first by `CanvasPage`'s keydown), the ⌘K
   palette (`CommandPalette.tsx`, cmdk through `ui/command.tsx`; text that names no command goes to
-  the agent's composer as a prompt), the main menu off the bar's Doop mark (`MainMenu.tsx`: Go to files, then File,
+  the agent's composer as a prompt), the main menu off the bar's Rosco mark (`MainMenu.tsx`: Go to files, then File,
   Edit, View, Object, Text, Arrange, Help) and the ⌃⇧? sheet (`ShortcutsSheet.tsx`) all read it.
   The layer right-click menu (`ElementContextMenu.tsx`) is mostly registry rows (`ActionMenuItem.tsx`),
   ordered as Figma's and Paper's (select, clipboard with a Copy/Paste as submenu, structure, stacking,
@@ -1125,7 +1125,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   its layout is read is left alone) and ⇧⌘G / ⌘⌫ unwrap (`groupElements` / `ungroupElements` in
   `layers.ts`); ⇧A makes a box a flex container, or wraps the pick in one, turning the space between
   the layers into `gap` and dropping their flow margins so nothing moves; ⌥⌘C / ⌥⌘V copy and paste
-  computed looks (`doop:computed`), text styles only between text layers; ⇧⌘V / ⇧⌘R paste over or
+  computed looks (`rosco:computed`), text styles only between text layers; ⇧⌘V / ⇧⌘R paste over or
   replace the selection from the canvas clip (a frame goes only once all its replacements land; one
   undo step, a single `transfer` (`replaceFramesTracked`), so undo never removes a replacement
   before its original is back; tests in `replaceFrames.test.ts`); ⇧⌘U links (`setElementLink`: an
@@ -1149,14 +1149,14 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `position:absolute; left; top; width; height`, and moving an absolute layer (drag, nudge, X/Y)
   rewrites its `left`/`top` (`moveByOffsets` in the runtime) instead of adding a `translate`;
   layers in flow still move by `translate`. ⌘G / ⌥⌘G / ⇧A on layers that all sit absolute make one
-  absolute group marked `data-doop-drawing="group"` where they were: a flex row or column
+  absolute group marked `data-rosco-drawing="group"` where they were: a flex row or column
   (`planGroup`: direction from the wider run, gap the mean space, `align-items` the shared edge,
   children reordered to the flow and given `flex-shrink:0`) when they do not overlap along it, else
   pinned (an absolute box of their bounds, children re-based). Layers in flow keep the
   flow-carrying group. ⇧⌘G on an absolute group puts its layers back absolute where they show. Shapes on the canvas
   (`src/lib/canvasGroups.ts`): ⌘G on two or more unlocked, unturned standalone shapes of one page keeps the
   frontmost one's frame (its id, comments, versions and stack place) and moves the others' layers into it,
-  inside one `data-doop-drawing="group"` layer placed by percentages so the frame's grips scale them; the
+  inside one `data-rosco-drawing="group"` layer placed by percentages so the frame's grips scale them; the
   others' frames go, all as one undo step (`recordShellRewrite`). A shape whose frame would go is refused
   when it carries comments or a component main. ⇧⌘G on such a group gives each layer a frame of its own
   just behind, the group's frame keeping the frontmost. Every write is conditional: a shape a teammate edited
@@ -1177,10 +1177,10 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `layersMove.test.ts`.
 - `src/lib/drawing.ts` creates rectangles, circles, straight and cubic Bézier SVG paths, text and empty
   frames through the existing frame API. Drawing inside a frame appends a positioned HTML/SVG
-  layer. Standalone elements use frame persistence with a `data-doop-canvas-element` body marker
+  layer. Standalone elements use frame persistence with a `data-rosco-canvas-element` body marker
   for transparent canvas chrome; no separate shape schema or protocol is required. Pasted and
   dropped images (`src/lib/frameClipboard.ts`) are standalone elements too: one
-  `<img data-doop-drawing="image">` named after its file. A standalone text or path takes its ink
+  `<img data-rosco-drawing="image">` named after its file. A standalone text or path takes its ink
   from the theme the person drew under (`drawingInk`: the dark theme's `--ink`, else `DRAWING_INK`),
   since it sits on the canvas paper; inside a frame the dark ink stays. The Layers
   panel shows one as a single layer at the root (no frame row, no name label on the canvas) and
@@ -1191,15 +1191,15 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   through the frame drag (live, snapping, one undo step) and, let go over a frame, goes into it
   through `moveDrawing`. A layer leaving its frame takes the CSS it
   relies on along (`src/lib/styleCarry.ts`: the matching rules, their keyframes, font faces and
-  custom properties, as one `<style data-doop-carried>`, every rule scoped through a
-  `data-doop-carried-scope` mark on the moved root so the destination's own layers keep their
+  custom properties, as one `<style data-rosco-carried>`, every rule scoped through a
+  `data-rosco-carried-scope` mark on the moved root so the destination's own layers keep their
   look); copy/paste across frames carries it the same way. Tests: `layerTransfer.test.ts`, `layersDragAcross.test.tsx`, `styleCarry.test.ts`.
 - A vector's stroke spills past its box, as in Figma (`src/lib/frameBleed.ts`,
   `src/frame-runtime/bleed.ts`): a drawn path's `<svg>` paints its overflow (a runtime sheet), and a standalone
   shape's iframe, which can paint nothing past its own edge, reaches a margin past the frame on every
-  side. The runtime asks for it (`doop:bleed-want`, half of the widest stroke past the box through the
+  side. The runtime asks for it (`rosco:bleed-want`, half of the widest stroke past the box through the
   shape's transform, a miter join or square cap further, in 16px steps up to 1024) and insets its body
-  once `FrameView` has grown the iframe (`doop:bleed`); the surface stops clipping a standalone, and the
+  once `FrameView` has grown the iframe (`rosco:bleed`); the surface stops clipping a standalone, and the
   margin takes no pointer events. Everything the runtime says or hears stays in the frame's design px:
   only its viewport calls (`elementsFromPoint`, `caretRangeFromPoint`, `getBoundingClientRect`, event
   `clientX`, `innerWidth`) see the margin, and editor code measuring the iframe element takes it off
@@ -1229,7 +1229,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   native fields and rich-text editors alone, except for the drawing textarea's keys: ⌘/Ctrl+Enter,
   Esc and a blur all commit the typed text (an empty draft is dropped).
 - `ElementMove.tsx` moves a drawing as an unclipped copy under the pointer and highlights the
-  destination frame; the original is hidden in its frame (`doop:drawing-moving`) once the copy
+  destination frame; the original is hidden in its frame (`rosco:drawing-moving`) once the copy
   paints, and the copy stays until the frames show the save, so the shape itself follows the drag.
   While anything moves (a drawing, a layer, a standalone shape) its outline, grips and size badge
   stay hidden. Drawings and layers snap to their frame's edges and centre, their parent box and
@@ -1291,7 +1291,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 - Frame fill (`FrameFillSection` in `Inspector.tsx`, `rootFill` in `src/frame-runtime/inspect.ts`): the frame
   Inspector has a Fill section, as a Figma frame does, and it is the element panel's own
   (`FillSection` in `ElementPanel.tsx`: colour, opacity, token binding, image fill). It edits the
-  background of the root element that paints the frame, read live through `doop:root-fill`:
+  background of the root element that paints the frame, read live through `rosco:root-fill`:
   `<body>`, whose paint covers the whole frame while `<html>` has none, unless `<html>` is painted
   and the body is not, or covers under half the frame (a centred column). A colour edit replaces a
   gradient over it (`background-image: none`) and a token set through the `background` shorthand
@@ -1327,7 +1327,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   Rotation field sets it. The runtime reports an element's own turn (`ownRotation`: its `rotate`
   plus a plain 2D `transform` angle; skew, flip and 3D stay out) and its box before that turn
   (`box`, via a uniform render scale read off the turned bounds) in hit info, `inspect` and
-  `doop:locate`; `selectionBox` draws the outline, grips and zones on that box, centred on the
+  `rosco:locate`; `selectionBox` draws the outline, grips and zones on that box, centred on the
   bounds and turned with it, so a turned layer keeps its grips and resizes along its own axes
   (`derotateDelta`; no guide snapping while turned). `sizable` now admits the element's own turn
   and still refuses a turned, skewed, 3D or nonuniformly scaled ancestor; unsupported transforms
@@ -1336,7 +1336,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 - Distances (`src/lib/measure.ts`, `src/lib/measureKey.ts`, `src/components/MeasureOverlay.tsx`): holding ⌥
   with the Select tool and something selected shows, as Figma does, red lines labelled with the distance
   from the selection to what the pointer is over. The picked elements are measured, as one box, to the
-  element under the pointer in their frame (the runtime's `doop:measure`, `measureElement` in
+  element under the pointer in their frame (the runtime's `rosco:measure`, `measureElement` in
   `frameBridge.ts`), or to the box around the primary one (its parent, the frame for a root layer) when
   the pointer is on one of them; selected frames are measured, as one box, to another frame under the
   pointer, which is also what a picked element's frame gets once the pointer is over another frame.
@@ -1349,7 +1349,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 - Rulers and guides (`src/components/Rulers.tsx`, math in `src/lib/rulers.ts`): ⇧R or the zoom menu
   toggles `<canvas>` rulers docked on the stage's top and left edges (the top bar and the floating
   chrome step in by `RULER_PX`) (remembered under
-  `doop:rulers`, hidden on phones and under ⌘.). Ticks step 1/2/5×10ⁿ by zoom; labels count from the
+  `rosco:rulers`, hidden on phones and under ⌘.). Ticks step 1/2/5×10ⁿ by zoom; labels count from the
   selected frames' top-left, whose extent is highlighted. Dragging out of a ruler adds a guide;
   guides drag, drop back on their ruler or Delete to remove, and undo/redo (`history.ts` `guide`
   entries). Guides live in `canvases.guides` (jsonb, per page, client-generated ids), written one
@@ -1364,10 +1364,10 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   markup lands as editable vector layers, not an `<img>`, the way Figma imports one. Every
   `path`/`rect`/`circle`/`ellipse`/`line`/`polyline`/`polygon` is baked (transforms, nested
   `viewBox`es, `<use>` and `<symbol>` expanded, the whole `d` grammar including arcs and
-  quadratics turned into absolute cubics) into one `svg[data-doop-drawing="path"]` with a single
-  `path` child; `<g>` nesting becomes `div[data-doop-drawing="group"]` rows; text and images stay
-  as `svg[data-doop-drawing="svg"]` layers; gradients, clips, masks and filters ride in a
-  `[data-doop-defs]` host with the import's id prefix, user-space gradients and clips copied with
+  quadratics turned into absolute cubics) into one `svg[data-rosco-drawing="path"]` with a single
+  `path` child; `<g>` nesting becomes `div[data-rosco-drawing="group"]` rows; text and images stay
+  as `svg[data-rosco-drawing="svg"]` layers; gradients, clips, masks and filters ride in a
+  `[data-rosco-defs]` host with the import's id prefix, user-space gradients and clips copied with
   the shape's transform folded in. Paint comes from the browser's computed styles
   (`importSvgInBrowser` mounts the file in a closed shadow root, so `<style>` rules, classes and
   `currentColor` resolve and leak nowhere); `importSvgMarkup` reads attributes alone for tests.
@@ -1394,7 +1394,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   the box, since clipped backgrounds reach past it) and a raised layer budget, so paths, gradients,
   clips and images become the same editable layers an SVG gives; a CMYK JPEG is decoded through the
   page and re-encoded as RGB, and in the browser every picture becomes an `/a/` asset. The text comes
-  from MuPDF's structured text (ligatures kept), one `<p data-doop-drawing="text">` per run of one
+  from MuPDF's structured text (ligatures kept), one `<p data-rosco-drawing="text">` per run of one
   font, size and colour, placed by the glyph box, rotated runs turned about their first glyph.
   Fonts are keyed by font object, not name: a producer embeds several subsets under one name
   (InDesign, per page), so a page's font resources (Form XObjects included) are paired with each
@@ -1414,7 +1414,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   compound paths included (`EditablePath.subpaths`; anchors are numbered flat across strokes);
   clicking the outline splits the segment there (`splitSegment`, a line stays linear in `t`);
   deleting the last-but-one anchor of a stroke removes the stroke when others remain. The runtime's
-  `doop:path` probe finds a shape inside an imported group (no standalone-root collapse) and
+  `rosco:path` probe finds a shape inside an imported group (no standalone-root collapse) and
   reports `parentBox`; `updatePathFrame` keeps a grouped shape in percentages of its group and
   grows the group (the standalone's frame, or the root's px box inside a frame) around a point
   dragged past its edge, re-placing the sibling shapes. Cursors follow Figma's (`cursor-pen*`,
@@ -1435,13 +1435,13 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   stacking contexts, covered shapes, and delayed hit-test replies.
 
 - Comment anchors (`shared/comments.ts`): an element comment is `frameId` + `elementId` (the
-  element's `data-doop-id`) + `snippet`; a frame comment is `frameId` + design-px `x`/`y` and no
+  element's `data-rosco-id`) + `snippet`; a frame comment is `frameId` + design-px `x`/`y` and no
   `elementId` (the Comment tool makes one on the frame's background, or from its name, which
   outlines the whole frame on hover and pins the comment just inside its top-left corner); a canvas comment is `pageId` + world `x`/`y`. One whose element is gone keeps the
   frame and snippet only and is listed without a pin. The browser still sends the runtime's
   positional selector (plus `elementId` when the element already wears one, and always the
   point); the server stamps and stores the id. `FrameView` places pins by
-  `doop:locate` on `[data-doop-id="…"]`. Comments stored before element ids carry their old
+  `rosco:locate` on `[data-rosco-id="…"]`. Comments stored before element ids carry their old
   selector in the `selector` column, which `actions.backfillElementIds` resolves once after the
   server starts listening, frame by frame with awaited, ordered writes (the stamped frame, then
   the comments naming its ids); unresolvable paths become lost anchors, a row that throws or a
@@ -1473,7 +1473,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   people plus the thread's authors) before any filtering: a name several people share reaches
   only the picked ones, and nobody when none was picked. The result's `roleText` (people
   blanked out) is what the agent matcher, the edit-access check and the meter read, so
-  `@Doop Fan` is not `@doop`; the resident strips agent mentions only outside people's
+  `@Rosco Fan` is not `@rosco`; the resident strips agent mentions only outside people's
   (`withoutAgentMentions`). The ids ride the `comment.created` / `comment.replied` event, and
   `commentNotifications.ts` emails each at once (`mentionEmail`) and leaves them out of that
   comment's digest. The author, someone who switched comment emails off, a banned account or
@@ -1491,29 +1491,29 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   handled (`actions.recordWorkReply`, `reply` on `tasks` and `feedback`, migration 0056; a later
   pipeline stage replaces an earlier one's), so the answer survives a reload. The line between
   Recent tasks and the chat drags, ↑/↓ on focus, double-click resets (`src/lib/agentsSplit.ts`,
-  per browser under `doop:agents-split`). Recent tasks scrolls itself, its Show all / Show less
+  per browser under `rosco:agents-split`). Recent tasks scrolls itself, its Show all / Show less
   toggle pinned to its bottom edge in every state, and collapsing scrolls it back to the top.
   Tests: `agentChat.test.ts`, `recentTasksBrowser.test.ts`.
 - Comment pins move by drag (`src/lib/commentMove.ts`, gesture in `CommentPin`): anyone who may
   comment drags a thread's root pin; a ghost rides the pointer in the world layer
   (`CanvasComments`), above every frame, since the pin itself sits inside a clipped frame surface.
   On release the drop point is resolved in order: the topmost visible frame under it is probed
-  (`doop:probe`) for an element, else the frame as a whole at that design point, else the canvas
+  (`rosco:probe`) for an element, else the frame as a whole at that design point, else the canvas
   at that world point, so a thread changes kind either way (element → canvas comment and back).
   `PATCH /api/comments/:id/anchor` (comment role; `CommentAnchorInput` in `shared/comments.ts`)
   re-anchors the root and its replies together and broadcasts each; a drop on the same anchor
   sends nothing, Esc mid-drag puts the pin back. Tests: `commentMove.test.ts`,
   `canvasCommentsRoute.test.ts`, `elementIds.test.ts`, the drag case in `drawingGeometryBrowser.test.ts`.
-- Components (`.context/specs/components.md`): a main is an element marked `data-doop-component`; an
-  instance is full markup marked `data-doop-instance`, so frame consumers need no changes. Every
-  frame write passes `prepareFrameHtml` (`server/components.ts`): `<doop-use>` expands, a changed main
+- Components (`.context/specs/components.md`): a main is an element marked `data-rosco-component`; an
+  instance is full markup marked `data-rosco-instance`, so frame consumers need no changes. Every
+  frame write passes `prepareFrameHtml` (`server/components.ts`): `<rosco-use>` expands, a changed main
   becomes a revision, instances reconcile against the revision they were rendered from
   (`server/componentEngine.ts`) and upgrade. A frame's row holds an instance as a reference, rendered
   from its component when the frame is read (Compact frame storage, under Design tokens), so a changed
   main rewrites no frame: the queue (`server/propagation.ts`, `actions.queuePropagation`) renders the
   frames in memory again, one per tick, and loads or holds no canvas for it. The components pass runs
   first on every write, then `withLibraryFaces`, so an expanded
-  `<doop-use>` naming a library family gets its face. A component's stylesheet and head tags are
+  `<rosco-use>` naming a library family gets its face. A component's stylesheet and head tags are
   composed into a frame where it is rendered, not stored in it (Lean frame storage, under Design
   tokens), so a change to its rules alone writes no frame using it. A definition's `renderRev`
   (`components.render_rev`, migration `0063_component_render_rev`, null meaning `rev`; set by
@@ -1529,7 +1529,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   tab, beside Tokens) / `ComponentSection.tsx` are the editor's side. A component is renamed from its card's menu
   or a double-click on its name in that tab, or from its main's Layers row (`renameComponent`; instances are
   linked by id, so they follow). As in Figma, renaming an instance's row names that layer
-  alone (`data-doop-name`, kept as an override of that instance, still linked). Stored in `components`
+  alone (`data-rosco-name`, kept as an override of that instance, still linked). Stored in `components`
   (migration `0052_components`), one small row per definition; its earlier revisions are rows of
   `component_revisions` (migration `0062_component_revisions`, backfilled from the retired inline
   `components.history` column, which a later migration drops): inserted once, never updated, the
@@ -1539,9 +1539,9 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `GET /api/canvases/:id/components/:componentId/revisions` lists them. Tests:
   `componentRevisions.test.ts`, `componentRevisionsHttp.test.ts`. Tests: `components.test.ts`, `componentsEdgeCases.test.ts`,
   `componentTools.test.ts`, `componentsRoutes.test.ts`, `componentsBrowser.test.ts`. A bare
-  `data-doop-prop="name"` binds an element's text, except where there is none: on `img`, `source`,
+  `data-rosco-prop="name"` binds an element's text, except where there is none: on `img`, `source`,
   `video`, `audio`, `iframe` and `embed` it binds `src`, on `input` its `value` (`parseBindings`
-  takes the tag). A `<doop-use>` that renders nothing is reported, never dropped quietly: a main with
+  takes the tag). A `<rosco-use>` that renders nothing is reported, never dropped quietly: a main with
   no markup (`empty_template`), and on a whole write one never closed (`unclosed_use`), which is
   placed with no slot content so the ones after it still expand (mid-stream it waits for its
   end). That placement is a person's only (editor, REST `/append`, an idle stream's settling): an
@@ -1557,12 +1557,12 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   clock restarted. Mid-stream, the streaming
   agent's own edit is not a whole write; another agent's is refused unless it replaces the design
   (`replace`: MCP and resident `set_frame_html`, the resident's rewrite commit). The scanner skips
-  `<doop-use` text in scripts, styles, textareas, titles and comments and in names like
-  `<doop-user-chip>`. Tests: `componentDrops.test.ts`, the `<doop-use>` cases in `inlineData.test.ts`. A component's CSS is read with CSS escapes honoured (Tailwind's `\'` in
+  `<rosco-use` text in scripts, styles, textareas, titles and comments and in names like
+  `<rosco-user-chip>`. Tests: `componentDrops.test.ts`, the `<rosco-use>` cases in `inlineData.test.ts`. A component's CSS is read with CSS escapes honoured (Tailwind's `\'` in
   `[class*='size-']` is part of a class name, not a string) and comments cut by the same read (a `/*`
   inside a string or an unquoted `url(…)` is text); a sheet that still cannot be read to the end (a
   string, block or comment left open, text outside a rule) is reported as `css_not_read` with where it
-  went wrong, beside `css_unmatched`. The CSS written for a component (its `data-doop-component-source`
+  went wrong, beside `css_unmatched`. The CSS written for a component (its `data-rosco-component-source`
   block) is kept apart from the page's: a rule of it naming nothing in the main is kept, scoped by
   its subject, when it is anchored to the component (a state, a script-added element), and left out
   as `css_not_kept` when not (`extractComponentCss`'s `own`, `sortUnmatched`, #517). Tests: `componentCssEscapes.test.ts`,
@@ -1587,11 +1587,11 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `done` chunk of a stream; the resident's `create_frame`, `set_frame_html`, `commit_frame_rewrite`)
   gets `componentWriteNotes(frame, { review: true })`, which adds what the frame should have reused:
   a block written out three or more times (`REUSE`: make one a component with `create_component`,
-  then replace the other copies with `<doop-use>` through `edit_frame_html`), colours the canvas has as tokens (`TOKENS`, `#hex → var(--name)`, aliases resolved), a
+  then replace the other copies with `<rosco-use>` through `edit_frame_html`), colours the canvas has as tokens (`TOKENS`, `#hex → var(--name)`, aliases resolved), a
   colour palette declared on `:root` or tokens redefined there, and on a canvas with no tokens a frame
-  hardcoding four or more colours. Doop's own blocks (tokens, fonts, component CSS) are not counted;
+  hardcoding four or more colours. Rosco's own blocks (tokens, fonts, component CSS) are not counted;
   `edit_frame_html` stays quiet. `create_component` / `update_component` name rows a main repeats by
-  hand (make one a component, `<doop-use>` it in the main) and what `auto_props=false` costs.
+  hand (make one a component, `<rosco-use>` it in the main) and what `auto_props=false` costs.
   `get_canvas` and the resident kickoff say a canvas has no tokens yet (`NO_TOKENS_BRIEF`).
   `upload_asset` states its per-minute limit and its refusal says when to retry. Tests:
   `reuseNotes.test.ts`.
@@ -1625,12 +1625,12 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   published main is on a page), which the editor uses as the default page of a link naming none. Tests:
   `workspaceLibrary.test.ts`, `libraryTools.test.ts`, `librarySection.test.tsx`,
   `workspaceLibraries.test.tsx`, `libraryResume.test.ts`.
-- Prototypes (`.context/specs/prototyping.md`): interactions are `data-doop-on` /
-  `data-doop-action` (or the JSON `data-doop-interactions`) attributes in frame HTML, parsed by
+- Prototypes (`.context/specs/prototyping.md`): interactions are `data-rosco-on` /
+  `data-rosco-action` (or the JSON `data-rosco-interactions`) attributes in frame HTML, parsed by
   `shared/prototype.ts`, whose parser the frame runtime bundles too (`src/frame-runtime/proto.ts`). `PrototypePlayer.tsx`
   (Play, and the full-page `/c/<id>/proto`) runs them with Web Animations transitions, under the
   desktop tab strip (`--app-inset`), its controls in a bar above the screens (never over the design), scaled by the viewer's pick (actual size, responsive, fit width,
-  fit, fill; `screenLayout`, remembered under `doop:proto-scaling`; Fit, the default, only ever
+  fit, fill; `screenLayout`, remembered under `rosco:proto-scaling`; Fit, the default, only ever
   shrinks, as Figma's "Fit width and height" does, so a phone screen on a big monitor stays at its
   design size, while Fit width and Fill still enlarge); the
   Prototype tab and `PrototypeOverlay.tsx` edit and draw them (every link while no frame is
@@ -1748,7 +1748,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 ## 8. CI/CD and Delivery
 
 - GitHub Actions:
-  - Runners: Blacksmith (`doop-design` org, app at app.blacksmith.sh). CI on
+  - Runners: Blacksmith (`rosco-design` org, app at app.blacksmith.sh). CI on
     `blacksmith-4vcpu-ubuntu-2404` (the trivial gates on 2 vCPU), the macOS desktop, iOS and Android
     builds on `blacksmith-12vcpu-macos-*`, the Linux desktop build on `blacksmith-4vcpu-ubuntu-2204`.
     Windows builds, `cla.yml`, `release-please.yml` and the desktop `release` job stay on GitHub's
@@ -1760,8 +1760,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
     `main` as a squash, so the PR title becomes the commit subject).
   - `.github/workflows/cla.yml` - CLA check (this is an AGPL-3.0 project with CLA-based
     contribution).
-  - `.github/workflows/publish-cli.yml` - publishes the doop CLI to npm as `@doop-design/cli` on a `cli-v*` tag
-    ([RELEASE.md](RELEASE.md#doop-cli-npm)).
+  - `.github/workflows/publish-cli.yml` - publishes the rosco CLI to npm as `@rosco-design/cli` on a `cli-v*` tag
+    ([RELEASE.md](RELEASE.md#rosco-cli-npm)).
   - `.github/workflows/desktop.yml` / `desktop-release.yml` - Tauri desktop app CI and installer
     release (tag `desktop-v*`, universal macOS DMG, Windows NSIS, Linux AppImage/.deb/.rpm,
     optional Apple signing/notarization).
@@ -1772,7 +1772,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   to per-user workers; `server/geminiCloudMcp.ts` exposes run-scoped canvas tools. The standalone
   worker runs official Gemini CLI headlessly, with Google credentials retained in its own volume.
   `workers/gemini/Dockerfile` builds the worker. Setup and limitations: `docs/gemini-cloud-pilot.md`.
-  `DOOP_GEMINI_CLOUD_WORKERS` enables operator-managed routing and BYO metering; unset by default.
+  `ROSCO_GEMINI_CLOUD_WORKERS` enables operator-managed routing and BYO metering; unset by default.
 
 - Stall watchdog (`server/stallWatchdog.ts`, watcher thread `server/stallWatcher.mjs`): every
   operation (`server/workBudget.ts` opens one per HTTP request, MCP or resident tool call and queued
@@ -1803,7 +1803,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   so dev, `vite build`, vitest, the fixture build and Storybook all get it) bundles `main.ts` with
   esbuild into one strict IIFE served as `virtual:frame-runtime`, and `FRAME_BOOTSTRAP`
   (`src/lib/frameRuntime.ts`) inlines it in each frame's `srcdoc`: frames stay sandboxed
-  (`allow-scripts`, no same origin), so the script is never loaded from Doop's origin. Every module
+  (`allow-scripts`, no same origin), so the script is never loaded from Rosco's origin. Every module
   only declares; `main.ts` sets everything up in one order, since listeners on one target run in the
   order they were added. `channel.ts` pins the intrinsics the key relay and the command check rely on
   when it is evaluated, before any design script runs; the runtime's own timers come from
@@ -1815,7 +1815,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `tauri-runtime-cef` 3.0.0-alpha.6 (CEF 154, Chromium 154), so frame iframes render out of the
   editor's process. Same name, bundle id and executable as the WebKit app it replaces, so the
   WebKit app updates into it. Linking the CEF runtime makes `build.rs` set `cfg(chromium)`, which
-  selects the runtime in `main()`, keeps the profile in `Application Support/design.doop.desktop/cef`
+  selects the runtime in `main()`, keeps the profile in `Application Support/design.rosco.desktop/cef`
   (`cef-dev` for debug builds) and, on the first launch, moves the WebKit app's cookies and
   localStorage over (`src/webkit_migration.rs`, read in-process through WebKit's own API); menu
   types go through `ShellRuntime`. Run it with `bun run dev:chromium` or `build:chromium` in
@@ -1825,18 +1825,18 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   key fails typecheck). Components call `useT()` and `t('namespace.key', vars)`; `{name}`
   placeholders are type-checked, `{ one, other }` values pick a plural by `{count}`, and a key kept
   in a table is a `PlainMessageKey` translated at render. The active language is this browser's pick
-  (`doop-locale` in `localStorage`, Settings -> General), else the server's
+  (`rosco-locale` in `localStorage`, Settings -> General), else the server's
   `DEFAULT_LOCALE` (`GET /api/locale-config`, asked once before React mounts), else `en`; the list
   lives in `shared/locales.ts`. `tests/i18n.test.ts` checks every catalog against English. Screens
   not yet converted still render English.
 - Home (`src/pages/Home.tsx`, `src/components/HomeHero.tsx`): a 12.5px rail (canvases, workspaces,
-  explore, resources, agents, an Ask Doop pill bound to ⌘/), Import + New canvas in the top bar, and
+  explore, resources, agents, an Ask Rosco pill bound to ⌘/), Import + New canvas in the top bar, and
   a hero over the brand's gradient wave: the hopping Disc-D, a greeting, a strip of suggestion chips
   (the "on" chip wears the drifting colour beam from `src/styles.css`) and a composer. A prompt makes
   a canvas named after it (`src/lib/homePrompt.ts`), queues it as the first board card asking for N
   drafts, and opens the canvas; a card that cannot queue rides along as the canvas composer's draft.
   The hero's top-right close button asks to "Hide Prompt Box" before hiding the whole prompt area.
-  `src/lib/homePreferences.ts` remembers the choice in this browser under `doop.home.prompt-box-hidden`;
+  `src/lib/homePreferences.ts` remembers the choice in this browser under `rosco.home.prompt-box-hidden`;
   Settings → General → Show Prompt Box restores it. The preference also updates other open tabs.
   Import makes a canvas and opens it with `?import=1`, which `CanvasPage` turns into the import
   picker. `GET /api/canvases` adds `people` (owner, then members) for the tiles' avatar stacks.
@@ -1844,7 +1844,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   Workspace and Admin alike (a page's own group, such as the admin indexes, goes in as children;
   Settings draws its own rail from the same `ui/dash.tsx` parts); it owns
   the ⌘K search palette (`CanvasSearchModal.tsx`), the connect-an-agent modal, the collapsed
-  narrow state (remembered in `localStorage` under `doop-rail`) and the account row at the bottom: face,
+  narrow state (remembered in `localStorage` under `rosco-rail`) and the account row at the bottom: face,
   name and an up/down chevron, all one trigger for the account menu (`AccountMenu named`; the narrow
   rail keeps the face alone).
   From another page the rail sends scope picks home as `/?scope=` and new workspaces as
@@ -1884,4 +1884,4 @@ Gemini cloud workers remain an operator-managed, opt-in pilot; see `docs/gemini-
 The shared font library serves public font assets with CORS so sandboxed frames can load them.
 Migrations 0040 (agent feedback) and 0041 (custom fonts) retain their shared timestamps; their OSS
 snapshots omit the deferred Figma `integrations.refresh_token` column, as does the credential
-encryption backfill. Desktop downloads use the platform-neutral `https://doop.design/download` page.
+encryption backfill. Desktop downloads use the platform-neutral `https://rosco.design/download` page.

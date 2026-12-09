@@ -35,7 +35,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await page.keyboard.up('Meta')
     await expect.poll(html).toContain('display: flex')
     const group =
-      /<div data-doop-name="[^"]+" data-doop-drawing="group" style="([^"]+)">\s*<div id="(\w)"[^>]*><\/div>\s*<div id="(\w)"/.exec(
+      /<div data-rosco-name="[^"]+" data-rosco-drawing="group" style="([^"]+)">\s*<div id="(\w)"[^>]*><\/div>\s*<div id="(\w)"/.exec(
         html(),
       )
     expect(group?.[1]).toBe(
@@ -47,7 +47,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
       '<div id="d" style="width: 51px; height: 62px; background: rgb(221, 221, 221); flex-shrink: 0;">',
     )
     /* the frame shows the group before the shapes are measured again */
-    await iframe.waitForSelector('[data-doop-name] > #d')
+    await iframe.waitForSelector('[data-rosco-name] > #d')
     expect(await boxes()).toEqual(before)
 
     const groupPath = (await page.evaluate(() => window.drawingHarness.state().selectedElement))!.selector
@@ -58,7 +58,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await page.keyboard.up('Shift')
     await page.keyboard.up('Meta')
     await expect.poll(html).not.toContain('display: flex')
-    await iframe.waitForFunction(() => !document.querySelector('[data-doop-name]'))
+    await iframe.waitForFunction(() => !document.querySelector('[data-rosco-name]'))
     expect(await boxes()).toEqual(before)
     expect(html()).toMatch(/<div id="c" style="[^"]*position: absolute; left: 205px; top: 109px;/)
   })
@@ -78,7 +78,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await page.keyboard.up('Meta')
     await expect.poll(html).toContain('left: 40px; top: 40px; width: 130px; height: 110px')
     expect(html()).toContain('id="q" style="position: absolute; left: 50px; top: 30px;')
-    await iframe.waitForSelector('[data-doop-name] > #q')
+    await iframe.waitForSelector('[data-rosco-name] > #q')
     const q = await iframe.$eval('#q', (el) => [el.getBoundingClientRect().x, el.getBoundingClientRect().y])
     expect(q).toEqual([90, 70])
   })
@@ -93,7 +93,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await page.keyboard.down('Meta')
     await page.keyboard.press('KeyG')
     await page.keyboard.up('Meta')
-    await iframe.waitForSelector('[data-doop-drawing="group"] > #d')
+    await iframe.waitForSelector('[data-rosco-drawing="group"] > #d')
     await page.evaluate(() => window.drawingHarness.pick(null))
     /* the screen point over #c */
     const at = async () => {
@@ -116,9 +116,9 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
   })
 
   /* a column group of two drawn shapes, #d over #c, as ⌘G makes it */
-  const COLUMN = `<div data-doop-name="Group" data-doop-drawing="group" style="display: flex; flex-direction: column; align-items: start; gap: 22px; position: absolute; left: 205px; top: 25px; width: max-content">
-    <div id="d" data-doop-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div>
-    <div id="c" data-doop-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div></div>`
+  const COLUMN = `<div data-rosco-name="Group" data-rosco-drawing="group" style="display: flex; flex-direction: column; align-items: start; gap: 22px; position: absolute; left: 205px; top: 25px; width: max-content">
+    <div id="d" data-rosco-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div>
+    <div id="c" data-rosco-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div></div>`
 
   /* a press on a layer inside a group drags the group: pick the layer first */
   async function dragLayer(selector: string, by: [number, number]) {
@@ -141,7 +141,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await dragLayer('#c', [0, -110])
     await expect.poll(html).toMatch(/<div id="c"[^>]*><\/div>\s*<div id="d"/)
     expect(html()).toContain(
-      '<div id="c" data-doop-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div>',
+      '<div id="c" data-rosco-drawing="rectangle" style="width: 51px; height: 62px; background: #ddd; flex-shrink: 0;"></div>',
     )
   })
 
@@ -162,13 +162,13 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     expect(end.x - start.x).toBeCloseTo(200, -1)
     expect(end.y - start.y).toBeCloseTo(100, -1)
     /* the group keeps its other layer */
-    expect(html()).toMatch(/data-doop-drawing="group"[^>]*>\s*<div id="d"/)
+    expect(html()).toMatch(/data-rosco-drawing="group"[^>]*>\s*<div id="d"/)
   })
 
   it('places a layer the Layers panel moves the way a canvas drag would', async () => {
     await seedFrames([
       layerFrame(
-        '<div id="a" data-doop-drawing="rectangle" style="position:absolute;left:10px;top:30px;width:98px;height:85px"></div>' +
+        '<div id="a" data-rosco-drawing="rectangle" style="position:absolute;left:10px;top:30px;width:98px;height:85px"></div>' +
           COLUMN,
       ),
     ])
@@ -181,9 +181,9 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
             const win = (document.querySelector('iframe[title="Layers"]') as HTMLIFrameElement).contentWindow!
             const reqId = Math.random()
             window.addEventListener('message', (e) => {
-              if (e.data?.type === 'doop:layer-placement-result' && e.data.reqId === reqId) resolve(e.data.styles)
+              if (e.data?.type === 'rosco:layer-placement-result' && e.data.reqId === reqId) resolve(e.data.styles)
             })
-            win.postMessage({ type: 'doop:layer-placement', reqId, selector, target }, '*')
+            win.postMessage({ type: 'rosco:layer-placement', reqId, selector, target }, '*')
           }),
         selector,
         target,
@@ -196,14 +196,14 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
       absolute: { left: 205, top: 109 },
     })
     /* reordered among the body's own absolute layers: left as it is */
-    expect(await placement('#a', { selector: '[data-doop-drawing="group"]', place: 'after' })).toBeNull()
+    expect(await placement('#a', { selector: '[data-rosco-drawing="group"]', place: 'after' })).toBeNull()
   })
 
   it('shows the insertion line over a flex group while a shape on the frame is dragged, and drops it in', async () => {
     await seedFrames([
       layerFrame(
         COLUMN +
-          '<div id="dot" data-doop-drawing="circle" style="position:absolute;left:400px;top:300px;width:40px;height:40px;border-radius:50%;background:#ddd;margin:0;"></div>',
+          '<div id="dot" data-rosco-drawing="circle" style="position:absolute;left:400px;top:300px;width:40px;height:40px;border-radius:50%;background:#ddd;margin:0;"></div>',
       ),
     ])
     await page.evaluate(() => window.drawingHarness.viewport({ x: 0, y: 0, zoom: 1 }))
@@ -268,7 +268,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     const frame = layerFrame('')
     await seedFrames([{ ...frame, html: frame.html.replace('<body>', '<body style="position:relative;margin:20px">') }])
     await frameOf()
-    expect((await ask('doop:placement-origin', {})).origin).toEqual({ x: 20, y: 20, scale: { x: 1, y: 1 } })
+    expect((await ask('rosco:placement-origin', {})).origin).toEqual({ x: 20, y: 20, scale: { x: 1, y: 1 } })
   })
 
   it('pins overlapping older fixed drawings absolute in the group, where they were', async () => {
@@ -283,7 +283,7 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     const before = await rects(iframe, '#p, #q')
     await page.evaluate(() => window.drawingHarness.pickMany('layers', ['#p', '#q']))
     await press('KeyG')
-    await iframe.waitForSelector('[data-doop-drawing="group"] > #q')
+    await iframe.waitForSelector('[data-rosco-drawing="group"] > #q')
     expect(html()).toContain('id="p" style="position: absolute; left: 0px; top: 0px;')
     expect(await rects(iframe, '#p, #q')).toEqual(before)
   })
@@ -301,14 +301,14 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     const before = await rects(iframe, '#m, #n')
     await page.evaluate(() => window.drawingHarness.pickMany('layers', ['#m', '#n']))
     await press('KeyG')
-    await iframe.waitForSelector('[data-doop-drawing="group"] > #n')
+    await iframe.waitForSelector('[data-rosco-drawing="group"] > #n')
     expect(html()).toContain('gap: 10px; position: absolute; left: 10px; top: 10px;')
     expect(await rects(iframe, '#m, #n')).toEqual(before)
   })
 
   it('ungroups a padded flex item at its own CSS width, and refuses a turned group', async () => {
     const group = (turn: string) =>
-      `<div id="g" data-doop-drawing="group" style="display:flex;gap:10px;position:absolute;left:50px;top:40px;width:max-content${turn}">` +
+      `<div id="g" data-rosco-drawing="group" style="display:flex;gap:10px;position:absolute;left:50px;top:40px;width:max-content${turn}">` +
       '<div id="u" style="width:100px;height:20px;padding:10px;flex-shrink:0;background:red"></div>' +
       '<div id="v" style="width:20px;height:20px;flex-shrink:0;background:blue"></div></div>'
     await seedFrames([layerFrame(group(''))])
@@ -334,16 +334,16 @@ describe.skipIf(!findBrowserPath())('grouping drawn layers', { timeout: 30_000 }
     await seedFrames([
       layerFrame(
         COLUMN.replace(
-          'id="c" data-doop-drawing="rectangle" style="',
-          'id="c" data-doop-drawing="rectangle" style="transform: translateX(20px); ',
+          'id="c" data-rosco-drawing="rectangle" style="',
+          'id="c" data-rosco-drawing="rectangle" style="transform: translateX(20px); ',
         ),
       ),
     ])
     const iframe = await frameOf()
     await iframe.waitForSelector('#c')
-    const reply = await ask('doop:layer-placement', {
+    const reply = await ask('rosco:layer-placement', {
       selector: '#c',
-      target: { selector: '[data-doop-drawing="group"]', place: 'after' },
+      target: { selector: '[data-rosco-drawing="group"]', place: 'after' },
     })
     expect(reply.styles).toEqual({ order: '0', absolute: { left: 205, top: 109 } })
   })

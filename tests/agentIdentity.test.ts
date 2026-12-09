@@ -93,7 +93,7 @@ describe('tasks of agents sharing a name', () => {
   })
 
   it('an outside agent named like a resident role leaves the role’s work alone', () => {
-    const resident = actions.resolveActor({ name: 'Doop', kind: 'agent' })
+    const resident = actions.resolveActor({ name: 'Rosco', kind: 'agent' })
     const outside = { ...resident, agentKey: 'mcp:outsider' }
     actions.setAgentStatus(canvasId, resident, 'Polishing the nav')
     actions.endAgentTasks(canvasId, outside)
@@ -145,10 +145,10 @@ describe('feedback on an agent’s work', () => {
       const ben = claude('mcp:ben', 'Ben')
       const fb = actions.addTaskFeedback(taskOf(ben, 'Building the footer').id, 'Kevin', 'Make it darker')!
       expect(actions.pendingWorkAgents(canvasId)).toEqual([])
-      expect(actions.takeResidentFeedbackFor(canvasId, 'Doop')).toEqual([])
+      expect(actions.takeResidentFeedbackFor(canvasId, 'Rosco')).toEqual([])
       vi.advanceTimersByTime(actions.OWNER_FIRST_MS)
-      expect(actions.pendingWorkAgents(canvasId)).toEqual(['Doop'])
-      expect(actions.takeResidentFeedbackFor(canvasId, 'Doop').map((f) => f.id)).toEqual([fb.id])
+      expect(actions.pendingWorkAgents(canvasId)).toEqual(['Rosco'])
+      expect(actions.takeResidentFeedbackFor(canvasId, 'Rosco').map((f) => f.id)).toEqual([fb.id])
     } finally {
       vi.useRealTimers()
     }

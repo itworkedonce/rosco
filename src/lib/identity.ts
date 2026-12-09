@@ -34,19 +34,19 @@ function randomName() {
 }
 
 export function getIdentity(): { clientId: string; name: string } {
-  let clientId = storage.get('doop:clientId')
+  let clientId = storage.get('rosco:clientId')
   if (!clientId) {
     clientId = nanoid(12)
-    storage.set('doop:clientId', clientId)
+    storage.set('rosco:clientId', clientId)
   }
-  let name = storage.get('doop:name')
+  let name = storage.get('rosco:name')
   if (!name) {
     name = randomName()
-    storage.set('doop:name', name)
+    storage.set('rosco:name', name)
   }
   return { clientId, name }
 }
 
 export function setName(name: string) {
-  storage.set('doop:name', name)
+  storage.set('rosco:name', name)
 }

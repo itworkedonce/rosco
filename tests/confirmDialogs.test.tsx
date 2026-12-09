@@ -133,7 +133,7 @@ it('revokes an agent key only after the dialog is confirmed', async () => {
 })
 
 it('rotates a webhook secret only after the dialog is confirmed', async () => {
-  mocks.listWebhooks.mockResolvedValue([hook('h1', 'https://hooks.example.com/doop')])
+  mocks.listWebhooks.mockResolvedValue([hook('h1', 'https://hooks.example.com/rosco')])
   await mount(<Webhooks />)
 
   await click('Rotate secret')
@@ -151,7 +151,7 @@ it('rotates a webhook secret only after the dialog is confirmed', async () => {
 
 it('removes a webhook only after the dialog is confirmed', async () => {
   mocks.listWebhooks.mockResolvedValue([
-    hook('h1', 'https://hooks.example.com/doop'),
+    hook('h1', 'https://hooks.example.com/rosco'),
     hook('h2', 'https://n8n.example.org/webhook'),
   ])
   await mount(<Webhooks />)

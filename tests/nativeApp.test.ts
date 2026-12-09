@@ -11,7 +11,7 @@ import {
 } from '../src/lib/nativeApp'
 
 /**
- * The browser suggests Doop's native app for the device it runs on: the
+ * The browser suggests Rosco's native app for the device it runs on: the
  * desktop app on a computer, the App Store listing on an iPhone or iPad,
  * nothing where no app exists or inside the desktop app itself.
  */
@@ -31,7 +31,7 @@ const UA = {
 
 describe('nativeAppPlatform', () => {
   afterEach(() => {
-    delete (globalThis as { __DOOP_DESKTOP__?: unknown }).__DOOP_DESKTOP__
+    delete (globalThis as { __ROSCO_DESKTOP__?: unknown }).__ROSCO_DESKTOP__
   })
 
   it('names the desktop platform from the user agent', () => {
@@ -48,15 +48,15 @@ describe('nativeAppPlatform', () => {
   it('offers nothing on Android, ChromeOS or inside the desktop app', () => {
     expect(nativeAppPlatform({ userAgent: UA.android })).toBeNull()
     expect(nativeAppPlatform({ userAgent: UA.chromebook })).toBeNull()
-    ;(globalThis as { __DOOP_DESKTOP__?: unknown }).__DOOP_DESKTOP__ = '0.12.0'
+    ;(globalThis as { __ROSCO_DESKTOP__?: unknown }).__ROSCO_DESKTOP__ = '0.12.0'
     expect(nativeAppPlatform({ userAgent: UA.mac })).toBeNull()
   })
 
   it('links each platform to its download', () => {
     expect(nativeAppUrl('ios')).toBe(APP_STORE_URL)
-    expect(nativeAppUrl('macos')).toBe('https://doop.design/download/mac')
-    expect(nativeAppUrl('windows')).toBe('https://doop.design/download/windows')
-    expect(nativeAppUrl('linux')).toBe('https://doop.design/download/linux')
+    expect(nativeAppUrl('macos')).toBe('https://rosco.design/download/mac')
+    expect(nativeAppUrl('windows')).toBe('https://rosco.design/download/windows')
+    expect(nativeAppUrl('linux')).toBe('https://rosco.design/download/linux')
   })
 })
 
@@ -77,7 +77,7 @@ describe('dismissals', () => {
   })
 
   it('reads a corrupt record as nothing dismissed', () => {
-    localStorage.setItem('doop:native-app-promo', '{nope')
+    localStorage.setItem('rosco:native-app-promo', '{nope')
     expect(desktopCardDismissed()).toBe(false)
     expect(iosPromptSnoozed()).toBe(false)
   })

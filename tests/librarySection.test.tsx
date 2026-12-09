@@ -28,7 +28,7 @@ vi.mock('../src/lib/api', () => ({
 }))
 vi.mock('../src/lib/components', () => ({
   placeComponent: mocks.place,
-  LIBRARY_COMPONENT_DRAG_TYPE: 'application/x-doop-library-component',
+  LIBRARY_COMPONENT_DRAG_TYPE: 'application/x-rosco-library-component',
   libraryDragData: (drag: unknown) => JSON.stringify(drag),
 }))
 vi.mock('../src/lib/posthog', () => ({ posthog: { capture: mocks.capture } }))
@@ -196,8 +196,8 @@ it('lets a card be dragged, carrying where it comes from and importing nothing y
   Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer })
   await act(async () => card.dispatchEvent(dragStart))
 
-  expect([...carried.keys()]).toEqual(['application/x-doop-library-component'])
-  expect(JSON.parse(carried.get('application/x-doop-library-component')!)).toEqual({
+  expect([...carried.keys()]).toEqual(['application/x-rosco-library-component'])
+  expect(JSON.parse(carried.get('application/x-rosco-library-component')!)).toEqual({
     libraryCanvasId: 'lib1',
     componentId: 'c1',
   })

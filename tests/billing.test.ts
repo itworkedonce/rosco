@@ -18,13 +18,13 @@ import {
  * test-signature helper, so nothing touches the network.
  */
 
-const WEBHOOK_SECRET = 'whsec_test_doop'
+const WEBHOOK_SECRET = 'whsec_test_rosco'
 
 let server: Server
 
 beforeAll(async () => {
   server = await startServer({
-    STRIPE_SECRET_KEY: 'sk_test_doop_fake',
+    STRIPE_SECRET_KEY: 'sk_test_rosco_fake',
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     STRIPE_PRICE_TEAM_MONTHLY: 'price_month',
     STRIPE_PRICE_TEAM_YEARLY: 'price_year',
@@ -101,7 +101,7 @@ function subscriptionEvent(
       },
     },
   })
-  const stripe = new Stripe('sk_test_doop_fake')
+  const stripe = new Stripe('sk_test_rosco_fake')
   const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET })
   return fetch(`${server.base}/stripe/webhook`, {
     method: 'POST',
@@ -299,7 +299,7 @@ describe('workspaces behind Stripe', () => {
     await server.stopped
     server = await startServer(
       {
-        STRIPE_SECRET_KEY: 'sk_test_doop_fake',
+        STRIPE_SECRET_KEY: 'sk_test_rosco_fake',
         STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
         STRIPE_PRICE_TEAM_MONTHLY: 'price_month',
         STRIPE_PRICE_TEAM_YEARLY: 'price_year',
@@ -330,7 +330,7 @@ describe('workspaces behind Stripe', () => {
         },
       },
     })
-    const stripe = new Stripe('sk_test_doop_fake')
+    const stripe = new Stripe('sk_test_rosco_fake')
     const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET })
     const res = await fetch(`${server.base}/stripe/webhook`, {
       method: 'POST',

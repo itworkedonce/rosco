@@ -12,7 +12,7 @@ import type {
   DomPatchResult,
 } from '../../local-contracts/src/index.ts'
 import type { PluginDomNode } from '../../plugin-contract/plugin-contract.d.ts'
-import { indexElementsByDoopId } from './renderer.ts'
+import { indexElementsByRoscoId } from './renderer.ts'
 import {
   findSiblingHtmlFiles,
   isElementNode,
@@ -69,11 +69,11 @@ function directNodeText(el: DefaultTreeAdapterTypes.Element): string | undefined
 }
 
 /**
- * Parse body elements from HTML and return an immutable `data-doop-id` node hierarchy.
+ * Parse body elements from HTML and return an immutable `data-rosco-id` node hierarchy.
  */
 export function extractDomTree(html: string): PluginDomNode[] {
   const doc = parse5.parse(html)
-  const idMap = indexElementsByDoopId(doc)
+  const idMap = indexElementsByRoscoId(doc)
   const reverseMap = new Map<DefaultTreeAdapterTypes.Element, string>()
   for (const [id, el] of idMap) {
     reverseMap.set(el, id)
@@ -87,8 +87,8 @@ export function extractDomTree(html: string): PluginDomNode[] {
       if (!isElementNode(child)) continue
       const tag = child.tagName.toLowerCase()
       if (tag === 'script' || tag === 'style') continue
-      const id = reverseMap.get(child) ?? getAttr(child, 'data-doop-id') ?? ''
-      const nameAttr = getAttr(child, 'data-doop-name')
+      const id = reverseMap.get(child) ?? getAttr(child, 'data-rosco-id') ?? ''
+      const nameAttr = getAttr(child, 'data-rosco-name')
       const idAttr = getAttr(child, 'id')
       const name = nameAttr ?? (idAttr ? `#${idAttr}` : undefined)
       const rawClass = getAttr(child, 'class') ?? ''
@@ -112,7 +112,7 @@ export function extractDomTree(html: string): PluginDomNode[] {
   return buildList(root)
 }
 
-function generateUniqueDoopId(usedIds: Set<string>): string {
+function generateUniqueRoscoId(usedIds: Set<string>): string {
   while (true) {
     const bytes = randomBytes(6)
     let id = ''
@@ -141,7 +141,7 @@ function cloneAstSubtreeWithFreshIds(
   }
   const tag = cloned.tagName.toLowerCase()
   if (tag !== 'script' && tag !== 'style') {
-    setAttr(cloned, 'data-doop-id', generateUniqueDoopId(usedIds))
+    setAttr(cloned, 'data-rosco-id', generateUniqueRoscoId(usedIds))
   }
   cloned.childNodes = source.childNodes.map((child) => {
     if (isElementNode(child)) {
@@ -499,7 +499,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
 
   const primaryHtmlPath = path.resolve(artifact.htmlPath)
   const doc = parse5.parse(html)
-  let idMap = indexElementsByDoopId(doc)
+  let idMap = indexElementsByRoscoId(doc)
   const stagedFiles = new Map<string, string>()
 
   for (let i = 0; i < operations.length; i++) {
@@ -511,7 +511,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
 
     const el = idMap.get(nodeId)
     if (!el) {
-      return batchRefused(`Element with data-doop-id="${nodeId}" not found in artifact "${artifact.id}".`, i, nodeId)
+      return batchRefused(`Element with data-rosco-id="${nodeId}" not found in artifact "${artifact.id}".`, i, nodeId)
     }
 
     if (op.op === 'reorder_node') {
@@ -530,7 +530,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       const targetEl = targetId === 'body' && place === 'inside' ? findBodyElement(doc) : idMap.get(targetId)
       if (!targetEl) {
         return batchRefused(
-          `Target element with data-doop-id="${targetId}" not found in artifact "${artifact.id}".`,
+          `Target element with data-rosco-id="${targetId}" not found in artifact "${artifact.id}".`,
           i,
           targetId,
         )
@@ -564,7 +564,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       if (destParent && isFlexOrGridContainer(doc, destParent)) {
         stripAbsolutePlacementStyles(el)
       }
-      idMap = indexElementsByDoopId(doc)
+      idMap = indexElementsByRoscoId(doc)
       continue
     }
 
@@ -578,7 +578,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       const siblings = el.parentNode.childNodes
       const idx = siblings.indexOf(el)
       siblings.splice(idx + 1, 0, cloned)
-      idMap = indexElementsByDoopId(doc)
+      idMap = indexElementsByRoscoId(doc)
       continue
     }
 
@@ -608,7 +608,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
         return batchRefused(`Cannot delete <${tag}> element.`, i, nodeId)
       }
       el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
-      idMap = indexElementsByDoopId(doc)
+      idMap = indexElementsByRoscoId(doc)
       continue
     }
 
@@ -704,7 +704,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       }
       for (const n of fragment.childNodes) n.parentNode = el
       el.childNodes = [...fragment.childNodes]
-      idMap = indexElementsByDoopId(doc)
+      idMap = indexElementsByRoscoId(doc)
     }
 
     if (op.text !== undefined) {
@@ -770,11 +770,11 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
 export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
   const { artifact, html, op, artifactsDir = path.dirname(artifact.htmlPath), writeFile = defaultWriteFile } = options
   const doc = parse5.parse(html)
-  const idMap = indexElementsByDoopId(doc)
+  const idMap = indexElementsByRoscoId(doc)
   const el = idMap.get(op.nodeId)
 
   if (!el) {
-    return refused(`Element with data-doop-id="${op.nodeId}" not found in artifact "${artifact.id}".`)
+    return refused(`Element with data-rosco-id="${op.nodeId}" not found in artifact "${artifact.id}".`)
   }
 
   switch (op.action) {
@@ -1177,7 +1177,7 @@ export function findElementByCssSelector(
   return matches[0] ?? null
 }
 
-export function stampElementDoopId(
+export function stampElementRoscoId(
   html: string,
   selector: string,
 ): { elementId: string; html: string; changed: boolean } | null {
@@ -1187,16 +1187,16 @@ export function stampElementDoopId(
   const el = findElementByCssSelector(doc, clean)
   if (!el) return null
 
-  const existing = getAttr(el, 'data-doop-id')?.trim()
+  const existing = getAttr(el, 'data-rosco-id')?.trim()
   if (existing) {
     return { elementId: existing, html, changed: false }
   }
 
-  const used = new Set<string>(indexElementsByDoopId(doc).keys())
+  const used = new Set<string>(indexElementsByRoscoId(doc).keys())
   let candidate = newElementId()
   while (used.has(candidate)) {
     candidate = newElementId()
   }
-  setAttr(el, 'data-doop-id', candidate)
+  setAttr(el, 'data-rosco-id', candidate)
   return { elementId: candidate, html: parse5.serialize(doc), changed: true }
 }

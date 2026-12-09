@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { sanitizeUiThemeCss } from '../../shared/uiThemeSanitize'
 
-export const UI_THEME_STYLE_ID = 'doop-ui-theme'
+export const UI_THEME_STYLE_ID = 'rosco-ui-theme'
 
 export interface UiThemeSnapshot {
   css: string
@@ -22,14 +22,14 @@ export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
   {
     id: 'default',
     label: 'Default',
-    description: 'Clean Doop studio surfaces with zero CSS overrides.',
+    description: 'Clean Rosco studio surfaces with zero CSS overrides.',
     css: '',
   },
   {
     id: 'frosted-glass',
     label: 'Frosted Glass',
     description: 'Translucent panels with backdrop blur over the stage and reduced-transparency fallback.',
-    css: `/* doop:ui-theme preset:frosted-glass */
+    css: `/* rosco:ui-theme preset:frosted-glass */
 :root {
   --ui-surface-bg: rgba(255, 255, 255, 0.74);
   --ui-surface-elevated: rgba(255, 255, 255, 0.82);
@@ -95,7 +95,7 @@ export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
     id: 'compact-studio',
     label: 'Compact Studio',
     description: 'Tighter panel padding, 34px rails, slimmer drawers, and 36px headers.',
-    css: `/* doop:ui-theme preset:compact-studio */
+    css: `/* rosco:ui-theme preset:compact-studio */
 :root {
   --ui-panel-padding: 8px;
   --ui-rail-width: 34px;
@@ -168,7 +168,7 @@ export function applyUiThemeCss(css: string, meta?: { updatedAt?: number | null 
   })
 
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('doop:ui-theme-changed'))
+    window.dispatchEvent(new CustomEvent('rosco:ui-theme-changed'))
   }
 }
 

@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync('ios/Doop/SelectionDOM.js', 'utf8')
-const edit = new Function(source + '; return globalThis.doopEditSelection;')() as (
+const source = readFileSync('ios/Rosco/SelectionDOM.js', 'utf8')
+const edit = new Function(source + '; return globalThis.roscoEditSelection;')() as (
   html: string,
   selector: string,
   action: string,
@@ -61,7 +61,9 @@ describe('iOS selection actions', () => {
 
   it('rejects missing targets, locked ancestors, document deletion and invalid paste fragments', () => {
     expect(() => edit(frame, '.missing', 'delete')).toThrow('changed')
-    expect(() => edit('<body><div data-doop-locked><span>A</span></div></body>', 'span', 'duplicate')).toThrow('Unlock')
+    expect(() => edit('<body><div data-rosco-locked><span>A</span></div></body>', 'span', 'duplicate')).toThrow(
+      'Unlock',
+    )
     expect(() => edit(frame, 'body', 'delete')).toThrow('Select an element')
     expect(() => edit(frame, '.pill', 'paste', '<p>One</p><p>Two</p>')).toThrow('one element')
     expect(() => edit(frame, '.pill', 'paste', 'plain text')).toThrow('one element')

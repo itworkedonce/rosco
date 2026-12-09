@@ -134,9 +134,9 @@ function makeArtifactHtml(title: string, extraCss = '', extraBody = ''): string 
     </style>
   </head>
   <body>
-    <main data-doop-id="card" style="padding: var(--space-4); background-color: var(--color-surface)">
-      <h1 data-doop-id="heading">${title}</h1>
-      <p data-doop-id="copy">Phase 5 test</p>
+    <main data-rosco-id="card" style="padding: var(--space-4); background-color: var(--color-surface)">
+      <h1 data-rosco-id="heading">${title}</h1>
+      <p data-rosco-id="copy">Phase 5 test</p>
       ${extraBody}
     </main>
   </body>
@@ -273,7 +273,7 @@ async function main(): Promise<void> {
         intent: 'Should roll back',
         operations: [
           { id: 'heading', text: 'Should Never Land On Disk' },
-          { id: 'missing-doop-id', text: 'Fail at index 1' },
+          { id: 'missing-rosco-id', text: 'Fail at index 1' },
         ],
       }),
     })
@@ -282,7 +282,7 @@ async function main(): Promise<void> {
     assert.equal(batchFailRes.data.disposition, 'REFUSED')
     assert.equal(batchFailRes.data.appliedCount, 0)
     assert.equal(batchFailRes.data.failedIndex, 1)
-    assert.equal(batchFailRes.data.failedNodeId, 'missing-doop-id')
+    assert.equal(batchFailRes.data.failedNodeId, 'missing-rosco-id')
     assert.equal(readFileSync(starterPath, 'utf8'), diskAfterBatch, 'Disk must remain untouched on batch rollback')
     await sleep(80)
     const batchFailFrames = ws1Msgs.slice(batchFailCheckpoint).filter((m) => m.type === 'frame:updated')
@@ -419,7 +419,7 @@ async function main(): Promise<void> {
       makeArtifactHtml(
         'Overflow Probe',
         '.wide-box { width: 1800px; height: 40px; }',
-        '<div data-doop-id="wide" class="wide-box">Wide</div>',
+        '<div data-rosco-id="wide" class="wide-box">Wide</div>',
       ),
       'utf8',
     )
@@ -456,7 +456,7 @@ async function main(): Promise<void> {
     const secondHtml = makeArtifactHtml(
       'Missing Token Page',
       '.badge-broken { color: var(--color-missing-brand); }',
-      '<span data-doop-id="badge" class="badge-broken">Broken</span>',
+      '<span data-rosco-id="badge" class="badge-broken">Broken</span>',
     )
     await fetchJson(`${baseUrl}/api/artifacts/second`, {
       method: 'PUT',

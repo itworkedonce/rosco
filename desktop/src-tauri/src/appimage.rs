@@ -1,16 +1,16 @@
 //! Name and icon for an AppImage window. GNOME and KDE take both from the
 //! installed .desktop file whose name or StartupWMClass matches the window
-//! class (the binary name, `doop-desktop`), never from the window itself. The
+//! class (the binary name, `rosco-desktop`), never from the window itself. The
 //! .deb and .rpm install one; an AppImage started from a download folder has
-//! none, so its window shows up as "doop-desktop" with a generic icon. The
-//! deep-link plugin's `doop-desktop-handler.desktop` does not match either.
+//! none, so its window shows up as "rosco-desktop" with a generic icon. The
+//! deep-link plugin's `rosco-desktop-handler.desktop` does not match either.
 //!
 //! So an AppImage writes an entry of its own, rewritten when the AppImage
-//! moved. It is named apart from the packages' `doop-desktop.desktop`, which a
+//! moved. It is named apart from the packages' `rosco-desktop.desktop`, which a
 //! user entry of the same name would shadow, and the packaged app removes it:
 //! after switching from the AppImage to the .deb or .rpm, the menu must not
 //! keep launching a deleted AppImage. It cannot be NoDisplay: GNOME does not match windows to hidden
-//! entries, so doop also appears among the installed apps, as it does after an
+//! entries, so rosco also appears among the installed apps, as it does after an
 //! AppImage manager integrates it. Its icon is a file in the app's data dir
 //! named by absolute path: an icon placed in the user's hicolor theme stays
 //! invisible wherever a stale icon-theme.cache sits beside it.
@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tauri::{AppHandle, Manager};
 
-const WM_CLASS: &str = "doop-desktop";
-const ENTRY: &str = "doop-desktop-appimage.desktop";
+const WM_CLASS: &str = "rosco-desktop";
+const ENTRY: &str = "rosco-desktop-appimage.desktop";
 const ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
 
 pub fn integrate(app: &AppHandle) {
@@ -38,7 +38,7 @@ pub fn integrate(app: &AppHandle) {
     std::thread::spawn(move || register_link_handler(&applications));
 }
 
-/// The deep-link plugin's entry for doop:// links (named after the binary,
+/// The deep-link plugin's entry for rosco:// links (named after the binary,
 /// written by `register_all` in main.rs), made the default handler again. The
 /// plugin ran `update-desktop-database` and `xdg-mime` under the bundle's
 /// environment, where the host's copies can fail to load their libraries
@@ -53,13 +53,13 @@ fn register_link_handler(applications: &Path) {
     database.arg(applications);
     let mut default = crate::host_env::command("xdg-mime");
     // the scheme registered in tauri.conf.json (plugins.deep-link)
-    default.args(["default", handler.as_str(), "x-scheme-handler/doop"]);
+    default.args(["default", handler.as_str(), "x-scheme-handler/rosco"]);
     for mut command in [database, default] {
         let program = command.get_program().to_string_lossy().into_owned();
         match command.stdout(Stdio::null()).stderr(Stdio::null()).status() {
             Ok(status) if status.success() => {}
-            Ok(status) => eprintln!("{program} for doop:// links exited with {status}"),
-            Err(error) => eprintln!("{program} for doop:// links did not run: {error}"),
+            Ok(status) => eprintln!("{program} for rosco:// links exited with {status}"),
+            Err(error) => eprintln!("{program} for rosco:// links did not run: {error}"),
         }
     }
 }
@@ -93,7 +93,7 @@ fn write(applications: &Path, app_data: &Path, appimage: &Path) -> std::io::Resu
 
 fn entry(appimage: &Path, icon: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=doop\nExec={}\nIcon={}\nStartupWMClass={WM_CLASS}\nTerminal=false\n",
+        "[Desktop Entry]\nType=Application\nName=rosco\nExec={}\nIcon={}\nStartupWMClass={WM_CLASS}\nTerminal=false\n",
         escape_value(&exec_arg(appimage)),
         escape_value(&icon.to_string_lossy())
     )
@@ -139,12 +139,12 @@ mod tests {
     #[test]
     fn names_the_window_class_and_quotes_the_path() {
         let entry = entry(
-            Path::new("/home/a b/$x\"100%\\doop.AppImage"),
-            Path::new("/home/a b/.local/share/design.doop.desktop/icon.png"),
+            Path::new("/home/a b/$x\"100%\\rosco.AppImage"),
+            Path::new("/home/a b/.local/share/design.rosco.desktop/icon.png"),
         );
-        assert!(entry.contains("Exec=\"/home/a b/\\\\$x\\\\\"100%%\\\\\\\\doop.AppImage\"\n"));
-        assert!(entry.contains("StartupWMClass=doop-desktop\n"));
-        assert!(entry.contains("Icon=/home/a b/.local/share/design.doop.desktop/icon.png\n"));
+        assert!(entry.contains("Exec=\"/home/a b/\\\\$x\\\\\"100%%\\\\\\\\rosco.AppImage\"\n"));
+        assert!(entry.contains("StartupWMClass=rosco-desktop\n"));
+        assert!(entry.contains("Icon=/home/a b/.local/share/design.rosco.desktop/icon.png\n"));
         assert!(!entry.contains("NoDisplay"));
     }
 
@@ -152,8 +152,8 @@ mod tests {
     fn writes_the_entry_and_icon_and_follows_a_moved_appimage() {
         let data = tempfile::tempdir().unwrap();
         let applications = data.path().join("applications");
-        let app_data = data.path().join("design.doop.desktop");
-        let appimage = Path::new("/opt/doop.AppImage");
+        let app_data = data.path().join("design.rosco.desktop");
+        let appimage = Path::new("/opt/rosco.AppImage");
         write(&applications, &app_data, appimage).unwrap();
         let desktop = applications.join(ENTRY);
         let icon = app_data.join("icon.png");
@@ -163,7 +163,7 @@ mod tests {
         );
         assert_eq!(fs::read(&icon).unwrap(), ICON);
 
-        let moved = Path::new("/home/me/doop.AppImage");
+        let moved = Path::new("/home/me/rosco.AppImage");
         write(&applications, &app_data, moved).unwrap();
         assert_eq!(fs::read_to_string(&desktop).unwrap(), entry(moved, &icon));
     }
@@ -175,10 +175,10 @@ mod tests {
         write(
             &applications,
             &data.path().join("app"),
-            Path::new("/opt/doop.AppImage"),
+            Path::new("/opt/rosco.AppImage"),
         )
         .unwrap();
-        let packaged = applications.join("doop-desktop.desktop");
+        let packaged = applications.join("rosco-desktop.desktop");
         fs::write(&packaged, "[Desktop Entry]\n").unwrap();
 
         remove(&applications);

@@ -71,7 +71,7 @@ interface CallResult {
 
 async function connect(ownerId: string | undefined = OWNER_ID) {
   const server = buildMcpServer('Test Owner', ownerId)
-  const client = new Client({ name: 'doop-comment-write-test', version: '1.0.0' })
+  const client = new Client({ name: 'rosco-comment-write-test', version: '1.0.0' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport)
   await client.connect(clientTransport)
@@ -189,20 +189,20 @@ describe('element-comment write MCP tools', () => {
     vi.spyOn(actions, 'openThread').mockReturnValue({ root, frame: FRAME })
     const replySpy = vi
       .spyOn(actions, 'replyToComment')
-      .mockReturnValue(comment({ id: 'm2', parentId: 'm1', from: 'Claude', text: '@Doop tighten this' }))
+      .mockReturnValue(comment({ id: 'm2', parentId: 'm1', from: 'Claude', text: '@Rosco tighten this' }))
     vi.spyOn(allowance, 'consumeResidentTask').mockResolvedValue(gate())
     const { client, close } = await connect('mate-1')
     try {
       const { isError } = await call(client, 'reply_to_comment', {
         canvas_id: CANVAS.id,
         comment_id: 'm1',
-        text: '@Doop tighten this',
+        text: '@Rosco tighten this',
         agent_name: 'Claude',
       })
       expect(isError).toBeFalsy()
       expect(replySpy).toHaveBeenCalledWith(
         'm1',
-        '@Doop tighten this',
+        '@Rosco tighten this',
         'Claude',
         'mate-1',
         'agent',
@@ -276,7 +276,7 @@ describe('element-comment write MCP tools', () => {
       const ok = await call(client, 'reply_to_comment', {
         canvas_id: CANVAS.id,
         comment_id: 'm1',
-        text: '@Doop please tighten the hero',
+        text: '@Rosco please tighten the hero',
         agent_name: 'Claude',
       })
       expect(ok.isError).toBeFalsy()
@@ -290,7 +290,7 @@ describe('element-comment write MCP tools', () => {
       const failed = await call(client, 'reply_to_comment', {
         canvas_id: CANVAS.id,
         comment_id: 'm1',
-        text: '@Doop again',
+        text: '@Rosco again',
         agent_name: 'Claude',
       })
       expect(failed.isError).toBe(true)
@@ -312,7 +312,7 @@ describe('element-comment write MCP tools', () => {
       const { raw, isError } = await call(client, 'reply_to_comment', {
         canvas_id: CANVAS.id,
         comment_id: 'm1',
-        text: '@Doop help',
+        text: '@Rosco help',
         agent_name: 'Claude',
       })
       expect(isError).toBe(true)
@@ -500,7 +500,7 @@ describe('MCP comment write tools over real action state', () => {
   })
 
   it('captures exactly one decision when a thread is resolved twice', async () => {
-    const root = await seedRoot('@Doop make it 48px')
+    const root = await seedRoot('@Rosco make it 48px')
     expect(root.forAgent).toBe(true)
     const { client, close } = await connect()
     try {
@@ -515,7 +515,7 @@ describe('MCP comment write tools over real action state', () => {
       const decisions = actions.getDecisions(CANVAS.id)
       expect(decisions).toHaveLength(1)
       expect(decisions[0]).toMatchObject({
-        text: '@Doop make it 48px',
+        text: '@Rosco make it 48px',
         source: 'comment',
         from: 'alice',
         agentName: 'Claude',

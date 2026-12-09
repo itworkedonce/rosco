@@ -1,7 +1,7 @@
 # Outbound webhooks
 
 Why: the second native notification path after comment email
-([doop#172](https://github.com/doop-design/doop/issues/172)) and the one integrators asked for:
+([rosco#172](https://github.com/rosco-design/rosco/issues/172)) and the one integrators asked for:
 `comment.*`, `frame.created` and agent-task events pushed to Slack / n8n / issue trackers instead
 of a 5-minute `get_comments` poller. User-facing reference: `docs/webhooks.md`.
 
@@ -31,8 +31,8 @@ created_at, last_status, last_at, last_error, failures`. Hydrated into memory at
 - Fan-out: on each event, every enabled hook subscribed to `event.type` whose owner has durable
   access to the canvas gets one POST. Body = envelope `{id, type, at, canvas}` + `payloadFor(event)`;
   frames never include HTML.
-- Signing: `X-Doop-Signature: sha256=HMAC(secret, "<timestamp>.<body>")`, with
-  `X-Doop-Timestamp`, `X-Doop-Event`, `X-Doop-Delivery`.
+- Signing: `X-Rosco-Signature: sha256=HMAC(secret, "<timestamp>.<body>")`, with
+  `X-Rosco-Timestamp`, `X-Rosco-Event`, `X-Rosco-Delivery`.
 - Retries: `RETRY_DELAYS_MS` = 10 s, 1 min, 5 min, in memory, then dropped. Each retry re-checks
   that the hook still exists, is on, and that its owner still has durable access to the canvas,
   so a revoked member's endpoint never receives a payload that was queued before the revoke. Health

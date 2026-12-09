@@ -1,40 +1,40 @@
 import * as vscode from 'vscode'
-import { agentPrompt, connectAgents, DoopMcpProvider } from './agents.ts'
+import { agentPrompt, connectAgents, RoscoMcpProvider } from './agents.ts'
 import { Auth } from './auth.ts'
 import { CanvasPanels, VIEW_TYPE, type CanvasRef } from './canvasPanel.ts'
 import { CanvasTree, type CanvasInfo } from './canvases.ts'
 import { callTool, canvasIdFrom, canvasUrl, serverUrl } from './server.ts'
 
-/* Doop in the editor, modelled on how pen.dev sits in VS Code, but online:
+/* Rosco in the editor, modelled on how pen.dev sits in VS Code, but online:
    the activity bar lists the account's canvases, a canvas opens as a tab
-   showing the live Doop app, and the coding agents in and around the editor
-   get Doop's MCP server signed in as the same person, so what they design
+   showing the live Rosco app, and the coding agents in and around the editor
+   get Rosco's MCP server signed in as the same person, so what they design
    streams into that tab as they work. */
 
 export function activate(context: vscode.ExtensionContext): void {
-  const log = vscode.window.createOutputChannel('Doop', { log: true })
+  const log = vscode.window.createOutputChannel('Rosco', { log: true })
   const auth = new Auth(context, log)
   const tree = new CanvasTree(auth)
   const panels = new CanvasPanels(context, auth)
-  const mcp = new DoopMcpProvider(auth)
+  const mcp = new RoscoMcpProvider(auth)
 
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90)
-  status.name = 'Doop'
+  status.name = 'Rosco'
 
   const sync = async () => {
     const signedIn = await auth.signedIn()
-    await vscode.commands.executeCommand('setContext', 'doop.signedIn', signedIn)
+    await vscode.commands.executeCommand('setContext', 'rosco.signedIn', signedIn)
     const user = auth.user()
-    status.text = signedIn ? '$(layout) Doop' : '$(layout) Doop: sign in'
+    status.text = signedIn ? '$(layout) Rosco' : '$(layout) Rosco: sign in'
     status.tooltip = signedIn
       ? `Signed in to ${new URL(serverUrl()).host}${user ? ` as ${user.email}` : ''}`
       : `Sign in to ${new URL(serverUrl()).host}`
-    status.command = signedIn ? 'doop.openCanvas' : 'doop.signIn'
+    status.command = signedIn ? 'rosco.openCanvas' : 'rosco.signIn'
     status.show()
     tree.refresh()
   }
 
-  /* An item from the tree, a CanvasRef from a command, or the focused Doop tab. */
+  /* An item from the tree, a CanvasRef from a command, or the focused Rosco tab. */
   const canvasOf = (arg: unknown): CanvasRef | undefined => {
     if (arg && typeof arg === 'object') {
       const value = arg as { id?: unknown; name?: unknown; canvas?: CanvasInfo }
@@ -57,7 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
           canvas,
         })),
       ]),
-      { title: 'Open a Doop canvas', placeHolder: 'Search your canvases', matchOnDescription: true },
+      { title: 'Open a Rosco canvas', placeHolder: 'Search your canvases', matchOnDescription: true },
     )
     if (!pick) return undefined
     if (!pick.canvas) return newCanvas()
@@ -66,9 +66,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const newCanvas = async (): Promise<CanvasRef | undefined> => {
     const key = await auth.key()
-    if (!key) return void vscode.window.showWarningMessage('Doop: sign in first.')
+    if (!key) return void vscode.window.showWarningMessage('Rosco: sign in first.')
     const name = await vscode.window.showInputBox({
-      title: 'New Doop canvas',
+      title: 'New Rosco canvas',
       prompt: 'Name the canvas',
       value: vscode.workspace.name ?? '',
       validateInput: (value) => (value.trim() ? null : 'Give it a name'),
@@ -79,7 +79,7 @@ export function activate(context: vscode.ExtensionContext): void {
       tree.refresh()
       return { id: canvas.id, name: canvas.name }
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not create the canvas. ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(`Rosco: could not create the canvas. ${(err as Error).message}`)
       return undefined
     }
   }
@@ -87,74 +87,74 @@ export function activate(context: vscode.ExtensionContext): void {
   const command = (id: string, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(vscode.commands.registerCommand(id, run))
 
-  command('doop.signIn', () => auth.signIn())
-  command('doop.useAgentKey', () => auth.useAgentKey())
-  command('doop.signOut', async () => {
+  command('rosco.signIn', () => auth.signIn())
+  command('rosco.useAgentKey', () => auth.useAgentKey())
+  command('rosco.signOut', async () => {
     await auth.signOut()
     void vscode.window.showInformationMessage(
-      "Doop: signed out. The editor's agent key was removed, so agents you connected with it are signed out too.",
+      "Rosco: signed out. The editor's agent key was removed, so agents you connected with it are signed out too.",
     )
   })
-  command('doop.refresh', () => tree.refresh())
-  command('doop.newCanvas', async () => {
+  command('rosco.refresh', () => tree.refresh())
+  command('rosco.newCanvas', async () => {
     const canvas = await newCanvas()
     if (canvas) await panels.show(canvas)
   })
-  command('doop.openCanvas', async (arg) => {
+  command('rosco.openCanvas', async (arg) => {
     const canvas = arg ? canvasOf(arg) : await pickCanvas()
     if (canvas) await panels.show(canvas)
   })
-  command('doop.openCanvasUrl', async () => {
+  command('rosco.openCanvasUrl', async () => {
     const input = await vscode.window.showInputBox({
-      title: 'Open a Doop canvas',
+      title: 'Open a Rosco canvas',
       prompt: 'Paste a canvas link',
       placeHolder: `${serverUrl()}/c/…`,
-      validateInput: (value) => (canvasIdFrom(value) ? null : 'Not a Doop canvas link'),
+      validateInput: (value) => (canvasIdFrom(value) ? null : 'Not a Rosco canvas link'),
     })
     const id = input ? canvasIdFrom(input) : null
     if (!id) return
     const known = tree.list().find((canvas) => canvas.id === id)
-    await panels.show({ id, name: known?.name ?? 'Doop canvas' })
+    await panels.show({ id, name: known?.name ?? 'Rosco canvas' })
   })
-  command('doop.openInBrowser', (arg) => {
+  command('rosco.openInBrowser', (arg) => {
     const canvas = canvasOf(arg)
     if (canvas) void vscode.env.openExternal(vscode.Uri.parse(canvasUrl(canvas.id)))
   })
-  command('doop.openDoop', () => vscode.env.openExternal(vscode.Uri.parse(serverUrl())))
-  command('doop.copyLink', async (arg) => {
+  command('rosco.openRosco', () => vscode.env.openExternal(vscode.Uri.parse(serverUrl())))
+  command('rosco.copyLink', async (arg) => {
     const canvas = canvasOf(arg)
     if (!canvas) return
     await vscode.env.clipboard.writeText(canvasUrl(canvas.id))
-    void vscode.window.setStatusBarMessage('Doop: link copied', 2500)
+    void vscode.window.setStatusBarMessage('Rosco: link copied', 2500)
   })
-  command('doop.copyAgentPrompt', async (arg) => {
+  command('rosco.copyAgentPrompt', async (arg) => {
     const canvas = canvasOf(arg)
     if (!canvas) return
     await vscode.env.clipboard.writeText(agentPrompt(canvas))
     void vscode.window.showInformationMessage(
-      'Doop: a prompt naming this canvas is on your clipboard. Paste it into your agent and finish the sentence.',
+      'Rosco: a prompt naming this canvas is on your clipboard. Paste it into your agent and finish the sentence.',
     )
   })
-  command('doop.reloadCanvas', () => panels.reload())
-  command('doop.connectAgents', () => connectAgents(auth))
+  command('rosco.reloadCanvas', () => panels.reload())
+  command('rosco.connectAgents', () => connectAgents(auth))
 
   context.subscriptions.push(
     log,
     status,
     vscode.window.registerUriHandler(auth),
-    vscode.window.registerTreeDataProvider('doop.canvases', tree),
+    vscode.window.registerTreeDataProvider('rosco.canvases', tree),
     vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, panels),
-    vscode.lm.registerMcpServerDefinitionProvider('doop.mcp', mcp),
+    vscode.lm.registerMcpServerDefinitionProvider('rosco.mcp', mcp),
     auth.onDidChange(() => {
       void sync()
       void panels.reloadAll()
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('doop.serverUrl')) {
+      if (event.affectsConfiguration('rosco.serverUrl')) {
         panels.closeAll()
         auth.serverChanged()
       }
-      if (event.affectsConfiguration('doop.registerMcpServer')) mcp.refresh()
+      if (event.affectsConfiguration('rosco.registerMcpServer')) mcp.refresh()
     }),
   )
   void sync()

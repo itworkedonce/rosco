@@ -105,7 +105,7 @@ function scanStylesheet(css: string, issues: TokenLintIssue[], availableHint: st
   while ((match = blockRe.exec(cleaned)) !== null) {
     const selector = match[1]!.trim()
     const body = match[2]!
-    const isTokenDefBlock = /^:root\b|\[data-(?:doop-)?theme\b/i.test(selector)
+    const isTokenDefBlock = /^:root\b|\[data-(?:rosco-)?theme\b/i.test(selector)
     checkDeclarations(body, issues, availableHint, isTokenDefBlock)
   }
 }
@@ -154,7 +154,7 @@ export function checkTokens(
 
       const tag = child.tagName.toLowerCase()
       if (tag === 'style') {
-        const isEngineTokens = child.attrs.some((a) => a.name.toLowerCase() === 'data-doop-tokens')
+        const isEngineTokens = child.attrs.some((a) => a.name.toLowerCase() === 'data-rosco-tokens')
         if (!isEngineTokens) {
           let cssText = ''
           for (const c of child.childNodes) {

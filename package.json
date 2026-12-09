@@ -1,5 +1,5 @@
 {
-  "name": "doop",
+  "name": "rosco",
   "version": "0.16.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,10 @@
     "sync:data": "bun packages/design-engine/src/cli-sync.ts",
     "start": "NODE_ENV=production bun server/index.ts",
     "typecheck": "tsc --noEmit",
+    "check:contract": "bun scripts/check-contract.ts",
     "test": "vitest run",
     "test:linux": "sh scripts/test-linux.sh",
-    "lint": "oxlint --type-aware --deny-warnings . && eslint . --max-warnings 0",
+    "lint": "bun run check:contract && oxlint --type-aware --deny-warnings . && eslint . --max-warnings 0",
     "lint:fix": "oxlint --type-aware --deny-warnings --fix . && eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

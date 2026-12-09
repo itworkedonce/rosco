@@ -847,7 +847,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "doopblitz"
+name = "roscoblitz"
 version = "0.1.0"
 dependencies = [
  "anyrender",

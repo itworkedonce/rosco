@@ -25,9 +25,9 @@ const ID_LENGTH = 6
 const MAX_COMPONENT_DEPTH = 16
 
 export interface ExpandComponentsOptions {
-  /** When true, stamps `data-doop-instance`, `data-doop-rev`, `data-doop-props`, and `data-doop-id`. */
+  /** When true, stamps `data-rosco-instance`, `data-rosco-rev`, `data-rosco-props`, and `data-rosco-id`. */
   stampInstances?: boolean
-  /** Attribute used on hoisted `<style>` tags in `<head>` (defaults to `data-doop-component`). */
+  /** Attribute used on hoisted `<style>` tags in `<head>` (defaults to `data-rosco-component`). */
   cssAttr?: string
   /** Optional revision lookup per component slug (used when `stampInstances` is true). */
   revs?: ReadonlyMap<string, number>
@@ -113,7 +113,7 @@ function findOrCreateHead(doc: DefaultTreeAdapterTypes.Document): DefaultTreeAda
   return head
 }
 
-function hashToDoopId(input: string): string {
+function hashToRoscoId(input: string): string {
   const digest = createHash('sha256').update(input, 'utf8').digest()
   let out = ''
   for (let i = 0; i < ID_LENGTH; i++) {
@@ -142,14 +142,14 @@ function walkBodyElements(
   visitChildren(root, 'body')
 }
 
-function computeBodyDoopIds(
+function computeBodyRoscoIds(
   doc: DefaultTreeAdapterTypes.Document,
   mutate: boolean,
 ): Map<string, DefaultTreeAdapterTypes.Element> {
   const body = findBody(doc) ?? doc
   const authoredIds = new Set<string>()
   walkBodyElements(body, (el) => {
-    const existing = getAttr(el, 'data-doop-id')
+    const existing = getAttr(el, 'data-rosco-id')
     if (existing) authoredIds.add(existing)
   })
 
@@ -157,37 +157,37 @@ function computeBodyDoopIds(
   const idMap = new Map<string, DefaultTreeAdapterTypes.Element>()
 
   walkBodyElements(body, (el, structuralPath) => {
-    const existing = getAttr(el, 'data-doop-id')
+    const existing = getAttr(el, 'data-rosco-id')
     if (existing) {
       if (!idMap.has(existing)) idMap.set(existing, el)
       return
     }
     let attempt = 0
-    let candidate = hashToDoopId(structuralPath)
+    let candidate = hashToRoscoId(structuralPath)
     while (usedIds.has(candidate)) {
       attempt += 1
-      candidate = hashToDoopId(`${structuralPath}#${attempt}`)
+      candidate = hashToRoscoId(`${structuralPath}#${attempt}`)
     }
     usedIds.add(candidate)
-    if (mutate) setAttr(el, 'data-doop-id', candidate)
+    if (mutate) setAttr(el, 'data-rosco-id', candidate)
     idMap.set(candidate, el)
   })
 
   return idMap
 }
 
-/** Map every element inside `<body>` (excluding `<script>`/`<style>`) to its deterministic `data-doop-id` without mutating the AST. */
-export function indexElementsByDoopId(
+/** Map every element inside `<body>` (excluding `<script>`/`<style>`) to its deterministic `data-rosco-id` without mutating the AST. */
+export function indexElementsByRoscoId(
   doc: DefaultTreeAdapterTypes.Document,
 ): Map<string, DefaultTreeAdapterTypes.Element> {
-  return computeBodyDoopIds(doc, false)
+  return computeBodyRoscoIds(doc, false)
 }
 
-/** Stamp deterministic `data-doop-id` attributes on every element inside `<body>` (excluding `<script>`/`<style>`), preserving authored IDs. */
+/** Stamp deterministic `data-rosco-id` attributes on every element inside `<body>` (excluding `<script>`/`<style>`), preserving authored IDs. */
 export function stampDeterministicIds(
   doc: DefaultTreeAdapterTypes.Document,
 ): Map<string, DefaultTreeAdapterTypes.Element> {
-  return computeBodyDoopIds(doc, true)
+  return computeBodyRoscoIds(doc, true)
 }
 
 function getComponentHtml(
@@ -201,7 +201,7 @@ function getComponentHtml(
   return Object.prototype.hasOwnProperty.call(record, tagName) ? record[tagName] : undefined
 }
 
-const DOOP_USE_RESERVED_ATTRS = new Set(['component', 'id', 'class', 'style', 'slot', 'overrides'])
+const ROSCO_USE_RESERVED_ATTRS = new Set(['component', 'id', 'class', 'style', 'slot', 'overrides'])
 
 function cloneAstNode(
   node: DefaultTreeAdapterTypes.ChildNode,
@@ -287,9 +287,9 @@ function distributeSlots(
       i += replacement.length - 1
       continue
     }
-    const doopSlotName = getAttr(child, SLOT_ATTR)
-    if (doopSlotName) {
-      const projected = doopSlotName === 'default' ? defaultNodes : namedSlots.get(doopSlotName)
+    const roscoSlotName = getAttr(child, SLOT_ATTR)
+    if (roscoSlotName) {
+      const projected = roscoSlotName === 'default' ? defaultNodes : namedSlots.get(roscoSlotName)
       if (projected && hasMeaningfulSlotContent(projected)) {
         child.childNodes = projected.map((n) => cloneAstNode(n, child))
       }
@@ -362,7 +362,7 @@ function extractStylesAndStripShadow(fragment: DefaultTreeAdapterTypes.DocumentF
     for (const node of nodes) {
       if (node.nodeName === '#comment') {
         const commentData = (node as DefaultTreeAdapterTypes.CommentNode).data.trim()
-        if (commentData.startsWith('doop:component:')) continue
+        if (commentData.startsWith('rosco:component:')) continue
       }
       if (isElementNode(node)) {
         const tag = node.tagName.toLowerCase()
@@ -392,7 +392,7 @@ const BARE_SCOPE_RE = /@scope\s*\{/g
 
 /** Class stamped on an expanded root so hoisted prelude-less `@scope { ... }` rules keep targeting it. */
 function componentScopeClass(tag: string): string {
-  return `doop-comp-${tag.replace(/[^a-z0-9_-]/gi, '-')}`
+  return `rosco-comp-${tag.replace(/[^a-z0-9_-]/gi, '-')}`
 }
 
 /* A prelude-less `@scope { }` scopes to the `<style>` element's parent. Hoisted
@@ -402,14 +402,14 @@ function anchorBareScopes(css: string, tag: string): string {
   return css.replace(BARE_SCOPE_RE, `@scope (.${componentScopeClass(tag)}) {`)
 }
 
-/** Expand custom component tags (`<ds-card>`) and `<doop-use component="...">` inline using flat `@scope` CSS and `<slot>` projection. */
+/** Expand custom component tags (`<ds-card>`) and `<rosco-use component="...">` inline using flat `@scope` CSS and `<slot>` projection. */
 export function expandFlatComponents(
   doc: DefaultTreeAdapterTypes.Document,
   components: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
   options: ExpandComponentsOptions = {},
 ): boolean {
   const hoistedStyles = new Map<string, string>()
-  const cssAttr = options.cssAttr ?? 'data-doop-component'
+  const cssAttr = options.cssAttr ?? 'data-rosco-component'
   let expandedAny = false
 
   const expandParent = (parent: DefaultTreeAdapterTypes.ParentNode, depth: number): void => {
@@ -420,8 +420,8 @@ export function expandFlatComponents(
       if (!isElementNode(child)) continue
 
       const rawTag = child.tagName.toLowerCase()
-      const isDoopUse = rawTag === 'doop-use'
-      const compTag = isDoopUse ? (getAttr(child, 'component')?.trim().toLowerCase() ?? '') : rawTag
+      const isRoscoUse = rawTag === 'rosco-use'
+      const compTag = isRoscoUse ? (getAttr(child, 'component')?.trim().toLowerCase() ?? '') : rawTag
       const componentHtml = compTag ? getComponentHtml(components, compTag) : undefined
 
       if (componentHtml !== undefined) {
@@ -453,7 +453,7 @@ export function expandFlatComponents(
         const props: Record<string, string> = {}
         for (const attr of child.attrs) {
           const lower = attr.name.toLowerCase()
-          if (DOOP_USE_RESERVED_ATTRS.has(lower) || lower.startsWith('data-doop-')) continue
+          if (ROSCO_USE_RESERVED_ATTRS.has(lower) || lower.startsWith('data-rosco-')) continue
           props[toPropName(attr.name)] = attr.value
         }
 
@@ -462,15 +462,15 @@ export function expandFlatComponents(
           mergeHostAttributes(
             child,
             rootEl,
-            isDoopUse
+            isRoscoUse
               ? new Set([
                   'component',
                   ...Object.keys(props),
                   ...child.attrs
                     .filter(
                       (a) =>
-                        !DOOP_USE_RESERVED_ATTRS.has(a.name.toLowerCase()) &&
-                        !a.name.toLowerCase().startsWith('data-doop-'),
+                        !ROSCO_USE_RESERVED_ATTRS.has(a.name.toLowerCase()) &&
+                        !a.name.toLowerCase().startsWith('data-rosco-'),
                     )
                     .map((a) => a.name.toLowerCase()),
                 ])
@@ -483,8 +483,8 @@ export function expandFlatComponents(
           }
           if (options.stampInstances) {
             setAttr(rootEl, INSTANCE_ATTR, compTag)
-            if (options.makeInstanceId && !getAttr(rootEl, 'data-doop-id')) {
-              setAttr(rootEl, 'data-doop-id', options.makeInstanceId())
+            if (options.makeInstanceId && !getAttr(rootEl, 'data-rosco-id')) {
+              setAttr(rootEl, 'data-rosco-id', options.makeInstanceId())
             }
             const rev = options.revs?.get(compTag)
             if (rev !== undefined) setAttr(rootEl, REV_ATTR, String(rev))
@@ -584,8 +584,8 @@ function injectOrReplaceTokensStyle(head: DefaultTreeAdapterTypes.Element, token
       nodeName: 'style',
       tagName: 'style',
       attrs: [
-        { name: 'id', value: 'doop-tokens' },
-        { name: 'data-doop-tokens', value: '' },
+        { name: 'id', value: 'rosco-tokens' },
+        { name: 'data-rosco-tokens', value: '' },
       ],
       namespaceURI: parse5.html.NS.HTML,
       parentNode: head,
@@ -601,8 +601,8 @@ function injectOrReplaceTokensStyle(head: DefaultTreeAdapterTypes.Element, token
 
   for (const child of head.childNodes) {
     if (!isElementNode(child)) continue
-    if (child.tagName.toLowerCase() === 'style' && getAttr(child, 'data-doop-tokens') !== null) {
-      setAttr(child, 'id', 'doop-tokens')
+    if (child.tagName.toLowerCase() === 'style' && getAttr(child, 'data-rosco-tokens') !== null) {
+      setAttr(child, 'id', 'rosco-tokens')
       child.childNodes = [{ nodeName: '#text', value: `\n${tokensCss}\n`, parentNode: child }]
       return
     }
@@ -655,18 +655,18 @@ function buildLiveWsScript(frameId: string): string {
           window.morphdom(document.head, doc.head, {
             childrenOnly: true,
             onBeforeNodeDiscarded: (node) => {
-              if (node.nodeType === 1 && node.hasAttribute && (node.hasAttribute('data-v-edit') || node.hasAttribute('data-doop-preview-runtime'))) return false;
+              if (node.nodeType === 1 && node.hasAttribute && (node.hasAttribute('data-v-edit') || node.hasAttribute('data-rosco-preview-runtime'))) return false;
               return true;
             }
           });
           window.morphdom(document.body, doc.body, {
             childrenOnly: true,
             onBeforeNodeDiscarded: (node) => {
-              if (node.nodeType === 1 && node.hasAttribute && (node.hasAttribute('data-v-boot') || node.hasAttribute('data-doop-morphdom') || node.hasAttribute('data-doop-preview-runtime'))) return false;
+              if (node.nodeType === 1 && node.hasAttribute && (node.hasAttribute('data-v-boot') || node.hasAttribute('data-rosco-morphdom') || node.hasAttribute('data-rosco-preview-runtime'))) return false;
               return true;
             },
             onBeforeElUpdated: (fromEl) => {
-              if (fromEl.tagName === 'SCRIPT' && (fromEl.hasAttribute('data-v-boot') || fromEl.hasAttribute('data-doop-morphdom') || fromEl.hasAttribute('data-doop-preview-runtime'))) return false;
+              if (fromEl.tagName === 'SCRIPT' && (fromEl.hasAttribute('data-v-boot') || fromEl.hasAttribute('data-rosco-morphdom') || fromEl.hasAttribute('data-rosco-preview-runtime'))) return false;
               return true;
             }
           });
@@ -693,7 +693,7 @@ function injectOrReplaceSessionOverrideStyle(head: DefaultTreeAdapterTypes.Eleme
     if (
       isElementNode(child) &&
       child.tagName.toLowerCase() === 'style' &&
-      getAttr(child, 'data-doop-session-overrides') !== null
+      getAttr(child, 'data-rosco-session-overrides') !== null
     ) {
       if (!trimmed) {
         head.childNodes.splice(i, 1)
@@ -710,8 +710,8 @@ function injectOrReplaceSessionOverrideStyle(head: DefaultTreeAdapterTypes.Eleme
     nodeName: 'style',
     tagName: 'style',
     attrs: [
-      { name: 'id', value: 'doop-session-overrides' },
-      { name: 'data-doop-session-overrides', value: '' },
+      { name: 'id', value: 'rosco-session-overrides' },
+      { name: 'data-rosco-session-overrides', value: '' },
     ],
     namespaceURI: parse5.html.NS.HTML,
     parentNode: head,
@@ -724,7 +724,7 @@ function injectOrReplaceSessionOverrideStyle(head: DefaultTreeAdapterTypes.Eleme
   })
 
   const tokenIdx = head.childNodes.findIndex(
-    (c) => isElementNode(c) && c.tagName.toLowerCase() === 'style' && getAttr(c, 'data-doop-tokens') !== null,
+    (c) => isElementNode(c) && c.tagName.toLowerCase() === 'style' && getAttr(c, 'data-rosco-tokens') !== null,
   )
   if (tokenIdx !== -1) {
     head.childNodes.splice(tokenIdx + 1, 0, styleEl)
@@ -880,7 +880,7 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
   if (includeRuntime) {
     targetBody.childNodes.push(
       createScriptEl(targetBody, [
-        { name: 'data-doop-morphdom', value: '' },
+        { name: 'data-rosco-morphdom', value: '' },
         { name: 'src', value: '/_preview/morphdom.js' },
       ]),
     )
@@ -893,7 +893,7 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
   } else if (includeLiveWs) {
     targetBody.childNodes.push(
       createScriptEl(targetBody, [
-        { name: 'data-doop-morphdom', value: '' },
+        { name: 'data-rosco-morphdom', value: '' },
         { name: 'src', value: '/_preview/morphdom.js' },
       ]),
     )
@@ -901,7 +901,7 @@ export function renderPreviewDocument(options: RenderPreviewOptions): string {
 
   if (includeLiveWs) {
     targetBody.childNodes.push(
-      createScriptEl(targetBody, [{ name: 'data-doop-preview-runtime', value: '' }], buildLiveWsScript(frameId)),
+      createScriptEl(targetBody, [{ name: 'data-rosco-preview-runtime', value: '' }], buildLiveWsScript(frameId)),
     )
   }
 
@@ -988,9 +988,9 @@ function rewriteDocumentAssets(
 
 /**
  * Render a self-contained standalone HTML document for offline export:
- * expands `<doop-use>` and custom components (including slots & `@scope` CSS),
+ * expands `<rosco-use>` and custom components (including slots & `@scope` CSS),
  * removes broken `tokens.css` `<link>` tags, inlines full `tokens.css` (including
- * `/* @doop-fonts:start *\/ ... /* @doop-fonts:end *\/`), and resolves local assets/fonts.
+ * `/* @rosco-fonts:start *\/ ... /* @rosco-fonts:end *\/`), and resolves local assets/fonts.
  */
 export function renderStandaloneDocument(options: RenderStandaloneOptions): string {
   const { html, tokensCss, sessionOverrideCss, components, googleFonts, customFonts, resolveAssetDataUri } = options

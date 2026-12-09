@@ -40,7 +40,7 @@ const FRAME: Frame = {
 /* These tests go through the real system clipboard. On macOS headless Chromium
    shares the OS pasteboard with everything else on the machine and its reads
    race its writes, so the file is skipped there unless asked for. */
-const CLIPBOARD_IS_RELIABLE = process.platform !== 'darwin' || !!process.env.DOOP_CLIPBOARD_TESTS
+const CLIPBOARD_IS_RELIABLE = process.platform !== 'darwin' || !!process.env.ROSCO_CLIPBOARD_TESTS
 
 describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard shortcuts', { timeout: 20_000 }, () => {
   const pages = pagePerTest({ permissions: ['clipboard-read', 'clipboard-sanitized-write'] })
@@ -104,9 +104,9 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
 
   /* a double-click on text opens it for editing */
   async function editText() {
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     const inner = await doc.$eval('h1', (el) => el.getBoundingClientRect().toJSON())
-    const outer = await page.$eval('iframe[data-doop-frame]', (el) => el.getBoundingClientRect().toJSON())
+    const outer = await page.$eval('iframe[data-rosco-frame]', (el) => el.getBoundingClientRect().toJSON())
     const zoom = outer.width / FRAME.width
     await page.mouse.click(outer.x + (inner.x + 5) * zoom, outer.y + (inner.y + 5) * zoom, { count: 2 })
     await doc.waitForSelector('[contenteditable]')
@@ -166,8 +166,8 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
       localStorage.clear()
       window.canvasClipboardHarness.seed([frame])
     }, FRAME)
-    await page.waitForSelector('iframe[data-doop-frame]')
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    await page.waitForSelector('iframe[data-rosco-frame]')
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     await doc.waitForSelector('#card')
     await page.evaluate(() => navigator.clipboard.writeText('external text'))
   })
@@ -182,7 +182,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
     await chord('c')
     await chord('v')
     await expect.poll(() => count('section')).toBe(2)
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     await doc.waitForSelector('#card-copy')
     expect(await count('#card-copy h1, #card-copy button')).toBe(2)
     expect(uploads).toBe(0)
@@ -256,7 +256,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
 
   it('copies through the element menu and pastes with the keyboard', async () => {
     await copyImage()
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     await doc.click('h1', { button: 'right' })
     await choose('Copy')
     await chord('v')
@@ -293,17 +293,17 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
   it('copies a locked element on cut and leaves it in place', async () => {
     await page.evaluate((frame) => {
       window.canvasClipboardHarness.seed([
-        { ...frame, html: frame.html.replace('id="card"', 'id="card" data-doop-locked="true"') },
+        { ...frame, html: frame.html.replace('id="card"', 'id="card" data-rosco-locked="true"') },
       ])
       window.canvasClipboardHarness.pick('#card')
     }, FRAME)
     await chord('x')
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('doop:clipboard:')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('rosco:clipboard:')
     expect(await count('section')).toBe(1)
   })
 
   it('cuts through the element menu', async () => {
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     await doc.click('h1', { button: 'right' })
     await choose('Cut')
     await expect.poll(() => count('h1')).toBe(0)
@@ -331,7 +331,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
         value: () => Promise.reject(new DOMException('Clipboard denied', 'NotAllowedError')),
       }),
     )
-    const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+    const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
     await doc.click('h1', { button: 'right' })
     await choose('Cut')
     await page.waitForFunction(() => window.canvasClipboardHarness.notice()?.includes('Couldn’t copy'))
@@ -344,7 +344,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
     await choose('Copy')
     /* the menu's copy writes the clipboard asynchronously: paste once the
        token has replaced the image, or the paste lands the image instead */
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('doop:clipboard:')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('rosco:clipboard:')
     await chord('v')
     await expect.poll(() => created.length).toBe(1)
     expect(created[0]).toMatchObject({ html: HTML, width: 400, height: 300 })
@@ -373,7 +373,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
     )
     if (kind === 'frame') await clickFrameTitle('right')
     else {
-      const doc = (await (await page.$('iframe[data-doop-frame]'))!.contentFrame())!
+      const doc = (await (await page.$('iframe[data-rosco-frame]'))!.contentFrame())!
       await doc.click('#other', { button: 'right' })
     }
     await choose('Copy')
@@ -450,7 +450,7 @@ describe.skipIf(!findBrowserPath() || !CLIPBOARD_IS_RELIABLE)('canvas clipboard 
               ...frame,
               locked: lock === 'frame',
               html:
-                lock === 'element' ? frame.html.replace('id="card"', 'id="card" data-doop-locked="true"') : frame.html,
+                lock === 'element' ? frame.html.replace('id="card"', 'id="card" data-rosco-locked="true"') : frame.html,
             },
           ],
           lock === 'view' ? 'view' : 'edit',

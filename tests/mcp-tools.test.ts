@@ -18,14 +18,14 @@ interface ToolInputSchema {
 describe('MCP server info', () => {
   it('reports the running release as its version', async () => {
     const server = buildMcpServer('Test Owner', 'test-owner-id')
-    const client = new Client({ name: 'doop-version-test', version: '1.0.0' })
+    const client = new Client({ name: 'rosco-version-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
 
     await server.connect(serverTransport)
     await client.connect(clientTransport)
 
     try {
-      expect(client.getServerVersion()).toEqual({ name: 'doop-canvas', version: packageJson.version })
+      expect(client.getServerVersion()).toEqual({ name: 'rosco-canvas', version: packageJson.version })
     } finally {
       await client.close()
     }
@@ -35,7 +35,7 @@ describe('MCP server info', () => {
 describe('MCP website tool contract', () => {
   it('separates read-only website viewing from editable webpage imports', async () => {
     const server = buildMcpServer('Test Owner', 'test-owner-id')
-    const client = new Client({ name: 'doop-tool-contract-test', version: '1.0.0' })
+    const client = new Client({ name: 'rosco-tool-contract-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
 
     await server.connect(serverTransport)
@@ -78,7 +78,7 @@ describe('MCP website tool contract', () => {
 describe('MCP generate_image tool contract', () => {
   it('scopes a generation to a canvas and lets the agent choose aspect and quality', async () => {
     const server = buildMcpServer('Test Owner', 'test-owner-id')
-    const client = new Client({ name: 'doop-tool-contract-test', version: '1.0.0' })
+    const client = new Client({ name: 'rosco-tool-contract-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
 
     await server.connect(serverTransport)
@@ -121,7 +121,7 @@ describe('save_decision length limit', () => {
      schema omits maxLength": the schema has to carry the limit the server enforces */
   it('states the server limit in the MCP schema', async () => {
     const server = buildMcpServer('Test Owner', 'test-owner-id')
-    const client = new Client({ name: 'doop-tool-contract-test', version: '1.0.0' })
+    const client = new Client({ name: 'rosco-tool-contract-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)
@@ -393,7 +393,7 @@ it.each([
 describe('MCP ChatGPT app contract', () => {
   async function connected(clientName?: string) {
     const server = buildMcpServer('Test Owner', 'test-owner-id', clientName)
-    const client = new Client({ name: 'doop-chatgpt-contract-test', version: '1.0.0' })
+    const client = new Client({ name: 'rosco-chatgpt-contract-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)
@@ -441,11 +441,11 @@ describe('MCP ChatGPT app contract', () => {
   it.each([
     undefined,
     'pi',
-    'pi-mcp-doop',
+    'pi-mcp-rosco',
     'codex-mcp-client',
     'openai-mcp (Codex)',
     'claude-code',
-    'Claude Code (doop)',
+    'Claude Code (rosco)',
   ])('offers %s no preview card', async (clientName) => {
     const { client, close } = await connected(clientName)
     try {
@@ -517,9 +517,9 @@ describe('MCP ChatGPT app contract', () => {
       /* retired URIs stay served for chats that still hold them */
       expect(resources.map((r) => r.uri)).toEqual(
         expect.arrayContaining([
-          'ui://doop/frame-preview-1.html',
-          'ui://doop/frame-preview-2.html',
-          'ui://doop/frame-preview-3.html',
+          'ui://rosco/frame-preview-1.html',
+          'ui://rosco/frame-preview-2.html',
+          'ui://rosco/frame-preview-3.html',
         ]),
       )
       expect(html.text).toContain('class="retry"')

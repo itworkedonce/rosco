@@ -1,16 +1,16 @@
 {
-  "name": "doop",
+  "name": "rosco",
   "owner": {
-    "name": "Doop"
+    "name": "Rosco"
   },
   "metadata": {
-    "description": "Design together with humans and AI agents on Doop."
+    "description": "Design together with humans and AI agents on Rosco."
   },
   "plugins": [
     {
-      "name": "doop",
+      "name": "rosco",
       "source": "./cursor-plugin",
-      "description": "Create and edit HTML designs on a shared Doop canvas."
+      "description": "Create and edit HTML designs on a shared Rosco canvas."
     }
   ]
 }

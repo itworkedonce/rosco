@@ -18,7 +18,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     page = await pages.open()
     await page.goto(fixtureUrl('frameReplay.html'))
     await page.waitForFunction(() =>
-      (window as unknown as Fixture).messages?.some((m) => m.type === 'doop:frame-ready'),
+      (window as unknown as Fixture).messages?.some((m) => m.type === 'rosco:frame-ready'),
     )
     frame = page.frames().find((f) => f !== page.mainFrame())!
   })
@@ -30,11 +30,11 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     )
   }
   async function render(html: string) {
-    await send({ type: 'doop:html', html, reqId: 'render' })
+    await send({ type: 'rosco:html', html, reqId: 'render' })
     await frame.waitForSelector('#text')
-    await send({ type: 'doop:edit', on: true, x: 20, y: 20 })
+    await send({ type: 'rosco:edit', on: true, x: 20, y: 20 })
     await frame.waitForSelector('#text[contenteditable]')
-    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:text-state'))
+    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:text-state'))
   }
   async function select(start: number, end: number) {
     await page.evaluate(() => {
@@ -52,17 +52,17 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     )
     await frame.waitForFunction(() => getSelection()!.toString().length > 0)
     // Wait for the selectionchange message before acting from the parent.
-    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:text-state'))
+    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:text-state'))
   }
   async function format(command: TextFormatCommand) {
     await page.evaluate(() => {
       ;(window as unknown as Fixture).messages = []
     })
-    await send({ type: 'doop:text-format', command })
-    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:edited'))
+    await send({ type: 'rosco:text-format', command })
+    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:edited'))
   }
   let nextReq = 0
-  async function ask(type: 'doop:style' | 'doop:inspect', payload: Record<string, unknown>) {
+  async function ask(type: 'rosco:style' | 'rosco:inspect', payload: Record<string, unknown>) {
     const reqId = `req-${++nextReq}`
     await send({ ...payload, type, reqId })
     await page.waitForFunction(
@@ -72,11 +72,11 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     )
     return page.evaluate((reqId) => (window as unknown as Fixture).messages.find((m) => m.reqId === reqId)!.info, reqId)
   }
-  const style = (styles: StylePatch) => ask('doop:style', { selector: '#text', styles })
-  const inspect = () => ask('doop:inspect', { selector: '#text' })
+  const style = (styles: StylePatch) => ask('rosco:style', { selector: '#text', styles })
+  const inspect = () => ask('rosco:inspect', { selector: '#text' })
   async function savedHtml() {
     return page.evaluate(
-      () => (window as unknown as Fixture).messages.filter((m) => m.type === 'doop:edited').at(-1)!.html!,
+      () => (window as unknown as Fixture).messages.filter((m) => m.type === 'rosco:edited').at(-1)!.html!,
     )
   }
 
@@ -109,20 +109,20 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
 
   it('scrolls to the spot a ⌘-clicked #link names, and to the top for a bare #', async () => {
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html: '<div style="height:2000px">Top</div><h2 id="pricing">Pricing</h2><div style="height:2000px"></div>',
       reqId: 'render',
     })
     await frame.waitForSelector('#pricing')
-    await send({ type: 'doop:anchor', id: 'pricing' })
+    await send({ type: 'rosco:anchor', id: 'pricing' })
     await frame.waitForFunction(() => Math.abs(document.querySelector('#pricing')!.getBoundingClientRect().top) < 2)
-    await send({ type: 'doop:anchor', id: '' })
+    await send({ type: 'rosco:anchor', id: '' })
     await frame.waitForFunction(() => scrollY === 0)
     // an element named top wins over the top of the document, as in a browser
     await frame.evaluate(() => {
       document.querySelector('#pricing')!.id = 'top'
     })
-    await send({ type: 'doop:anchor', id: 'top' })
+    await send({ type: 'rosco:anchor', id: 'top' })
     await frame.waitForFunction(() => Math.abs(document.querySelector('#top')!.getBoundingClientRect().top) < 2)
   })
 
@@ -134,7 +134,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     const box = (await (await frame.frameElement())!.boundingBox())!
     await page.mouse.click(box.x + 20, box.y + 110)
     await frame.waitForFunction(() => !document.querySelector('style[data-v-edit]'))
-    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:edit-esc'))
+    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:edit-esc'))
     expect(await frame.$('[contenteditable]')).toBeNull()
   })
 
@@ -152,14 +152,14 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(await frame.$('style[data-v-edit]')).not.toBeNull()
     expect(
-      await page.evaluate(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:edit-esc')),
+      await page.evaluate(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:edit-esc')),
     ).toBe(false)
   })
 
   it("wears the canvas's cursor outside a text edit, and its own while editing", async () => {
     const cursor = (selector: string) => frame.$eval(selector, (el) => getComputedStyle(el).cursor)
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html: '<p id="text">Read <a id="link" href="https://example.com">the docs</a></p><button id="cta" style="cursor:pointer">Go</button>',
       reqId: 'render',
     })
@@ -168,25 +168,25 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     expect([await cursor('#link'), await cursor('#cta')]).toEqual(['pointer', 'pointer'])
 
     // on the canvas a link's hand must not show through the shield
-    await send({ type: 'doop:cursor', cursor: 'default' })
+    await send({ type: 'rosco:cursor', cursor: 'default' })
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#link')!).cursor === 'default')
     expect(await cursor('#cta')).toBe('default')
 
-    await send({ type: 'doop:edit', on: true, x: 20, y: 20 })
+    await send({ type: 'rosco:edit', on: true, x: 20, y: 20 })
     await frame.waitForSelector('#text[contenteditable]')
     // a click on the link places the caret, so it shows the text cursor
     expect([await cursor('#link'), await cursor('#cta')]).toEqual(['text', 'pointer'])
 
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('style[data-v-edit]'))
     expect([await cursor('#link'), await cursor('#cta')]).toEqual(['default', 'default'])
     expect(await savedHtml()).not.toContain('cursor:default')
 
     // the chord held over a link: the canvas asks for the hand
-    await send({ type: 'doop:cursor', cursor: 'pointer' })
+    await send({ type: 'rosco:cursor', cursor: 'pointer' })
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#cta')!).cursor === 'pointer')
     // anything that could add a rule is refused, putting the design's cursors back
-    await send({ type: 'doop:cursor', cursor: 'default}body{display:none' })
+    await send({ type: 'rosco:cursor', cursor: 'default}body{display:none' })
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#link')!).cursor === 'pointer')
     expect(await frame.$eval('body', (el) => getComputedStyle(el).display)).toBe('block')
   })
@@ -196,13 +196,13 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     await format('insertUnorderedList')
     expect(await frame.$$eval('#text li', (items) => items.map((li) => li.textContent))).toEqual(['One', 'Two'])
     const html = await savedHtml()
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('[contenteditable]'))
     expect(await frame.$('div#text ul')).not.toBeNull()
-    await send({ type: 'doop:html', html, reqId: 'reload' })
+    await send({ type: 'rosco:html', html, reqId: 'reload' })
     await frame.waitForSelector('div#text ul')
     expect(await frame.$$eval('#text li', (items) => items.map((li) => li.textContent))).toEqual(['One', 'Two'])
-    await send({ type: 'doop:edit', on: true, x: 50, y: 20 })
+    await send({ type: 'rosco:edit', on: true, x: 50, y: 20 })
     await frame.waitForSelector('#text[contenteditable]')
     await format('insertOrderedList')
     expect(await frame.$('#text ol')).not.toBeNull()
@@ -212,7 +212,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
 
   it('preserves existing list styling when applying inline formatting', async () => {
     await render(
-      '<div id="text" data-doop-text style="margin:0;font:24px Arial"><ul style="list-style:square;margin:0;padding-left:20px"><li>Hello</li></ul></div>',
+      '<div id="text" data-rosco-text style="margin:0;font:24px Arial"><ul style="list-style:square;margin:0;padding-left:20px"><li>Hello</li></ul></div>',
     )
     await format('bold')
     expect(await frame.$eval('#text ul', (el) => getComputedStyle(el).listStyleType)).toBe('square')
@@ -256,14 +256,16 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     // The list is saved as one discrete edit, not left to the typing debounce.
     await page.waitForFunction(
       (tag) =>
-        (window as unknown as Fixture).messages.some((m) => m.type === 'doop:edited' && m.html?.includes(`<${tag}`)),
+        (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:edited' && m.html?.includes(`<${tag}`)),
       {},
       tag,
     )
     // Past the typing debounce: the conversion was saved once, not again by the space that made it.
     await new Promise((resolve) => setTimeout(resolve, 500))
     expect(
-      await page.evaluate(() => (window as unknown as Fixture).messages.filter((m) => m.type === 'doop:edited').length),
+      await page.evaluate(
+        () => (window as unknown as Fixture).messages.filter((m) => m.type === 'rosco:edited').length,
+      ),
     ).toBe(1)
     await page.keyboard.type('Two')
     expect(await frame.$$eval(`#text ${tag} li`, (items) => items.map((li) => li.textContent))).toEqual(['Two'])
@@ -328,11 +330,11 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
   })
 
   it('leaves a marker that takes in locked text alone', async () => {
-    await render('<p id="text" style="margin:0;font:24px Arial">One<br><span data-doop-locked>1</span><i>.</i></p>')
+    await render('<p id="text" style="margin:0;font:24px Arial">One<br><span data-rosco-locked>1</span><i>.</i></p>')
     await caretAtEnd('#text i')
     await page.keyboard.type(' x')
     expect(await frame.$('#text ol')).toBeNull()
-    expect(await frame.$eval('#text [data-doop-locked]', (el) => el.textContent)).toBe('1')
+    expect(await frame.$eval('#text [data-rosco-locked]', (el) => el.textContent)).toBe('1')
   })
 
   it('leaves a marker in a text root inside a list item as text', async () => {
@@ -395,7 +397,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     expect(await frame.$$eval('#text span', (runs) => runs.map((r) => r.getAttribute('style')))).toEqual([
       'font-size: 32px; color: rgb(255, 0, 0);',
     ])
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('[contenteditable]'))
     expect(await inspect()).toMatchObject({ hasText: true, textMixed: { fontSize: true, color: true } })
     await expect.poll(savedHtml).toContain('<span style="font-size: 32px; color: rgb(255, 0, 0);">Hello</span> world')
@@ -419,21 +421,21 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     await render('<p id="text" style="margin:0;font:24px Arial;white-space:pre-wrap">One\nTwo</p>')
     await format('insertUnorderedList')
     expect(await inspect()).toMatchObject({ hasText: true, fontSize: 24 })
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('[contenteditable]'))
     expect(await inspect()).toMatchObject({ hasText: true, textMixed: {} })
   })
 
   it('formats whole layers from the canvas: a mixed layer becomes uniform, a uniform one toggles off', async () => {
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html: '<p id="text" style="margin:0;font:24px Arial">Hello <b>world</b></p><p>Keep</p>',
       reqId: 'render',
     })
     await frame.waitForSelector('#text')
     const formatLayers = async (selectors: string[], command: TextFormatCommand) => {
       const reqId = `layers-${++nextReq}`
-      await send({ type: 'doop:text-format', selectors, command, reqId })
+      await send({ type: 'rosco:text-format', selectors, command, reqId })
       await page.waitForFunction(
         (reqId) => (window as unknown as Fixture).messages.some((m) => m.reqId === reqId),
         {},
@@ -462,8 +464,8 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     ])
     expect(await frame.$$eval('li', (items) => items.map((li) => li.textContent))).toEqual(['Hello world', 'Keep'])
     // Locked layers and edits in progress are left alone.
-    await send({ type: 'doop:html', html: '<p id="text" data-doop-locked>Hello</p>', reqId: 'locked' })
-    await frame.waitForSelector('#text[data-doop-locked]')
+    await send({ type: 'rosco:html', html: '<p id="text" data-rosco-locked>Hello</p>', reqId: 'locked' })
+    await frame.waitForSelector('#text[data-rosco-locked]')
     expect((await formatLayers(['#text'], 'bold')).selectors).toEqual(['#text'])
     expect(await frame.$('#text b')).toBeNull()
   })
@@ -479,7 +481,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
       const text = document.querySelector('#text span')!.firstChild!
       getSelection()!.setBaseAndExtent(text, 0, text, 5)
     })
-    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'doop:text-state'))
+    await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.type === 'rosco:text-state'))
     await style({ 'font-size': '32px' })
     expect(await frame.$$eval('#text span', (runs) => runs.map((r) => r.getAttribute('style')))).toEqual([
       'font-family: Georgia; font-size: 32px;',
@@ -487,16 +489,16 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
   })
 
   it('takes the boldness of <b> runs along when a weight is set on the whole layer', async () => {
-    await render('<p id="text" style="margin:0;font:24px Arial">Hello <b data-doop-id="w">world</b></p>')
+    await render('<p id="text" style="margin:0;font:24px Arial">Hello <b data-rosco-id="w">world</b></p>')
     expect((await inspect())?.textMixed).toEqual({ fontWeight: true })
     await style({ 'font-weight': '400' })
-    expect(await frame.$eval('#text', (el) => el.innerHTML)).toBe('Hello <span data-doop-id="w">world</span>')
+    expect(await frame.$eval('#text', (el) => el.innerHTML)).toBe('Hello <span data-rosco-id="w">world</span>')
     expect((await inspect())?.textMixed).toEqual({})
   })
 
   it('copies the type of a layer formatted with ⌘B / ⌘I and pastes it over the formatting of another', async () => {
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html:
         '<p id="source" style="margin:0;font:24px Arial;text-decoration:underline"><b><i><s>Bold</s></i></b></p>' +
         '<p id="text" style="margin:0;font:16px Arial;background:red">Plain <b>and</b> <u>marked</u></p>',
@@ -505,7 +507,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     await frame.waitForSelector('#source')
     const reqId = `computed-${++nextReq}`
     await send({
-      type: 'doop:computed',
+      type: 'rosco:computed',
       selector: '#source',
       properties: ['font-weight', 'font-style', 'font-size', 'text-decoration-line'],
       fromTextRun: true,
@@ -533,7 +535,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
       'text-decoration-line': 'line-through underline',
     })
 
-    await ask('doop:style', {
+    await ask('rosco:style', {
       selector: '#text',
       styles: {
         'background-color': 'blue',
@@ -563,13 +565,13 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     // Nothing of the stand-in used to match the rule stays behind.
     expect(await frame.$eval('#text', (el) => el.children.length)).toBe(1)
 
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('[contenteditable]'))
     await render(html)
     await frame.waitForFunction(() => !document.querySelector('#text span'))
     await select(0, 5)
     const gesture = (phase: 'begin' | 'commit') =>
-      ask('doop:style-gesture' as 'doop:style', { selector: '#text', phase })
+      ask('rosco:style-gesture' as 'rosco:style', { selector: '#text', phase })
     await gesture('begin')
     await style({ 'font-size': '40px' })
     expect((await run())[1]).toBe('40px')
@@ -582,7 +584,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     await render('<p id="text" style="margin:0;font:24px Arial">Hello world</p>')
     await select(0, 5)
     const gesture = (phase: 'begin' | 'commit' | 'cancel') =>
-      ask('doop:style-gesture' as 'doop:style', { selector: '#text', phase })
+      ask('rosco:style-gesture' as 'rosco:style', { selector: '#text', phase })
     await gesture('begin')
     await style({ 'font-size': '30px' })
     await style({ 'font-size': '36px' })
@@ -592,10 +594,10 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     })
     await gesture('cancel')
     expect(await frame.$eval('#text', (el) => el.innerHTML)).toBe('Hello world')
-    await send({ type: 'doop:settle', reqId: 'settled' })
+    await send({ type: 'rosco:settle', reqId: 'settled' })
     await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.reqId === 'settled'))
     expect(
-      await page.evaluate(() => (window as unknown as Fixture).messages.filter((m) => m.type === 'doop:edited')),
+      await page.evaluate(() => (window as unknown as Fixture).messages.filter((m) => m.type === 'rosco:edited')),
     ).toEqual([])
     await select(0, 5)
     await gesture('begin')
@@ -612,10 +614,10 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
     })
     await page.keyboard.type('!')
     await select(0, 5)
-    await ask('doop:style-gesture' as 'doop:style', { selector: '#text', phase: 'begin' })
+    await ask('rosco:style-gesture' as 'rosco:style', { selector: '#text', phase: 'begin' })
     await style({ 'font-size': '36px' })
-    await ask('doop:style-gesture' as 'doop:style', { selector: '#text', phase: 'cancel' })
-    await send({ type: 'doop:settle', reqId: 'settled' })
+    await ask('rosco:style-gesture' as 'rosco:style', { selector: '#text', phase: 'cancel' })
+    await send({ type: 'rosco:settle', reqId: 'settled' })
     await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.reqId === 'settled'))
     await new Promise((r) => setTimeout(r, 500))
     const html = await savedHtml()
@@ -625,8 +627,8 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
 
   it('keeps editing scoped to the item when a list holds a locked item', async () => {
     await send({
-      type: 'doop:html',
-      html: '<ul><li id="text">Editable</li><li data-doop-locked>Locked</li></ul>',
+      type: 'rosco:html',
+      html: '<ul><li id="text">Editable</li><li data-rosco-locked>Locked</li></ul>',
       reqId: 'render',
     })
     await frame.waitForSelector('#text')
@@ -634,21 +636,21 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
       const r = el.getBoundingClientRect()
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
     })
-    await send({ type: 'doop:edit', on: true, x: item.x, y: item.y })
+    await send({ type: 'rosco:edit', on: true, x: item.x, y: item.y })
     await frame.waitForSelector('[contenteditable]')
     expect(await frame.$eval('[contenteditable]', (el) => el.id)).toBe('text')
   })
 
   it('answers every selector afresh when a retagged layer shifts its neighbours', async () => {
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html: '<p style="margin:0">One</p><div style="margin:0">Two</div>',
       reqId: 'render',
     })
     await frame.waitForSelector('div')
     const reqId = 'shift'
     await send({
-      type: 'doop:text-format',
+      type: 'rosco:text-format',
       selectors: ['body > p:nth-of-type(1)', 'body > div:nth-of-type(1)'],
       command: 'insertUnorderedList',
       reqId,
@@ -687,7 +689,7 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
 
   it('keeps what a paragraph owed to its rules when a list turns it into a div', async () => {
     await send({
-      type: 'doop:html',
+      type: 'rosco:html',
       html:
         '<style>p.card{padding:10px;background:rgb(0, 128, 0);border:2px solid rgb(0, 0, 255)}</style>' +
         '<p id="text" class="card" style="font:24px Arial">One</p>',
@@ -698,10 +700,10 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
       const r = el.getBoundingClientRect()
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
     })
-    await send({ type: 'doop:edit', on: true, x: at.x, y: at.y })
+    await send({ type: 'rosco:edit', on: true, x: at.x, y: at.y })
     await frame.waitForSelector('#text[contenteditable]')
     await format('insertUnorderedList')
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForSelector('div#text')
     const styles = await frame.$eval('div#text', (el) => {
       const cs = getComputedStyle(el)
@@ -713,11 +715,11 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
   })
 
   it('formats an existing list layer whole and shows its text in the panel', async () => {
-    await send({ type: 'doop:html', html: '<ul id="text"><li>One</li><li>Two</li></ul>', reqId: 'render' })
+    await send({ type: 'rosco:html', html: '<ul id="text"><li>One</li><li>Two</li></ul>', reqId: 'render' })
     await frame.waitForSelector('#text')
     expect(await inspect()).toMatchObject({ hasText: true, textMixed: {} })
     const reqId = 'list-layer'
-    await send({ type: 'doop:text-format', selectors: ['#text'], command: 'bold', reqId })
+    await send({ type: 'rosco:text-format', selectors: ['#text'], command: 'bold', reqId })
     await page.waitForFunction(
       (reqId) => (window as unknown as Fixture).messages.some((m) => m.reqId === reqId),
       {},
@@ -728,14 +730,14 @@ describe.skipIf(!findBrowserPath())('rich text editing', { timeout: 30_000 }, ()
 
   it('ignores commands after editing ends and on locked text', async () => {
     await render('<p id="text" style="margin:0;font:24px Arial">Hello world</p>')
-    await send({ type: 'doop:edit', on: false })
+    await send({ type: 'rosco:edit', on: false })
     await frame.waitForFunction(() => !document.querySelector('[contenteditable]'))
-    await send({ type: 'doop:text-format', command: 'bold' })
-    await send({ type: 'doop:html', html: '<p id="text" data-doop-locked>Hello world</p>' })
-    await frame.waitForSelector('#text[data-doop-locked]')
-    await send({ type: 'doop:edit', on: true, x: 20, y: 20 })
-    await send({ type: 'doop:text-format', command: 'bold' })
-    await send({ type: 'doop:settle', reqId: 'settled' })
+    await send({ type: 'rosco:text-format', command: 'bold' })
+    await send({ type: 'rosco:html', html: '<p id="text" data-rosco-locked>Hello world</p>' })
+    await frame.waitForSelector('#text[data-rosco-locked]')
+    await send({ type: 'rosco:edit', on: true, x: 20, y: 20 })
+    await send({ type: 'rosco:text-format', command: 'bold' })
+    await send({ type: 'rosco:settle', reqId: 'settled' })
     await page.waitForFunction(() => (window as unknown as Fixture).messages.some((m) => m.reqId === 'settled'))
     expect(await frame.$('[contenteditable]')).toBeNull()
     expect(await frame.$('#text b')).toBeNull()

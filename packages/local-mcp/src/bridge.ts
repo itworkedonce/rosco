@@ -44,7 +44,7 @@ import type {
   DesignArtifact,
   DomPatchOp,
   DomPatchResult,
-  DoopRuntimeInfo,
+  RoscoRuntimeInfo,
   LayoutInspectionReport,
   LayoutIssue,
   MutationDiagnostics,
@@ -63,20 +63,20 @@ import {
   type TokenType,
 } from '../../../shared/designTokens.ts'
 
-const RUNTIME_FILENAME = '.doop-runtime.json'
+const RUNTIME_FILENAME = '.rosco-runtime.json'
 const HEALTH_TIMEOUT_MS = 400
 const DISCOVERY_TTL_MS = 500
 const SAFE_ARTIFACT_ID_RE = /^[a-z0-9][a-z0-9._-]*$/
 const SAFE_FAMILY_NAME_RE = /^[a-z0-9][a-z0-9_-]*$/
 const ASTRO_FRONTMATTER_RE = /^\s*---\s*\r?\n[\s\S]*?\r?\n---(?:\s|$)/
 const FORBIDDEN_ATTRS = new Set(['data-bind', 'data-loop', 'shadowrootmode'])
-const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-doop-tokens\b[^>]*>[\s\S]*?<\/style>/gi
+const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-rosco-tokens\b[^>]*>[\s\S]*?<\/style>/gi
 const TOKEN_VAR_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*[,)]/g
 
 export interface RuntimeDiscovery {
   mode: 'live' | 'headless'
   workspaceRoot: string
-  runtime: DoopRuntimeInfo | null
+  runtime: RoscoRuntimeInfo | null
 }
 
 export interface LiveSelectionNode {
@@ -232,7 +232,7 @@ function findRuntimeFile(startDir?: string): string | null {
   return null
 }
 
-function parseRuntimeInfo(raw: unknown): DoopRuntimeInfo | null {
+function parseRuntimeInfo(raw: unknown): RoscoRuntimeInfo | null {
   if (!isPlainObject(raw)) return null
   if (
     typeof raw.workspaceRoot !== 'string' ||
@@ -274,7 +274,7 @@ export async function discoverRuntime(startDir?: string): Promise<RuntimeDiscove
     return { mode: 'headless', workspaceRoot: fallbackRoot, runtime: null }
   }
 
-  let parsed: DoopRuntimeInfo | null = null
+  let parsed: RoscoRuntimeInfo | null = null
   try {
     const raw = JSON.parse(readFileSync(runtimePath, 'utf8')) as unknown
     parsed = parseRuntimeInfo(raw)
@@ -737,7 +737,12 @@ export class LocalMcpBridge {
     return engine.getTokens()
   }
 
-  async writeHtml(artifactId: string, html: string, intent?: string): Promise<WriteHtmlResult> {
+  async writeHtml(
+    artifactId: string,
+    html: string,
+    intent?: string,
+    size?: { width?: number; height?: number },
+  ): Promise<WriteHtmlResult> {
     const safeId = validateArtifactId(artifactId)
     validateHtmlGuardrails(html)
 
@@ -747,7 +752,12 @@ export class LocalMcpBridge {
         `http://127.0.0.1:${discovery.runtime.port}/api/artifacts/${encodeURIComponent(safeId)}`,
         {
           method: 'PUT',
-          body: JSON.stringify({ html, ...(intent ? { intent } : {}) }),
+          body: JSON.stringify({
+            html,
+            ...(intent ? { intent } : {}),
+            ...(size?.width ? { width: size.width } : {}),
+            ...(size?.height ? { height: size.height } : {}),
+          }),
         },
       )
       const lint = this.checkTokens(safeId, discovery.workspaceRoot)
@@ -1558,7 +1568,7 @@ export class LocalMcpBridge {
       // Keep userDataDir path short so Chromium's SingletonSocket never exceeds the 108-byte Unix socket path limit.
       const sysTmp = tmpdir()
       const baseTmp = sysTmp.length <= 50 ? sysTmp : existsSync('/tmp') ? '/tmp' : sysTmp
-      const userDataDir = mkdtempSync(path.join(baseTmp, 'doop-mcp-'))
+      const userDataDir = mkdtempSync(path.join(baseTmp, 'rosco-mcp-'))
       this.browserUserDataDir = userDataDir
       this.browserPromise = puppeteer
         .launch({
@@ -1696,9 +1706,9 @@ export class LocalMcpBridge {
           }
 
           let anyNodeOverflowX = false
-          const elements = document.querySelectorAll('[data-doop-id]')
+          const elements = document.querySelectorAll('[data-rosco-id]')
           for (const el of elements) {
-            const nodeId = el.getAttribute('data-doop-id') ?? ''
+            const nodeId = el.getAttribute('data-rosco-id') ?? ''
             if (!nodeId) continue
             const tag = el.tagName.toLowerCase()
             const field = el.getAttribute('data-field') ?? undefined

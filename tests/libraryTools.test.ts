@@ -112,12 +112,12 @@ describe('workspace library tools', () => {
 
     const canvas = await call('get_canvas', { canvas_id: consumer.id })
     expect(canvas.data.workspaceLibraries[0]).toMatchObject({ canvas_id: library.id, canvas_name: 'Design system' })
-    expect(canvas.data.workspaceLibraries[0].components[0].usage).toContain('<doop-use component="Card"')
+    expect(canvas.data.workspaceLibraries[0].components[0].usage).toContain('<rosco-use component="Card"')
 
     const frame = await call('create_frame', {
       canvas_id: consumer.id,
       name: 'Screen',
-      html: '<!doctype html><html><head></head><body><doop-use component="Card"></doop-use></body></html>',
+      html: '<!doctype html><html><head></head><body><rosco-use component="Card"></rosco-use></body></html>',
     })
     expect(frame.isError).toBe(false)
     const listed = await call('list_components', { canvas_id: consumer.id })
@@ -229,7 +229,7 @@ describe('workspace library tools', () => {
     const plan = await call('create_component', {
       canvas_id: pricing.id,
       name: 'Plan',
-      html: '<section class="plan"><doop-use component="Card"></doop-use><p>Per seat</p></section>',
+      html: '<section class="plan"><rosco-use component="Card"></rosco-use><p>Per seat</p></section>',
       css: '.plan { padding: 24px }',
     })
     expect(plan.isError).toBe(false)
@@ -262,7 +262,7 @@ describe('workspace library tools', () => {
     store.setWorkspace(theirs.id, workspace.id)
     await card(library.id)
     await call('publish_library', { canvas_id: library.id })
-    const screen = '<!doctype html><html><head></head><body><doop-use component="Card"></doop-use></body></html>'
+    const screen = '<!doctype html><html><head></head><body><rosco-use component="Card"></rosco-use></body></html>'
     for (const consumer of [landing, pricing]) {
       const made = await call('create_frame', { canvas_id: consumer.id, name: 'Screen', html: screen })
       expect(made.isError).toBe(false)
@@ -331,7 +331,7 @@ describe('workspace library tools', () => {
     await call('create_component', {
       canvas_id: pricing.id,
       name: 'Plan',
-      html: '<section class="plan"><doop-use component="Card"></doop-use></section>',
+      html: '<section class="plan"><rosco-use component="Card"></rosco-use></section>',
     })
     await call('publish_library', { canvas_id: pricing.id, components: ['Plan'] })
 
@@ -365,7 +365,7 @@ describe('workspace library tools', () => {
     await call('update_component', {
       canvas_id: pricing.id,
       component: 'Plan',
-      html: '<section class="plan"><doop-use component="Card"></doop-use><p>Per seat</p></section>',
+      html: '<section class="plan"><rosco-use component="Card"></rosco-use><p>Per seat</p></section>',
     })
     await call('publish_library', { canvas_id: pricing.id, components: ['Plan'] })
 
@@ -399,7 +399,7 @@ describe('workspace library tools', () => {
     const frame = await call('create_frame', {
       canvas_id: consumer.id,
       name: 'Screen',
-      html: '<!doctype html><html><head></head><body><doop-use component="Card"></doop-use></body></html>',
+      html: '<!doctype html><html><head></head><body><rosco-use component="Card"></rosco-use></body></html>',
     })
     expect(frame.text).toContain('more than one library')
     const picked = await call('import_component', {

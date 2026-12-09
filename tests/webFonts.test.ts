@@ -19,7 +19,7 @@ const uploaded: CustomFont = {
   weight: '400',
   style: 'normal',
   format: 'woff2',
-  url: 'https://doop.test/a/inter.woff2',
+  url: 'https://rosco.test/a/inter.woff2',
   fileName: 'inter.woff2',
   size: 1,
   createdAt: 1,

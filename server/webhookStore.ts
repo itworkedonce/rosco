@@ -178,9 +178,9 @@ async function deliverToHook(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Doop-Event': eventName,
-        'X-Doop-Timestamp': timestamp,
-        'X-Doop-Signature': signature,
+        'X-Rosco-Event': eventName,
+        'X-Rosco-Timestamp': timestamp,
+        'X-Rosco-Signature': signature,
       },
       body: payload,
       signal: AbortSignal.timeout(5000),
@@ -215,7 +215,7 @@ export async function testWebhook(workspaceRoot: string, id: string): Promise<We
   const hook = readStoredWebhooks(workspaceRoot).find((h) => h.id === id)
   if (!hook) return null
   return deliverToHook(workspaceRoot, hook, 'webhook.test', {
-    message: 'Doop Studio webhook test delivery',
+    message: 'Rosco Studio webhook test delivery',
     webhookId: hook.id,
   })
 }

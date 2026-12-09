@@ -70,7 +70,7 @@ export class CanvasTree implements vscode.TreeDataProvider<Node> {
     item.tooltip = new vscode.MarkdownString(`**${canvas.name}**\n\n${canvasUrl(canvas.id)}`)
     item.iconPath = new vscode.ThemeIcon(canvas.shared ? 'organization' : 'layout')
     item.contextValue = 'canvas'
-    item.command = { command: 'doop.openCanvas', title: 'Open Canvas', arguments: [canvas] }
+    item.command = { command: 'rosco.openCanvas', title: 'Open Canvas', arguments: [canvas] }
     return item
   }
 
@@ -81,10 +81,10 @@ export class CanvasTree implements vscode.TreeDataProvider<Node> {
     try {
       canvases = await this.load()
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not list canvases. ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(`Rosco: could not list canvases. ${(err as Error).message}`)
       canvases = []
     }
-    void vscode.commands.executeCommand('setContext', 'doop.empty', canvases.length === 0)
+    void vscode.commands.executeCommand('setContext', 'rosco.empty', canvases.length === 0)
     const groups = new Map<string, CanvasInfo[]>()
     for (const canvas of canvases) {
       const label = canvas.workspace_name ?? (canvas.shared ? SHARED : PERSONAL)

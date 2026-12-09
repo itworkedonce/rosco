@@ -157,11 +157,11 @@ export function sanitizeUiThemeCss(rawCss: string): SanitizedUiThemeResult {
     neutralizedLockout = true
     return `${selector}{${cleaned.body}}`
   })
-  if (neutralizedLockout && !out.includes('doop-ui-lockout-guard')) {
+  if (neutralizedLockout && !out.includes('rosco-ui-lockout-guard')) {
     modified = true
     warnings.push('Neutralized UI lockout CSS declarations on root/dialog/toast surfaces.')
     out +=
-      '\n/* doop-ui-lockout-guard */\n' +
+      '\n/* rosco-ui-lockout-guard */\n' +
       ':is(html, body, #root, [data-slot="toast"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]) {\n' +
       '  visibility: visible !important;\n' +
       '  pointer-events: auto !important;\n' +

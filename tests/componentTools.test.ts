@@ -103,12 +103,12 @@ describe('an agent working with components', () => {
     const created = await button(canvas.id)
     expect(created.ok).toBe(true)
     expect(created.component.signature).toBe('Button(tone: solid|ghost = solid, label: text)')
-    expect(created.component.usage).toContain('<doop-use component="Button"')
+    expect(created.component.usage).toContain('<rosco-use component="Button"')
     const main = store.getFrame(created.main_frame_id)!
     expect(store.getCanvas(canvas.id)!.pages?.find((page) => page.id === main.pageId)?.name).toBe('Components')
     const listed = await call('get_canvas', { canvas_id: canvas.id })
     expect(listed.data.components[0].name).toBe('Button')
-    expect(listed.data.note).toContain('doop-use')
+    expect(listed.data.note).toContain('rosco-use')
   })
 
   it('renders defaults, a single selection, or just the requested comparisons', async () => {
@@ -198,7 +198,7 @@ describe('an agent working with components', () => {
   it('reads a screen back in short form, at a fraction of the size, and can edit it', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const uses = Array.from({ length: 20 }, (_, i) => `<doop-use component="Button" label="Action ${i}"></doop-use>`)
+    const uses = Array.from({ length: 20 }, (_, i) => `<rosco-use component="Button" label="Action ${i}"></rosco-use>`)
     const frameId = await framed(canvas.id, uses.join(''))
     /* the full form is the frame as rendered: its source with the canvas's styles composed in */
     const full = renderedHtml(frameId)
@@ -217,15 +217,15 @@ describe('an agent working with components', () => {
     const html = store.getFrame(frameId)!.html
     expect(html).toContain('Renamed')
     expect(html).toContain('data-tone="ghost"')
-    expect(html.match(/ data-doop-instance=/g)).toHaveLength(20)
+    expect(html.match(/ data-rosco-instance=/g)).toHaveLength(20)
     /* the other nineteen did not change, down to their ids */
-    expect(html).toContain(/data-doop-id="[a-z0-9]{6}"/.exec(full)![0])
+    expect(html).toContain(/data-rosco-id="[a-z0-9]{6}"/.exec(full)![0])
   })
 
-  it('edits text copied from the full form, also where it runs into what Doop supplied', async () => {
+  it('edits text copied from the full form, also where it runs into what Rosco supplied', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const frameId = await framed(canvas.id, '<h1>Old title</h1><doop-use component="Button" label="Go"></doop-use>')
+    const frameId = await framed(canvas.id, '<h1>Old title</h1><rosco-use component="Button" label="Go"></rosco-use>')
     const full = (await call('get_frame', { frame_id: frameId, expand_components: true })).data.html as string
     /* the end of the Button's stylesheet, the head's close and the heading: one stretch of the full form */
     const spanning = /\n<\/style>\n<\/head><body><h1>Old title<\/h1>/.exec(full)?.[0]
@@ -240,7 +240,7 @@ describe('an agent working with components', () => {
     const stored = store.getFrame(frameId)!.html
     expect(stored).toContain('<h1>New title</h1>')
     /* stored as the frame's source, and rendered as before with the new heading */
-    expect(stored).not.toContain('data-doop-component-css')
+    expect(stored).not.toContain('data-rosco-component-css')
     expect(renderedHtml(frameId)).toBe(full.replace('Old title', 'New title'))
 
     /* an edit of nothing but the supplied stylesheet would be dropped on the way in: it says so */
@@ -257,7 +257,7 @@ describe('an agent working with components', () => {
     const result = await call('create_frame', {
       canvas_id: canvas.id,
       name: 'Bad',
-      html: '<doop-use component="Buton"></doop-use><doop-use component="Button" tone="neon" nope="1"></doop-use>',
+      html: '<rosco-use component="Buton"></rosco-use><rosco-use component="Button" tone="neon" nope="1"></rosco-use>',
     })
     expect(result.text).toContain('no component “Buton”')
     expect(result.text).toContain('solid | ghost')
@@ -267,10 +267,10 @@ describe('an agent working with components', () => {
   it('changes every instance with one call, and sees the impact first', async () => {
     const canvas = newCanvas()
     const created = await button(canvas.id)
-    const a = await framed(canvas.id, '<doop-use component="Button" label="Keep A"></doop-use>', 'A')
+    const a = await framed(canvas.id, '<rosco-use component="Button" label="Keep A"></rosco-use>', 'A')
     const b = await framed(
       canvas.id,
-      '<doop-use component="Button" label="Keep B"></doop-use><doop-use component="Button"></doop-use>',
+      '<rosco-use component="Button" label="Keep B"></rosco-use><rosco-use component="Button"></rosco-use>',
       'B',
     )
     store.updateFrame(
@@ -311,9 +311,9 @@ describe('an agent working with components', () => {
   it('keeps overrides attached when the main is rewritten wholesale', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const frameId = await framed(canvas.id, '<doop-use component="Button" id="abc123"></doop-use>')
+    const frameId = await framed(canvas.id, '<rosco-use component="Button" id="abc123"></rosco-use>')
     const part =
-      /class="label" data-doop-prop="label" data-doop-part="([a-z]+)"|data-doop-part="([a-z]+)"[^>]*class="label"/.exec(
+      /class="label" data-rosco-prop="label" data-rosco-part="([a-z]+)"|data-rosco-part="([a-z]+)"[^>]*class="label"/.exec(
         store.getComponents(canvas.id)[0]!.template,
       )
     const key = part?.[1] ?? part?.[2]
@@ -328,7 +328,7 @@ describe('an agent working with components', () => {
     await call('update_component', {
       canvas_id: canvas.id,
       component: 'Button',
-      html: '<button class="btn wide"><span class="label" data-doop-prop="label">Go</span></button>',
+      html: '<button class="btn wide"><span class="label" data-rosco-prop="label">Go</span></button>',
     })
     const html = store.getFrame(frameId)!.html
     expect(html).toContain('btn wide')
@@ -391,8 +391,8 @@ describe('an agent working with components', () => {
   it('makes the picked element the main and leaves the other copies as they are', async () => {
     const canvas = newCanvas()
     const card = (title: string, id = '') =>
-      `<article class="card"${id ? ` data-doop-id="${id}"` : ''}><h3 class="title">${title}</h3><p class="body">Copy for ${title}</p></article>`
-    /* an id an agent wrote itself, not one Doop stamped */
+      `<article class="card"${id ? ` data-rosco-id="${id}"` : ''}><h3 class="title">${title}</h3><p class="body">Copy for ${title}</p></article>`
+    /* an id an agent wrote itself, not one Rosco stamped */
     const a = await framed(canvas.id, `${card('One', 'card-one')}${card('Two')}`, 'A')
     const b = await framed(canvas.id, card('Three'), 'B')
 
@@ -407,9 +407,9 @@ describe('an agent working with components', () => {
     expect(made.isError).toBe(false)
     expect(made.data.converted).toBeUndefined()
     expect(made.data.matching_stopped).toBeUndefined()
-    expect(store.getFrame(a)!.html.match(/data-doop-component=/g)).toHaveLength(1)
-    expect(store.getFrame(a)!.html).not.toContain('data-doop-instance')
-    expect(store.getFrame(b)!.html).not.toContain('data-doop-instance')
+    expect(store.getFrame(a)!.html.match(/data-rosco-component=/g)).toHaveLength(1)
+    expect(store.getFrame(a)!.html).not.toContain('data-rosco-instance')
+    expect(store.getFrame(b)!.html).not.toContain('data-rosco-instance')
   })
 
   it('no longer offers replace_matching, to MCP clients or the resident agent', async () => {
@@ -425,7 +425,7 @@ describe('an agent working with components', () => {
   it('places instances and changes several in one write', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const frameId = await framed(canvas.id, '<main data-doop-id="mainid"><h1>Hi</h1></main>')
+    const frameId = await framed(canvas.id, '<main data-rosco-id="mainid"><h1>Hi</h1></main>')
     const placed = await call('insert_instance', {
       canvas_id: canvas.id,
       frame_id: frameId,
@@ -459,7 +459,7 @@ describe('an agent working with components', () => {
     })
     expect(detached.isError).toBe(false)
     const html = store.getFrame(frameId)!.html
-    expect(html).not.toContain('data-doop-instance')
+    expect(html).not.toContain('data-rosco-instance')
     expect(html).toContain('Placed')
   })
 
@@ -469,11 +469,11 @@ describe('an agent working with components', () => {
     await call('create_component', {
       canvas_id: canvas.id,
       name: 'Card',
-      html: '<div class="card"><h2>Title</h2><doop-use component="Button" label="Inside"></doop-use><div data-doop-slot="extra"></div></div>',
+      html: '<div class="card"><h2>Title</h2><rosco-use component="Button" label="Inside"></rosco-use><div data-rosco-slot="extra"></div></div>',
     })
     const frameId = await framed(
       canvas.id,
-      '<doop-use component="Card"><doop-use slot="extra" component="Button" label="Slotted"></doop-use></doop-use>',
+      '<rosco-use component="Card"><rosco-use slot="extra" component="Button" label="Slotted"></rosco-use></rosco-use>',
     )
     await call('update_component', { canvas_id: canvas.id, component: 'Button', name: 'Action' })
     await call('update_component', {
@@ -493,7 +493,7 @@ describe('an agent working with components', () => {
   it('deletes a component without touching what anything looks like', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const frameId = await framed(canvas.id, '<doop-use component="Button" label="Stays"></doop-use>')
+    const frameId = await framed(canvas.id, '<rosco-use component="Button" label="Stays"></rosco-use>')
     const before = store.getFrame(frameId)!.html
     const result = await call('delete_component', { canvas_id: canvas.id, component: 'Button' })
     expect(result.data.instances_kept).toBe(1)
@@ -511,7 +511,7 @@ describe('an agent working with components', () => {
     expect(detached.data.detach).toMatchObject({ queued: true, instances: 1 })
     const html = store.getFrame(frameId)!.html
     expect(html).toContain('Stays')
-    expect(html).not.toContain('data-doop-instance')
+    expect(html).not.toContain('data-rosco-instance')
   })
 
   it('imports from a library and pulls updates only on request', async () => {
@@ -526,7 +526,7 @@ describe('an agent working with components', () => {
       component: 'Button',
     })
     expect(imported.isError).toBe(false)
-    const frameId = await framed(canvas.id, '<doop-use component="Button" label="Mine" tone="ghost"></doop-use>')
+    const frameId = await framed(canvas.id, '<rosco-use component="Button" label="Mine" tone="ghost"></rosco-use>')
 
     await call('update_component', {
       canvas_id: library.id,
@@ -549,18 +549,18 @@ describe('an agent working with components', () => {
     ).toBeUndefined()
   })
 
-  it('is told that template attributes on a <doop-use> do nothing, and no override is stored for them', async () => {
+  it('is told that template attributes on a <rosco-use> do nothing, and no override is stored for them', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
     const made = await call('create_component', {
       canvas_id: canvas.id,
       name: 'Card',
-      html: '<div class="card"><h3 data-doop-prop="title">Pro</h3><doop-use component="Button" data-doop-prop="label:cta" data-doop-if="show-cta"></doop-use></div>',
+      html: '<div class="card"><h3 data-rosco-prop="title">Pro</h3><rosco-use component="Button" data-rosco-prop="label:cta" data-rosco-if="show-cta"></rosco-use></div>',
     })
     expect(made.isError).toBe(false)
-    expect(made.text).toContain('COMPONENT: data-doop-prop on <doop-use component="Button">')
-    expect(made.text).toContain('data-doop-slot')
-    expect(made.text).toContain('COMPONENT: data-doop-if on <doop-use component="Button">')
+    expect(made.text).toContain('COMPONENT: data-rosco-prop on <rosco-use component="Button">')
+    expect(made.text).toContain('data-rosco-slot')
+    expect(made.text).toContain('COMPONENT: data-rosco-if on <rosco-use component="Button">')
     const card = findComponent(canvas.id, 'Card')!
     expect(card.props.map((prop) => prop.name)).toEqual(['title'])
     expect(card.template).not.toContain('overrides=')
@@ -572,23 +572,23 @@ describe('an agent working with components', () => {
     const tier = await call('create_component', {
       canvas_id: canvas.id,
       name: 'Tier',
-      html: '<div class="tier"><h3>Pro</h3><doop-use component="Button" data-doop-prop="label:cta">Buy</doop-use></div>',
+      html: '<div class="tier"><h3>Pro</h3><rosco-use component="Button" data-rosco-prop="label:cta">Buy</rosco-use></div>',
     })
     expect(tier.data.inferred_props).toEqual(['title'])
-    expect(tier.text.match(/COMPONENT: data-doop-prop/g)).toHaveLength(1)
+    expect(tier.text.match(/COMPONENT: data-rosco-prop/g)).toHaveLength(1)
     expect(findComponent(canvas.id, 'Tier')!.template).not.toContain('overrides=')
 
     /* the same in a frame, where it is not nested in anything */
     const placed = await call('create_frame', {
       canvas_id: canvas.id,
       name: 'Screen',
-      html: '<doop-use component="Button" data-doop-prop="label" data-doop-on="click"></doop-use>',
+      html: '<rosco-use component="Button" data-rosco-prop="label" data-rosco-on="click"></rosco-use>',
     })
-    expect(placed.text).toContain('COMPONENT: data-doop-prop on <doop-use component="Button">')
+    expect(placed.text).toContain('COMPONENT: data-rosco-prop on <rosco-use component="Button">')
     const html = store.getFrame(placed.data.frame.id)!.html
-    expect(html).not.toContain('data-doop-prop')
+    expect(html).not.toContain('data-rosco-prop')
     /* prototype wiring on an instance is the instance's own, and stays */
-    expect(html).toContain('data-doop-on="click"')
+    expect(html).toContain('data-rosco-on="click"')
   })
 
   it('keeps css that restyles a nested component from this one, and names the rules it did not keep', async () => {
@@ -597,7 +597,7 @@ describe('an agent working with components', () => {
     const made = await call('create_component', {
       canvas_id: canvas.id,
       name: 'Plan',
-      html: '<div class="plan"><h3 class="name">Pro</h3><doop-use component="Button"></doop-use></div>',
+      html: '<div class="plan"><h3 class="name">Pro</h3><rosco-use component="Button"></rosco-use></div>',
       css: '.plan { padding: 8px } .plan .btn { width: 100% } .plan > .btn .label { color: red } .btn .label { color: blue } .nope { color: green }',
     })
     expect(made.isError).toBe(false)
@@ -605,7 +605,7 @@ describe('an agent working with components', () => {
     expect(plan().rawCss).toContain('.plan .btn { width: 100% }')
     expect(plan().rawCss).toContain('.plan > .btn .label { color: red }')
     /* scoped to this component's instances, so it reaches the Button inside a Plan and no other */
-    expect(plan().css).toContain(`.plan:where([data-doop-instance="${plan().id}"]) .btn { width: 100% }`)
+    expect(plan().css).toContain(`.plan:where([data-rosco-instance="${plan().id}"]) .btn { width: 100% }`)
     expect(plan().rawCss).not.toContain('color: blue')
     expect(plan().rawCss).not.toContain('.nope')
     expect(made.text).toContain('COMPONENT: these CSS rules name nothing in “Plan”')
@@ -614,9 +614,9 @@ describe('an agent working with components', () => {
 
     const frameId = await framed(
       canvas.id,
-      '<doop-use component="Plan"></doop-use><doop-use component="Button"></doop-use>',
+      '<rosco-use component="Plan"></rosco-use><rosco-use component="Button"></rosco-use>',
     )
-    expect(renderedHtml(frameId)).toContain(`.plan:where([data-doop-instance="${plan().id}"]) .btn`)
+    expect(renderedHtml(frameId)).toContain(`.plan:where([data-rosco-instance="${plan().id}"]) .btn`)
 
     const updated = await call('update_component', {
       canvas_id: canvas.id,
@@ -636,7 +636,7 @@ describe('an agent working with components', () => {
     expect(clean.text).not.toContain('were not kept')
   })
 
-  /* #517: the CSS an agent writes for a component is the component's. Doop used to keep only the
+  /* #517: the CSS an agent writes for a component is the component's. Rosco used to keep only the
      rules naming something in the main as it stands, so a state it is not in yet ([open], .is-on)
      or an element a script adds was dropped. A page's own stylesheet is still matched against the
      main when a component is made from an element on it. */
@@ -661,7 +661,7 @@ describe('an agent working with components', () => {
     expect(made.text).toContain('were not kept: .hero h1, .nope')
     expect(made.text).toContain('were kept for a state it is not in yet or an element a script adds')
     /* scoped, so it can never reach outside an instance: every selector of every kept rule names it */
-    const scope = `[data-doop-instance="${faq.id}"]`
+    const scope = `[data-rosco-instance="${faq.id}"]`
     for (const rule of faq.css.split('\n').filter((line) => line.includes('{') && !line.startsWith('@'))) {
       for (const selector of rule.slice(0, rule.indexOf('{')).split(/,(?![^(]*\))/)) expect(selector).toContain(scope)
     }
@@ -682,7 +682,7 @@ describe('an agent working with components', () => {
     })
     function matchesSummary(theme: string, state: string, instance: string) {
       const doc = parse(`<html class="${theme}"><body>
-        <details class="faq-row" ${state} data-doop-instance="${instance}"><summary>Question</summary></details>`)
+        <details class="faq-row" ${state} data-rosco-instance="${instance}"><summary>Question</summary></details>`)
       const summary = resolveElement(doc, 'body > details > summary')!
       return subjects.some((selector) => elementIs(summary, selector))
     }
@@ -694,7 +694,7 @@ describe('an agent working with components', () => {
     const page = await framed(
       canvas.id,
       '<style>.hero { padding: 80px } .stat { color: red } .stat.is-up .arrow { color: green }</style>' +
-        '<section class="hero"><div class="stat" data-doop-id="stat-one"><b class="value">12</b></div></section>',
+        '<section class="hero"><div class="stat" data-rosco-id="stat-one"><b class="value">12</b></div></section>',
     )
     const fromPage = await call('create_component', {
       canvas_id: canvas.id,
@@ -715,8 +715,8 @@ describe('an agent working with components', () => {
     const canvas = newCanvas()
     const page = await framed(
       canvas.id,
-      '<div class="item" data-doop-id="item-a"><i class="chev">a</i></div>' +
-        '<div class="item" data-doop-id="item-b"><i class="chev">b</i></div>',
+      '<div class="item" data-rosco-id="item-a"><i class="chev">a</i></div>' +
+        '<div class="item" data-rosco-id="item-b"><i class="chev">b</i></div>',
     )
     for (const [name, element, rule] of [
       ['A', 'item-a', '.item[open] .chev { rotate: 90deg }'],
@@ -766,13 +766,13 @@ describe('an agent working with components', () => {
     )
     expect(made.data.inferred_props).toEqual(['image', 'title', 'text', 'text-2', 'link', 'label'])
     expect(made.text).toContain('Props inferred from the markup: image, title, text, text-2, link, label')
-    expect(made.text).toContain('data-doop-prop')
+    expect(made.text).toContain('data-rosco-prop')
 
     /* names an author wrote are never touched, and nothing is listed as inferred */
     const own = await call('create_component', {
       canvas_id: canvas.id,
       name: 'Named',
-      html: '<div><h3 data-doop-prop="headline">Pro</h3><p>Fixed copy</p></div>',
+      html: '<div><h3 data-rosco-prop="headline">Pro</h3><p>Fixed copy</p></div>',
     })
     expect(own.data.component.signature).toBe('Named(headline: text)')
     expect(own.data.inferred_props).toBeUndefined()
@@ -784,27 +784,27 @@ describe('an agent working with components', () => {
     const created = await call('create_component', { canvas_id: canvas.id, name: 'Button', html: BUTTON, css: CSS })
     expect(created.text).toContain('Components page')
     expect(created.text).toContain('No instance was placed')
-    expect(created.text).toContain('<doop-use component="Button"')
+    expect(created.text).toContain('<rosco-use component="Button"')
     expect(created.text).toContain('insert_instance')
     const { tools } = await client.listTools()
     const description = tools.find((tool) => tool.name === 'create_component')!.description!
     const opening = description.split('. ').slice(0, 2).join('. ')
     expect(opening).toContain('Components page')
-    expect(opening).toContain('<doop-use')
+    expect(opening).toContain('<rosco-use')
     expect(opening).toContain('insert_instance')
   })
 
   it('counts one update as one revision, whatever it changes together', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
-    const frameId = await framed(canvas.id, '<doop-use component="Button"></doop-use>')
+    const frameId = await framed(canvas.id, '<rosco-use component="Button"></rosco-use>')
     const before = findComponent(canvas.id, 'Button')!
     expect(before.rev).toBe(1)
 
     const both = await call('update_component', {
       canvas_id: canvas.id,
       component: 'Button',
-      html: '<button class="btn wide"><span class="label" data-doop-prop="label">Start</span></button>',
+      html: '<button class="btn wide"><span class="label" data-rosco-prop="label">Start</span></button>',
       props: [{ name: 'tone', type: 'enum', options: ['ghost', 'solid'] }],
     })
     expect(both.data.rev).toBe(2)
@@ -815,7 +815,7 @@ describe('an agent working with components', () => {
     expect(after.history[0]!.props).toEqual(before.props)
     const html = store.getFrame(frameId)!.html
     expect(html).toContain('btn wide')
-    expect(html).toContain('data-doop-rev="2"')
+    expect(html).toContain('data-rosco-rev="2"')
     /* an instance that set nothing follows the new default */
     expect(html).toContain('data-tone="ghost"')
 
@@ -858,7 +858,7 @@ describe('setting up a component system in one call', () => {
       { name: 'Badge', html: '<span class="badge">New</span>', css: '.badge { padding: 2px 6px }' },
       {
         name: 'Card',
-        html: '<div class="card"><h3>Title</h3><doop-use component="Badge"></doop-use><doop-use component="Button" tone="ghost"></doop-use></div>',
+        html: '<div class="card"><h3>Title</h3><rosco-use component="Badge"></rosco-use><rosco-use component="Button" tone="ghost"></rosco-use></div>',
         css: '.card { padding: 16px }',
       },
     ])
@@ -869,7 +869,7 @@ describe('setting up a component system in one call', () => {
       'Badge',
       'Card',
     ])
-    expect(made.text).toContain('<doop-use component="Card"')
+    expect(made.text).toContain('<rosco-use component="Card"')
     const canvasNow = store.getCanvas(canvas.id)!
     const mains = made.data.results.map((result: { main_frame_id: string }) => store.getFrame(result.main_frame_id)!)
     const page = canvasNow.pages?.find((candidate) => candidate.name === 'Components')
@@ -877,7 +877,7 @@ describe('setting up a component system in one call', () => {
     /* the card's main renders the nested ones as linked instances */
     const card = mains[2]
     for (const nested of ['Badge', 'Button'])
-      expect(card.html).toMatch(new RegExp(`<[a-z]+[^>]*data-doop-instance="${findComponent(canvas.id, nested)!.id}"`))
+      expect(card.html).toMatch(new RegExp(`<[a-z]+[^>]*data-rosco-instance="${findComponent(canvas.id, nested)!.id}"`))
     /* and the mains do not sit on top of each other */
     const boxes = mains.map((main: { x: number; y: number }) => `${main.x},${main.y}`)
     expect(new Set(boxes).size).toBe(3)
@@ -905,7 +905,7 @@ describe('setting up a component system in one call', () => {
     const made = await kit(canvas.id, [
       /* an enum with no options is refused */
       { name: 'Button', html: BUTTON, css: CSS, props: [{ name: 'tone', type: 'enum' }] },
-      { name: 'Card', html: '<div class="card"><h3>Title</h3><doop-use component="Button"></doop-use></div>' },
+      { name: 'Card', html: '<div class="card"><h3>Title</h3><rosco-use component="Button"></rosco-use></div>' },
       { name: 'Badge', html: '<span class="badge">New</span>' },
     ])
     expect(made.data).toMatchObject({ ok: false, created: 1, failed: 2 })
@@ -918,11 +918,11 @@ describe('setting up a component system in one call', () => {
     /* sent again in order once fixed, both are made, the card holding its button */
     const again = await kit(canvas.id, [
       { name: 'Button', html: BUTTON, css: CSS },
-      { name: 'Card', html: '<div class="card"><h3>Title</h3><doop-use component="Button"></doop-use></div>' },
+      { name: 'Card', html: '<div class="card"><h3>Title</h3><rosco-use component="Button"></rosco-use></div>' },
     ])
     expect(again.data).toMatchObject({ ok: true, created: 2 })
     const card = store.getFrame(again.data.results[1].main_frame_id)!
-    expect(card.html).toContain(`data-doop-instance="${findComponent(canvas.id, 'Button')!.id}"`)
+    expect(card.html).toContain(`data-rosco-instance="${findComponent(canvas.id, 'Button')!.id}"`)
   })
 
   it('takes at most twelve at a time', async () => {

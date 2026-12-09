@@ -64,7 +64,7 @@ await addFile(join(root, 'LICENSE'), 'LICENSE')
 const output = join(root, 'public/claude-extension')
 await mkdir(output, { recursive: true })
 await writeFile(
-  join(output, 'doop.mcpb'),
+  join(output, 'rosco.mcpb'),
   await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'UNIX' }),
 )
-console.log(`Built public/claude-extension/doop.mcpb (${packed.size} bundled packages)`)
+console.log(`Built public/claude-extension/rosco.mcpb (${packed.size} bundled packages)`)

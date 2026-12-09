@@ -59,9 +59,9 @@ const DEFAULT_ARTBOARD_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-  <section data-doop-id="root" style="display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--color-border,#e5e7eb);border-radius:12px">
-    <h1 data-doop-id="title" style="font-size:24px;font-weight:600">New Artboard</h1>
-    <p data-doop-id="copy" style="font-size:14px;color:var(--color-text-muted,#5f5e5b)">Edit styles in Design or ask AI Copilot.</p>
+  <section data-rosco-id="root" style="display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--color-border,#e5e7eb);border-radius:12px">
+    <h1 data-rosco-id="title" style="font-size:24px;font-weight:600">New Artboard</h1>
+    <p data-rosco-id="copy" style="font-size:14px;color:var(--color-text-muted,#5f5e5b)">Edit styles in Design or ask AI Copilot.</p>
   </section>
 </body>
 </html>`
@@ -113,7 +113,7 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
 <style>${PLUGIN_SHELL_CSS}</style>
 </head>
 <body>
-<div id="plugin-root"><div class="doop-muted">Loading…</div></div>
+<div id="plugin-root"><div class="rosco-muted">Loading…</div></div>
 <script type="module">
   const pluginId = ${safeId};
   let loadedPlugin = null;
@@ -192,7 +192,7 @@ function buildSandboxSrcDoc(pluginId: string, isDark: boolean): string {
     const label = ev.target instanceof Element ? ev.target.closest('[data-scrub]') : null;
     if (!label) return;
     const targetId = label.getAttribute('data-scrub');
-    const fieldWrap = label.closest('.doop-field');
+    const fieldWrap = label.closest('.rosco-field');
     const input = targetId ? document.getElementById(targetId) : fieldWrap?.querySelector('input');
     if (!(input instanceof HTMLInputElement)) return;
     ev.preventDefault();
@@ -307,6 +307,8 @@ function slugifyArtifactName(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '')
   return slug || `artboard-${Date.now().toString(36)}`
 }
 
@@ -589,7 +591,7 @@ export function PluginDock({
       ]).catch(() => null),
     ]).then(([info, cs]) => {
       if (cancelled) return
-      const nodeId = info?.doopId ?? meta?.nodeId ?? (selector.startsWith('doop:') ? selector.slice(5) : undefined)
+      const nodeId = info?.roscoId ?? meta?.nodeId ?? (selector.startsWith('rosco:') ? selector.slice(5) : undefined)
       const computedMap: Record<string, string> = { ...(cs ?? {}) }
       if (info) {
         computedMap.display = info.display
@@ -651,7 +653,7 @@ export function PluginDock({
     }
     const meta = domIndexByFrame.get(selectedElement.frameId)?.selectorToMeta.get(selectedElement.selector)
     const fallbackNodeId =
-      meta?.nodeId ?? (selectedElement.selector.startsWith('doop:') ? selectedElement.selector.slice(5) : undefined)
+      meta?.nodeId ?? (selectedElement.selector.startsWith('rosco:') ? selectedElement.selector.slice(5) : undefined)
     return {
       frameId: selectedElement.frameId,
       selector: selectedElement.selector,
@@ -903,7 +905,7 @@ export function PluginDock({
     const resolveSelectorForNode = (frameId: string, nodeId?: string | null): string | null => {
       if (!nodeId) return null
       const domIdx = domIndexByFrame.get(frameId)
-      return domIdx?.nodeIdToSelector.get(nodeId) ?? `[data-doop-id="${nodeId}"]`
+      return domIdx?.nodeIdToSelector.get(nodeId) ?? `[data-rosco-id="${nodeId}"]`
     }
 
     const executeBridgeAction = async (

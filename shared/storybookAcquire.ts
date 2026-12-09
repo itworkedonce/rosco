@@ -4,7 +4,7 @@ import type { StoryAnswer, StoryArgType, StoryCapture, StoryCommand } from './st
 
 /**
  * Rendering one Storybook component every way an import needs it: its base story, each value of
- * each prop it can turn into a Doop variant, and dark. Browser-agnostic: the server drives it with
+ * each prop it can turn into a Rosco variant, and dark. Browser-agnostic: the server drives it with
  * its renderer's pages, the CLI with Playwright. Spec: .context/specs/storybook-import.md.
  */
 
@@ -18,13 +18,13 @@ export interface StoryTab {
   colorScheme?(dark: boolean): Promise<void>
 }
 
-/** A prop of the Doop component, and the Storybook arg it comes from. */
+/** A prop of the Rosco component, and the Storybook arg it comes from. */
 export interface CapturedProp {
-  /** the Doop prop name: lowercase, hyphens */
+  /** the Rosco prop name: lowercase, hyphens */
   name: string
   arg: string
   kind: 'enum' | 'boolean'
-  /** as Doop shows them */
+  /** as Rosco shows them */
   options: string[]
   /** as Storybook takes them, in the same order */
   values: (string | number | boolean)[]
@@ -53,7 +53,7 @@ export interface ComponentCapture {
 export const MAX_VARIANT_RENDERS = 24
 const RESERVED_PROPS = new Set(['component', 'id', 'class', 'style', 'overrides', 'slot'])
 
-/** `buttonText` → `button-text`, kept clear of what `<doop-use>` keeps for itself. */
+/** `buttonText` → `button-text`, kept clear of what `<rosco-use>` keeps for itself. */
 export function propName(arg: string, taken: Set<string>): string | null {
   let name = arg
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
@@ -61,7 +61,7 @@ export function propName(arg: string, taken: Set<string>): string | null {
     .replace(/^-+|-+$/g, '')
     .toLowerCase()
   if (!name || !/^[a-z]/.test(name)) return null
-  if (RESERVED_PROPS.has(name) || name.startsWith('data-doop')) name = `${name}-prop`
+  if (RESERVED_PROPS.has(name) || name.startsWith('data-rosco')) name = `${name}-prop`
   while (taken.has(name)) name = `${name}-2`
   taken.add(name)
   return name

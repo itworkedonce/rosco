@@ -61,7 +61,7 @@ const STEP_TIMEOUT_MS = 15_000
  * the bundle, so those files are copied next to the built pages.
  */
 async function buildFixtures(): Promise<string> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'doop-test-fixtures-'))
+  const dir = mkdtempSync(path.join(tmpdir(), 'rosco-test-fixtures-'))
   try {
     await promisify(execFile)(
       process.execPath,
@@ -189,9 +189,9 @@ export async function openBrowser(): Promise<TestBrowser> {
          focused, as it was alone in its own browser. */
       const session = await page.createCDPSession()
       await session.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-      /* DOOP_TEST_CPU_THROTTLE=6 slows the page's main thread the way a busy
+      /* ROSCO_TEST_CPU_THROTTLE=6 slows the page's main thread the way a busy
          CI runner does, for chasing a race locally */
-      const rate = Number(process.env.DOOP_TEST_CPU_THROTTLE ?? '0')
+      const rate = Number(process.env.ROSCO_TEST_CPU_THROTTLE ?? '0')
       if (rate > 1) await session.send('Emulation.setCPUThrottlingRate', { rate })
       return page
     },

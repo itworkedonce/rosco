@@ -7,21 +7,21 @@ const STATE = '0123456789abcdef0123456789abcdef'
 
 describe('editorRedirect', () => {
   it('takes the deep link of every editor the extension runs in', () => {
-    expect(editorRedirect('vscode://doop.doop/auth')?.editor).toBe('VS Code')
-    expect(editorRedirect('cursor://doop.doop/auth')?.editor).toBe('Cursor')
-    expect(editorRedirect('vscode-insiders://Doop.Doop/auth')?.editor).toBe('VS Code Insiders')
-    expect(editorRedirect('vscode://doop.doop/auth?windowId=2')?.editor).toBe('VS Code')
+    expect(editorRedirect('vscode://rosco.rosco/auth')?.editor).toBe('VS Code')
+    expect(editorRedirect('cursor://rosco.rosco/auth')?.editor).toBe('Cursor')
+    expect(editorRedirect('vscode-insiders://Rosco.Rosco/auth')?.editor).toBe('VS Code Insiders')
+    expect(editorRedirect('vscode://rosco.rosco/auth?windowId=2')?.editor).toBe('VS Code')
   })
 
   it('refuses anything that would hand the code to someone else', () => {
     for (const bad of [
-      'https://doop.design/auth',
+      'https://rosco.design/auth',
       'https://evil.test/auth',
       'vscode://other.extension/auth',
-      'vscode://doop.doop/other',
-      'vscode://doop.doop.evil.test/auth',
-      'vscode://user@doop.doop/auth',
-      'vscode://doop.doop:80/auth',
+      'vscode://rosco.rosco/other',
+      'vscode://rosco.rosco.evil.test/auth',
+      'vscode://user@rosco.rosco/auth',
+      'vscode://rosco.rosco:80/auth',
       'javascript:alert(1)',
       'not a url',
       '',
@@ -32,9 +32,9 @@ describe('editorRedirect', () => {
 
 describe('parseEditorConnectQuery', () => {
   it('needs a state and an editor link', () => {
-    const redirect = encodeURIComponent('vscode://doop.doop/auth')
+    const redirect = encodeURIComponent('vscode://rosco.rosco/auth')
     expect(parseEditorConnectQuery(`?redirect=${redirect}&state=${STATE}`)).toEqual({
-      redirect: 'vscode://doop.doop/auth',
+      redirect: 'vscode://rosco.rosco/auth',
       state: STATE,
     })
     expect(parseEditorConnectQuery(`?redirect=${redirect}`)).toBeNull()
@@ -45,7 +45,7 @@ describe('parseEditorConnectQuery', () => {
 
 describe('editorCallbackURL', () => {
   it('adds the code and state and keeps what the editor put on its link', () => {
-    const url = new URL(editorCallbackURL({ redirect: 'vscode://doop.doop/auth?windowId=2', state: STATE }, 'c0de'))
+    const url = new URL(editorCallbackURL({ redirect: 'vscode://rosco.rosco/auth?windowId=2', state: STATE }, 'c0de'))
     expect(url.protocol).toBe('vscode:')
     expect(url.pathname).toBe('/auth')
     expect(url.searchParams.get('windowId')).toBe('2')

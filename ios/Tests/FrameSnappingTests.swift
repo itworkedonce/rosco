@@ -1,5 +1,5 @@
 import CoreGraphics
-import DoopCore
+import RoscoCore
 
 enum FrameSnappingChecks {
     static func run() {

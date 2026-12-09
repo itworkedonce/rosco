@@ -1,7 +1,7 @@
-//! C ABI around the Blitz HTML/CSS engine for the doop iOS canvas.
+//! C ABI around the Blitz HTML/CSS engine for the rosco iOS canvas.
 //!
 //! One `Doc` per frame. Swift owns the pointer, drives every call from a
-//! single serial queue, and frees it with `doopblitz_doc_free`. Coordinates
+//! single serial queue, and frees it with `roscoblitz_doc_free`. Coordinates
 //! are CSS pixels in the frame's own space; rendered buffers are RGBA8 at
 //! `frame size × scale` physical pixels.
 
@@ -100,7 +100,7 @@ impl NetWaker for Waker {
 pub struct Doc {
     document: HtmlDocument,
     net: Arc<Provider>,
-    /// The URL the frame is served from (the Doop server's origin). The document's own
+    /// The URL the frame is served from (the Rosco server's origin). The document's own
     /// `<base href>` is resolved against it on every parse, so it is kept rather than the result.
     base_url: String,
     width: u32,
@@ -180,7 +180,7 @@ impl Doc {
         let net = Arc::new(Provider::new(Some(Arc::new(Waker) as Arc<dyn NetWaker>)));
         // Parse against the server origin with the fetches held. An imported page carries
         // `<base href="https://site/">` for its `/img/x.png` paths; when its base differs, parse
-        // again against it and drop the held fetches (they point at the Doop server), as a
+        // again against it and drop the held fetches (they point at the Rosco server), as a
         // browser resolves every URL against the document's base.
         let held = Arc::new(HeldFetches::new(&net));
         let mut document = parse(html, base_url, Arc::clone(&held) as _, width, height, scale);
@@ -241,13 +241,13 @@ fn into_c_string(value: String) -> *mut c_char {
 /// Register the callback fired (from a network thread) whenever a document's
 /// pending font or image fetch completes and it should be painted again.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_set_wake_callback(callback: Option<WakeCallback>) {
+pub extern "C" fn roscoblitz_set_wake_callback(callback: Option<WakeCallback>) {
     *WAKE.lock().unwrap() = callback;
 }
 
 /// Parse `html` as a frame of `width`×`height` CSS pixels, rendered at `scale`.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_new(
+pub extern "C" fn roscoblitz_doc_new(
     html: *const c_char,
     base_url: *const c_char,
     width: u32,
@@ -260,7 +260,7 @@ pub extern "C" fn doopblitz_doc_new(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_free(doc: *mut Doc) {
+pub extern "C" fn roscoblitz_doc_free(doc: *mut Doc) {
     if !doc.is_null() {
         let _guard = runtime().enter();
         drop(unsafe { Box::from_raw(doc) });
@@ -268,9 +268,9 @@ pub extern "C" fn doopblitz_doc_free(doc: *mut Doc) {
 }
 
 /// The id reported to the wake callback for this document. It changes when
-/// the HTML is replaced, so Swift re-reads it after `doopblitz_doc_set_html`.
+/// the HTML is replaced, so Swift re-reads it after `roscoblitz_doc_set_html`.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_id(doc: *const Doc) -> usize {
+pub extern "C" fn roscoblitz_doc_id(doc: *const Doc) -> usize {
     let doc = unsafe { &*doc };
     doc.base().id()
 }
@@ -279,7 +279,7 @@ pub extern "C" fn doopblitz_doc_id(doc: *const Doc) -> usize {
 /// collaborator edits). Keeps size, scale and the server URL; the new HTML's own
 /// `<base href>`, if any, is resolved against it again.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_set_html(doc: *mut Doc, html: *const c_char) {
+pub extern "C" fn roscoblitz_doc_set_html(doc: *mut Doc, html: *const c_char) {
     let doc = unsafe { &mut *doc };
     let html = unsafe { cstr(html) };
     let (base_url, width, height, scale) = (doc.base_url.clone(), doc.width, doc.height, doc.scale);
@@ -288,7 +288,7 @@ pub extern "C" fn doopblitz_doc_set_html(doc: *mut Doc, html: *const c_char) {
 
 /// Resize the frame and/or change the raster density.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_set_viewport(doc: *mut Doc, width: u32, height: u32, scale: f32) {
+pub extern "C" fn roscoblitz_doc_set_viewport(doc: *mut Doc, width: u32, height: u32, scale: f32) {
     let doc = unsafe { &mut *doc };
     if doc.width == width && doc.height == height && (doc.scale - scale).abs() < f32::EPSILON {
         return;
@@ -315,7 +315,7 @@ pub extern "C" fn doopblitz_doc_set_viewport(doc: *mut Doc, width: u32, height: 
 /// True when the document has running CSS animations or transitions, so a
 /// caller that wants motion should keep painting it with increasing `time`.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_is_animating(doc: *const Doc) -> bool {
+pub extern "C" fn roscoblitz_doc_is_animating(doc: *const Doc) -> bool {
     let doc = unsafe { &*doc };
     doc.base().is_animating()
 }
@@ -323,7 +323,7 @@ pub extern "C" fn doopblitz_doc_is_animating(doc: *const Doc) -> bool {
 /// True while fonts or images are still being fetched for this document, or have
 /// arrived but not been applied yet (a stylesheet whose fonts are fetched on the next paint).
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_loading(doc: *const Doc) -> bool {
+pub extern "C" fn roscoblitz_doc_loading(doc: *const Doc) -> bool {
     let doc = unsafe { &*doc };
     !doc.net.is_empty() || doc.base().has_pending_events()
 }
@@ -333,7 +333,7 @@ pub extern "C" fn doopblitz_doc_loading(doc: *const Doc) -> bool {
 
 /// Resolve style and layout, then paint the document into a new RGBA8 buffer
 /// of `*out_width`×`*out_height` physical pixels. Free it with
-/// `doopblitz_buffer_free`. Returns null when the frame has no area.
+/// `roscoblitz_buffer_free`. Returns null when the frame has no area.
 
 /// Re-round the resolved layout to the device-pixel grid.
 ///
@@ -394,19 +394,19 @@ fn round_layout_to_device(doc: &mut BaseDocument, scale: f32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_render(
+pub extern "C" fn roscoblitz_doc_render(
     doc: *mut Doc,
     out_width: *mut u32,
     out_height: *mut u32,
     out_len: *mut usize,
 ) -> *mut u8 {
-    doopblitz_doc_render_at(doc, 0.0, out_width, out_height, out_len)
+    roscoblitz_doc_render_at(doc, 0.0, out_width, out_height, out_len)
 }
 
-/// Like `doopblitz_doc_render`, with CSS animations and transitions advanced
-/// to `time` seconds. Pair with `doopblitz_doc_is_animating` to play them.
+/// Like `roscoblitz_doc_render`, with CSS animations and transitions advanced
+/// to `time` seconds. Pair with `roscoblitz_doc_is_animating` to play them.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_render_at(
+pub extern "C" fn roscoblitz_doc_render_at(
     doc: *mut Doc,
     time: f64,
     out_width: *mut u32,
@@ -459,7 +459,7 @@ pub extern "C" fn doopblitz_doc_render_at(
 /// shown at screen density without rasterising all of it. Switches the
 /// document to `scale` (restyling snapped lengths) if it is not there already.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_render_region(
+pub extern "C" fn roscoblitz_doc_render_region(
     doc: *mut Doc,
     scale: f32,
     x: f32,
@@ -470,12 +470,12 @@ pub extern "C" fn doopblitz_doc_render_region(
     out_height: *mut u32,
     out_len: *mut usize,
 ) -> *mut u8 {
-    doopblitz_doc_render_region_at(doc, 0.0, scale, x, y, width, height, out_width, out_height, out_len)
+    roscoblitz_doc_render_region_at(doc, 0.0, scale, x, y, width, height, out_width, out_height, out_len)
 }
 
-/// `doopblitz_doc_render_region` with CSS animations advanced to `time` seconds.
+/// `roscoblitz_doc_render_region` with CSS animations advanced to `time` seconds.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_render_region_at(
+pub extern "C" fn roscoblitz_doc_render_region_at(
     doc: *mut Doc,
     time: f64,
     scale: f32,
@@ -488,7 +488,7 @@ pub extern "C" fn doopblitz_doc_render_region_at(
     out_len: *mut usize,
 ) -> *mut u8 {
     let (w, h) = unsafe { ((*doc).width, (*doc).height) };
-    doopblitz_doc_set_viewport(doc, w, h, scale);
+    roscoblitz_doc_set_viewport(doc, w, h, scale);
     let doc = unsafe { &mut *doc };
     let _guard = runtime().enter();
     let s = scale as f64;
@@ -528,7 +528,7 @@ pub extern "C" fn doopblitz_doc_render_region_at(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_buffer_free(ptr: *mut u8, len: usize) {
+pub extern "C" fn roscoblitz_buffer_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
         drop(unsafe { Vec::from_raw_parts(ptr, len, len) });
     }
@@ -546,7 +546,7 @@ fn raw(id: Option<NodeId>) -> u64 {
 /// The element under a point in CSS pixels, or 0. Text nodes and anonymous
 /// boxes resolve to their nearest element.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_element_from_point(doc: *mut Doc, x: f32, y: f32) -> u64 {
+pub extern "C" fn roscoblitz_doc_element_from_point(doc: *mut Doc, x: f32, y: f32) -> u64 {
     let doc = unsafe { &mut *doc };
     let _guard = runtime().enter();
     doc.base_mut().resolve(0.0);
@@ -554,13 +554,13 @@ pub extern "C" fn doopblitz_doc_element_from_point(doc: *mut Doc, x: f32, y: f32
 }
 
 /// The element a tap at a CSS point selects, or 0, as the web runtime's
-/// `probe` picks it: the drawing (`[data-doop-drawing]`) the hit is part of,
+/// `probe` picks it: the drawing (`[data-rosco-drawing]`) the hit is part of,
 /// so a text layer is selected whole rather than the run of bold inside it.
 /// Outside a drawing, a hit without a box of its own (inline formatting, whose
 /// glyphs live in the parent's inline layout) resolves to the nearest ancestor
 /// that has one, or the selection would be an outline of zero size.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_pick_from_point(doc: *mut Doc, x: f32, y: f32) -> u64 {
+pub extern "C" fn roscoblitz_doc_pick_from_point(doc: *mut Doc, x: f32, y: f32) -> u64 {
     let doc = unsafe { &mut *doc };
     let _guard = runtime().enter();
     doc.base_mut().resolve(0.0);
@@ -586,7 +586,7 @@ fn self_or_ancestor(base: &BaseDocument, id: NodeId, matches: impl Fn(NodeId) ->
 fn is_drawing(base: &BaseDocument, id: NodeId) -> bool {
     base.get_node(id)
         .and_then(|n| n.element_data())
-        .is_some_and(|e| e.attrs().iter().any(|a| &*a.name.local == "data-doop-drawing"))
+        .is_some_and(|e| e.attrs().iter().any(|a| &*a.name.local == "data-rosco-drawing"))
 }
 
 fn has_box(base: &BaseDocument, id: NodeId) -> bool {
@@ -598,7 +598,7 @@ fn has_box(base: &BaseDocument, id: NodeId) -> bool {
 
 /// First element matching a CSS selector, or 0.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_doc_query_selector(doc: *const Doc, selector: *const c_char) -> u64 {
+pub extern "C" fn roscoblitz_doc_query_selector(doc: *const Doc, selector: *const c_char) -> u64 {
     let doc = unsafe { &*doc };
     let selector = unsafe { cstr(selector) };
     raw(doc.base().query_selector(selector).ok().flatten())
@@ -606,7 +606,7 @@ pub extern "C" fn doopblitz_doc_query_selector(doc: *const Doc, selector: *const
 
 /// Parent element of a node, or 0 at the root.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_node_parent(doc: *const Doc, node: u64) -> u64 {
+pub extern "C" fn roscoblitz_node_parent(doc: *const Doc, node: u64) -> u64 {
     let doc = unsafe { &*doc };
     raw(element_parent(doc.base(), NodeId::from_u64(node)))
 }
@@ -614,7 +614,7 @@ pub extern "C" fn doopblitz_node_parent(doc: *const Doc, node: u64) -> u64 {
 /// Document-relative border box of a node in CSS pixels: `out` receives x, y,
 /// width, height. Returns false for an unknown node.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_node_rect(doc: *const Doc, node: u64, out: *mut f32) -> bool {
+pub extern "C" fn roscoblitz_node_rect(doc: *const Doc, node: u64, out: *mut f32) -> bool {
     let doc = unsafe { &*doc };
     let Some(rect) = node_rect(doc.base(), NodeId::from_u64(node)) else { return false };
     unsafe {
@@ -628,9 +628,9 @@ pub extern "C" fn doopblitz_node_rect(doc: *const Doc, node: u64, out: *mut f32)
 
 /// JSON describing a node for the inspector: tag, id, classes, a unique CSS
 /// selector path, a text snippet, parent id and rect. Free with
-/// `doopblitz_string_free`. Null for an unknown node.
+/// `roscoblitz_string_free`. Null for an unknown node.
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_node_info(doc: *const Doc, node: u64) -> *mut c_char {
+pub extern "C" fn roscoblitz_node_info(doc: *const Doc, node: u64) -> *mut c_char {
     let doc = unsafe { &*doc };
     let base = doc.base();
     let id = NodeId::from_u64(node);
@@ -654,7 +654,7 @@ pub extern "C" fn doopblitz_node_info(doc: *const Doc, node: u64) -> *mut c_char
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn doopblitz_string_free(ptr: *mut c_char) {
+pub extern "C" fn roscoblitz_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {
         drop(unsafe { CString::from_raw(ptr) });
     }
@@ -710,7 +710,7 @@ fn tag_of(base: &BaseDocument, id: NodeId) -> Option<String> {
 }
 
 /// `#id` when the element has one, otherwise a `tag:nth-of-type(n)` chain up
-/// to the nearest id or the root, matching the selectors doop stores on
+/// to the nearest id or the root, matching the selectors rosco stores on
 /// element comments.
 /// `CSS.escape()` for an identifier, so an id such as `a.b` or `1st` becomes a
 /// selector that matches that element and nothing else.
@@ -780,7 +780,7 @@ fn selector_path(base: &BaseDocument, id: NodeId) -> String {
 mod tests {
     use super::*;
 
-    const SERVER: &str = "https://doop.design/";
+    const SERVER: &str = "https://rosco.design/";
 
     fn base_of(head: &str) -> String {
         let html = format!("<!doctype html><html><head>{head}</head><body><p>x</p></body></html>");
@@ -795,7 +795,7 @@ mod tests {
 
     #[test]
     fn a_relative_base_href_resolves_against_the_server() {
-        assert_eq!(base_of("<base href='/site/'>"), "https://doop.design/site/");
+        assert_eq!(base_of("<base href='/site/'>"), "https://rosco.design/site/");
         assert_eq!(base_of("<base href='//cdn.example.com/x/'>"), "https://cdn.example.com/x/");
         assert_eq!(base_of("<base href='  https://www.useterse.ai/  '>"), "https://www.useterse.ai/");
     }
@@ -826,7 +826,7 @@ mod tests {
         let mut doc = Doc::new("<p>plain</p>", SERVER, 100, 100, 1.0);
         let set = |doc: &mut Doc, html: &str| {
             let html = CString::new(html).unwrap();
-            doopblitz_doc_set_html(doc, html.as_ptr());
+            roscoblitz_doc_set_html(doc, html.as_ptr());
             doc.base().base_url().to_string()
         };
         assert_eq!(doc.base().base_url().as_str(), SERVER);
@@ -834,6 +834,6 @@ mod tests {
         assert_eq!(set(&mut doc, "<base href='https://b.example/'><p>x</p>"), "https://b.example/");
         // The server URL is kept, not the last base: a base that goes away no longer applies.
         assert_eq!(set(&mut doc, "<p>x</p>"), SERVER);
-        assert_eq!(set(&mut doc, "<base href='/relative/'><p>x</p>"), "https://doop.design/relative/");
+        assert_eq!(set(&mut doc, "<base href='/relative/'><p>x</p>"), "https://rosco.design/relative/");
     }
 }

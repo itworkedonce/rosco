@@ -85,9 +85,9 @@ function starterHtmlWithCopy(headline: string, marker = ''): string {
     </style>
   </head>
   <body>
-    <main data-doop-id="root">
-      <h1 data-doop-id="headline">${headline}</h1>
-      <p data-doop-id="marker">${marker}</p>
+    <main data-rosco-id="root">
+      <h1 data-rosco-id="headline">${headline}</h1>
+      <p data-rosco-id="marker">${marker}</p>
     </main>
   </body>
 </html>
@@ -412,8 +412,8 @@ async function main(): Promise<void> {
     <link rel="stylesheet" href="../tokens.css" />
   </head>
   <body>
-    <main data-doop-id="pmain">
-      <h1 data-doop-id="ptitle" data-field="hero.title">Stale Fallback</h1>
+    <main data-rosco-id="pmain">
+      <h1 data-rosco-id="ptitle" data-field="hero.title">Stale Fallback</h1>
     </main>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import Foundation
-import DoopCore
+import RoscoCore
 
 enum FrameWorkersChecks {
     static func run() throws {

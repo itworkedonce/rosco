@@ -346,8 +346,8 @@ async function inlineClientLocalAssets(html: string): Promise<string> {
 }
 
 /** Build a standalone self-contained HTML document via the server design engine
- *  (expanding nested `<doop-use>` slots/`@scope`, inlining full `tokens.css`
- *  including `@doop-fonts`, and embedding local assets/fonts as data URIs),
+ *  (expanding nested `<rosco-use>` slots/`@scope`, inlining full `tokens.css`
+ *  including `@rosco-fonts`, and embedding local assets/fonts as data URIs),
  *  with a client-side fallback when offline. */
 export async function buildStandaloneFrameHtml(frame: Frame, html = frame.html): Promise<string> {
   try {

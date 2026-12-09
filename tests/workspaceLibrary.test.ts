@@ -109,7 +109,7 @@ describe('workspace component library', () => {
   it('a frame naming a published component takes it up, linked and without a main', async () => {
     const frame = await owner.post(`/api/canvases/${consumerId}/frames`, {
       name: 'Hero',
-      html: doc('<doop-use component="Button"></doop-use>'),
+      html: doc('<rosco-use component="Button"></rosco-use>'),
     })
     expect(frame.status).toBe(200)
     const canvas = await canvasOf(consumerId)
@@ -117,7 +117,7 @@ describe('workspace component library', () => {
     expect(def?.source).toMatchObject({ canvasId: libraryId, library: true })
     expect(def?.mainFrameId).toBeNull()
     expect(canvas.frames).toHaveLength(1)
-    expect(canvas.frames[0]!.html).toContain(`data-doop-instance="${buttonId}"`)
+    expect(canvas.frames[0]!.html).toContain(`data-rosco-instance="${buttonId}"`)
     expect(canvas.frames[0]!.html).toContain('padding: 8px 14px')
     /* the token its CSS names came along, and the frame resolves it */
     expect(canvas.tokens?.map((token) => token.name)).toContain('--brand')
@@ -201,7 +201,7 @@ describe('workspace component library', () => {
     const before = (await canvasOf(consumerId)).components?.find((entry) => entry.id === buttonId)
     const pasted = await owner.post(`/api/canvases/${consumerId}/frames`, {
       name: 'Pasted',
-      html: doc(`<button class="btn" data-doop-component="${buttonId}"><span>Hijacked</span></button>`),
+      html: doc(`<button class="btn" data-rosco-component="${buttonId}"><span>Hijacked</span></button>`),
     })
     expect(pasted.status).toBe(200)
     const pastedId = (await json<{ id: string }>(pasted)).id
@@ -211,8 +211,8 @@ describe('workspace component library', () => {
     expect(def?.source?.library).toBe(true)
     expect(def?.template).toBe(before?.template)
     const frame = canvas.frames.find((entry) => entry.id === pastedId)
-    expect(frame?.html).toContain(`data-doop-instance="${buttonId}"`)
-    expect(frame?.html).not.toContain('data-doop-component=')
+    expect(frame?.html).toContain(`data-rosco-instance="${buttonId}"`)
+    expect(frame?.html).not.toContain('data-rosco-component=')
     expect(frame?.html).not.toContain('Hijacked')
   })
 
@@ -247,7 +247,7 @@ describe('workspace component library', () => {
     expect((await libraryOf(libraryId)).library).toBe(false)
     const canvas = await canvasOf(consumerId)
     expect(canvas.components?.some((entry) => entry.id === buttonId)).toBe(true)
-    expect(canvas.frames[0]!.html).toContain(`data-doop-instance="${buttonId}"`)
+    expect(canvas.frames[0]!.html).toContain(`data-rosco-instance="${buttonId}"`)
   })
 
   it('keeps publishing to the owner and admins when the workspace says so', async () => {

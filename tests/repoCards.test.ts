@@ -57,7 +57,7 @@ beforeEach(() => {
 })
 
 describe('addRepoCards', () => {
-  it('queues the design system first, then one sketch card per screen, all for Doop', () => {
+  it('queues the design system first, then one sketch card per screen, all for Rosco', () => {
     const cards = actions.addRepoCards(
       canvasId,
       { connectionId: 'conn-1', repo: 'acme/app', screens: [button, pricing], designSystem: true },
@@ -166,7 +166,7 @@ describe('cards for the requester’s own MCP agent', () => {
       'user-1',
     )
 
-  it('are never the Doop Agent’s work', () => {
+  it('are never the Rosco Agent’s work', () => {
     const cards = queueOutside()
     expect(cards.every((c) => c.payload?.outside === true)).toBe(true)
     expect(actions.pendingWorkAgents(canvasId)).toEqual([])
@@ -192,10 +192,10 @@ describe('cards for the requester’s own MCP agent', () => {
     expect(actions.takeOutsideRepoCards(canvasId, codex, 'user-1', 4)).toEqual([])
   })
 
-  it('go to the Doop Agent once a plan is connected, except the ones an agent holds', () => {
+  it('go to the Rosco Agent once a plan is connected, except the ones an agent holds', () => {
     queueOutside()
     const [held] = actions.takeOutsideRepoCards(canvasId, claude, 'user-1', 1)
-    expect(actions.handRepoCardsToDoop(canvasId, 'conn-1', 'user-1')).toBe(2)
+    expect(actions.handRepoCardsToRosco(canvasId, 'conn-1', 'user-1')).toBe(2)
     expect(actions.waitingOutsideCards(canvasId, 'user-1')).toEqual([])
     expect(actions.pendingWorkAgents(canvasId)).toEqual([AGENT])
     expect(
@@ -211,7 +211,7 @@ describe('cards for the requester’s own MCP agent', () => {
     const [card] = queueOutside()
     expect(actions.waitingOutsideCards(canvasId, 'user-2')).toEqual([])
     expect(actions.takeOutsideRepoCards(canvasId, claude, 'user-2', 4)).toEqual([])
-    expect(actions.handRepoCardsToDoop(canvasId, 'conn-1', 'user-2')).toBe(0)
+    expect(actions.handRepoCardsToRosco(canvasId, 'conn-1', 'user-2')).toBe(0)
     expect(actions.waitingOutsideCards(canvasId, 'user-1')).toHaveLength(3)
     /* held by user-1's agent, still not user-2's to read or deliver */
     actions.takeOutsideRepoCards(canvasId, claude, 'user-1', 4)

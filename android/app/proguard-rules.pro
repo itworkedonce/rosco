@@ -1,1 +1,1 @@
--keep class design.doop.android.BlitzNative { *; }
+-keep class design.rosco.android.BlitzNative { *; }

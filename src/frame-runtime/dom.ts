@@ -2,7 +2,7 @@
 
 /* a locked element, or anything inside a locked box, is off limits to the
    stage: not hovered, not picked, not edited (src/lib/layers.ts LOCK_ATTR) */
-export const LOCKED = '[data-doop-locked]'
+export const LOCKED = '[data-rosco-locked]'
 
 export function isLocked(el: Element | null | undefined): boolean {
   return !!(el && el.closest && el.closest(LOCKED))

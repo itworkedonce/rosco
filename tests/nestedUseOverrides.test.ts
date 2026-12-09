@@ -24,7 +24,7 @@ const actor = { name: 'Tester', kind: 'user', color: '#000', clientId: 'x' } as 
 
 const doc = (body: string) => `<!doctype html><html><head></head><body>${body}</body></html>`
 
-/* A nested <doop-use> written into a main is the main's own value, not an override every
+/* A nested <rosco-use> written into a main is the main's own value, not an override every
    instance holds: reading it back as one pinned the instances, so the main's next change to
    that nested instance never reached them. */
 describe('a nested instance added to a main', () => {
@@ -51,7 +51,7 @@ describe('a nested instance added to a main', () => {
     const icon = makeComponent(
       'Icon',
       (id) =>
-        `<i class="icon" ${COMPONENT_ATTR}="${id}" data-doop-prop="data-size:size"><span data-doop-prop="name">dot</span></i>`,
+        `<i class="icon" ${COMPONENT_ATTR}="${id}" data-rosco-prop="data-size:size"><span data-rosco-prop="name">dot</span></i>`,
       [
         { name: 'name', type: 'text', default: 'dot' },
         { name: 'size', type: 'text', default: '16' },
@@ -60,7 +60,7 @@ describe('a nested instance added to a main', () => {
     const row = makeComponent('MessageRow', (id) => `<div class="row" ${COMPONENT_ATTR}="${id}"><p>Hello</p></div>`)
     const pages = [0, 1].map((n) => {
       const page = actions.createFrame(canvasId, { name: `Page ${n}`, html: '' }, actor)!
-      actions.updateFrame(page.id, { html: doc(`<doop-use component="MessageRow"></doop-use>`) }, actor)
+      actions.updateFrame(page.id, { html: doc(`<rosco-use component="MessageRow"></rosco-use>`) }, actor)
       return page.id
     })
     return { icon, row, pages }
@@ -76,7 +76,7 @@ describe('a nested instance added to a main', () => {
       {
         html: html(row.frame.id).replace(
           '</div></body>',
-          '<doop-use component="Icon" name="chevron" size="14"></doop-use></div></body>',
+          '<rosco-use component="Icon" name="chevron" size="14"></rosco-use></div></body>',
         ),
       },
       actor,
@@ -110,7 +110,7 @@ describe('a nested instance added to a main', () => {
       {
         html: html(row.frame.id).replace(
           '</div></body>',
-          '<doop-use component="Icon" name="chevron" size="14"></doop-use></div></body>',
+          '<rosco-use component="Icon" name="chevron" size="14"></rosco-use></div></body>',
         ),
       },
       actor,
@@ -131,17 +131,17 @@ describe('a nested instance added to a main', () => {
       {
         html: html(row.frame.id).replace(
           '</div></body>',
-          '<doop-use component="Icon" name="chevron" size="14"></doop-use></div></body>',
+          '<rosco-use component="Icon" name="chevron" size="14"></rosco-use></div></body>',
         ),
       },
       actor,
     )
     await propagation.whenIdle()
-    const key = /<i [^>]*data-doop-part="([^"]+)"/.exec(html(row.frame.id))![1]!
+    const key = /<i [^>]*data-rosco-part="([^"]+)"/.exec(html(row.frame.id))![1]!
     const phantom = JSON.stringify({ [key]: { use: { props: { name: 'chevron', size: '14' } } } })
     actions.updateFrame(
       pages[0]!,
-      { html: doc(`<doop-use component="MessageRow" overrides='${phantom}'></doop-use>`) },
+      { html: doc(`<rosco-use component="MessageRow" overrides='${phantom}'></rosco-use>`) },
       actor,
     )
     expect(html(pages[0]!)).not.toContain(OVERRIDES_ATTR)

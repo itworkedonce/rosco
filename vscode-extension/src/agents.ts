@@ -8,7 +8,7 @@ import type { Auth } from './auth.ts'
 import { withoutTable } from './toml.ts'
 import { canvasUrl, serverUrl } from './server.ts'
 
-/* Coding agents get Doop the way they get any MCP server: the remote /mcp
+/* Coding agents get Rosco the way they get any MCP server: the remote /mcp
    endpoint, signed in with the extension's agent key, so there is no OAuth
    round trip per agent and the agent designs as the person signed in here.
 
@@ -16,12 +16,12 @@ import { canvasUrl, serverUrl } from './server.ts'
      servers) gets it through the MCP server definition provider, live: it
      follows sign-in, sign-out and the server setting.
    - Other agents (Claude Code, Codex, Cursor, Gemini CLI, Windsurf) read
-     their own config files. "Connect Coding Agents…" writes the `doop` entry
+     their own config files. "Connect Coding Agents…" writes the `rosco` entry
      into the ones the person picks, and nothing else in those files. */
 
-const SERVER_NAME = 'doop'
+const SERVER_NAME = 'rosco'
 
-export class DoopMcpProvider implements vscode.McpServerDefinitionProvider<vscode.McpHttpServerDefinition> {
+export class RoscoMcpProvider implements vscode.McpServerDefinitionProvider<vscode.McpHttpServerDefinition> {
   private readonly changed = new vscode.EventEmitter<void>()
   readonly onDidChangeMcpServerDefinitions = this.changed.event
 
@@ -34,11 +34,11 @@ export class DoopMcpProvider implements vscode.McpServerDefinitionProvider<vscod
   }
 
   async provideMcpServerDefinitions(): Promise<vscode.McpHttpServerDefinition[]> {
-    if (!vscode.workspace.getConfiguration('doop').get<boolean>('registerMcpServer', true)) return []
+    if (!vscode.workspace.getConfiguration('rosco').get<boolean>('registerMcpServer', true)) return []
     const key = await this.auth.key()
     if (!key) return []
     return [
-      new vscode.McpHttpServerDefinition('Doop', vscode.Uri.parse(`${serverUrl()}/mcp`), {
+      new vscode.McpHttpServerDefinition('Rosco', vscode.Uri.parse(`${serverUrl()}/mcp`), {
         Authorization: `Bearer ${key}`,
       }),
     ]
@@ -63,7 +63,7 @@ async function readJson(file: string): Promise<Record<string, unknown>> {
   return parsed as Record<string, unknown>
 }
 
-/** Sets `root[section].doop` and writes the file back, leaving everything else as it was. */
+/** Sets `root[section].rosco` and writes the file back, leaving everything else as it was. */
 async function writeJsonEntry(file: string, section: string, entry: Record<string, unknown>): Promise<void> {
   const config = await readJson(file)
   const servers = (config[section] && typeof config[section] === 'object' ? config[section] : {}) as Record<
@@ -83,7 +83,7 @@ function claudeCli(args: string[]): Promise<void> {
 
 const tomlString = (value: string) => JSON.stringify(value)
 
-/** Codex's config.toml: replaces the [mcp_servers.doop] table (and its sub-tables) or appends one. */
+/** Codex's config.toml: replaces the [mcp_servers.rosco] table (and its sub-tables) or appends one. */
 async function writeCodex(file: string, url: string, key: string): Promise<void> {
   const text = existsSync(file) ? await readFile(file, 'utf8') : ''
   const table = [
@@ -173,7 +173,7 @@ function targets(): AgentTarget[] {
 export async function connectAgents(auth: Auth): Promise<void> {
   const key = await auth.key()
   if (!key) {
-    void vscode.window.showWarningMessage('Doop: sign in first.')
+    void vscode.window.showWarningMessage('Rosco: sign in first.')
     return
   }
   const url = `${serverUrl()}/mcp`
@@ -185,8 +185,8 @@ export async function connectAgents(auth: Auth): Promise<void> {
     target,
   }))
   const picked = await vscode.window.showQuickPick(items, {
-    title: 'Connect coding agents to Doop',
-    placeHolder: 'Adds a "doop" MCP server, signed in as you, to each agent you pick',
+    title: 'Connect coding agents to Rosco',
+    placeHolder: 'Adds a "rosco" MCP server, signed in as you, to each agent you pick',
     canPickMany: true,
     ignoreFocusOut: true,
   })
@@ -197,16 +197,16 @@ export async function connectAgents(auth: Auth): Promise<void> {
       await target.write(url, key)
       done.push(target.label)
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not update ${target.file}: ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(`Rosco: could not update ${target.file}: ${(err as Error).message}`)
     }
   }
   if (done.length)
     void vscode.window.showInformationMessage(
-      `Doop: connected ${done.join(', ')}. Restart a running agent session to pick it up.`,
+      `Rosco: connected ${done.join(', ')}. Restart a running agent session to pick it up.`,
     )
 }
 
 /** What to tell a coding agent to work on a canvas. */
 export function agentPrompt(canvas: { id: string; name: string }): string {
-  return `Use the Doop MCP server to work on the Doop canvas "${canvas.name}" (canvas_id: ${canvas.id}, ${canvasUrl(canvas.id)}). Call get_guide and get_canvas first, then `
+  return `Use the Rosco MCP server to work on the Rosco canvas "${canvas.name}" (canvas_id: ${canvas.id}, ${canvasUrl(canvas.id)}). Call get_guide and get_canvas first, then `
 }

@@ -17,7 +17,7 @@ vi.mock('../server/env.ts', async (importOriginal) => {
     ...original,
     env: {
       ...original.env,
-      DOOP_AGENT_PROVIDER: 'anthropic',
+      ROSCO_AGENT_PROVIDER: 'anthropic',
       get ANTHROPIC_API_KEY() {
         return process.env.ANTHROPIC_API_KEY || undefined
       },
@@ -67,5 +67,5 @@ it('is null for the server tier without a key, and Haiku on the Anthropic key', 
   vi.stubEnv('ANTHROPIC_API_KEY', '')
   expect(serverDescriber()).toBeNull()
   vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-test')
-  expect(serverDescriber()).toMatchObject({ provider: 'anthropic', label: 'Doop (claude-haiku-5-5)' })
+  expect(serverDescriber()).toMatchObject({ provider: 'anthropic', label: 'Rosco (claude-haiku-5-5)' })
 })

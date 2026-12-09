@@ -2,13 +2,13 @@ import { nanoid } from 'nanoid'
 import { useStore } from './store'
 import { t } from './i18n'
 
-const TOKEN_KEY = 'doop:clipboard-token'
+const TOKEN_KEY = 'rosco:clipboard-token'
 
 /** Replace the saved selection only after the system clipboard accepts the write.
  *  `onWritten` runs once the copy has landed (a cut removes the original
  *  there), never when the clipboard refused it, so a failed cut loses nothing. */
 export function writeCanvasClipboard(copy: () => boolean | void, data?: DataTransfer, onWritten?: () => void): boolean {
-  const token = `doop:clipboard:${nanoid()}`
+  const token = `rosco:clipboard:${nanoid()}`
   const failed = () => {
     useStore.getState().pushNotice(t('stage.copyClipboardFailed'))
   }

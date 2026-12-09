@@ -75,7 +75,7 @@ export const ModalSourceStory: Story = {
     <Modal size="md" showClose onClose={() => {}}>
       <div className="flex flex-col gap-[5px]">
         <ModalTitle>Import the design system</ModalTitle>
-        <ModalSource href="https://github.com/kgoedecke/doop">kgoedecke/doop@main</ModalSource>
+        <ModalSource href="https://github.com/kgoedecke/rosco">kgoedecke/rosco@main</ModalSource>
       </div>
       <ModalLede>Each component or page you pick becomes a card on the board.</ModalLede>
     </Modal>
@@ -114,7 +114,7 @@ export const SheetStory: Story = {
       <SheetContent>
         <SheetHeader>
           <SheetTitle>Getting started</SheetTitle>
-          <SheetDescription>Connect your own agent, or give the Doop Agent a task.</SheetDescription>
+          <SheetDescription>Connect your own agent, or give the Rosco Agent a task.</SheetDescription>
         </SheetHeader>
       </SheetContent>
     </Sheet>
@@ -179,7 +179,7 @@ function DropdownDemo() {
           <MenuButton aria-label="Model">Model</MenuButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" width="lg">
-          <DropdownMenuCaption>Doop Agent model</DropdownMenuCaption>
+          <DropdownMenuCaption>Rosco Agent model</DropdownMenuCaption>
           <DropdownMenuItem description="The everyday workhorse. A good default for design work">
             GPT-5.6 Terra
           </DropdownMenuItem>

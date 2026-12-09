@@ -1,9 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
-    "doop": {
+    "rosco": {
       "type": "streamable-http",
-      "url": "https://doop.design/mcp",
+      "url": "https://rosco.design/mcp",
       "extensions": {
         "com.openai": {
           "auth": {

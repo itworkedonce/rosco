@@ -131,7 +131,7 @@ rest.of = (canvasId, html) =>
   })
 
 const actor = { name: 'Tester', kind: 'user', color: '#000', clientId: 'x' } as unknown as Actor
-const agent = actions.resolveActor({ name: 'Doop', kind: 'agent' })
+const agent = actions.resolveActor({ name: 'Rosco', kind: 'agent' })
 
 const doc = (body: string, css = '') =>
   `<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`
@@ -175,7 +175,7 @@ function setup() {
     mainFrame.id,
     {
       html: doc(
-        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-doop-prop="label">Buy</span></button>`,
+        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-rosco-prop="label">Buy</span></button>`,
         '.btn { padding: 8px }',
       ),
     },
@@ -186,7 +186,7 @@ function setup() {
     page.id,
     {
       html: doc(
-        `<doop-use component="Button" label="Go" id="inst01"></doop-use><p class="tag" data-doop-id="tagone">One</p><p class="tag">Two</p>`,
+        `<rosco-use component="Button" label="Go" id="inst01"></rosco-use><p class="tag" data-rosco-id="tagone">One</p><p class="tag">Two</p>`,
       ),
     },
     actor,
@@ -195,7 +195,9 @@ function setup() {
   actions.updateFrame(
     more.id,
     {
-      html: doc(`<doop-use component="Button" label="Next"></doop-use><p class="tag">Three</p><p class="tag">Four</p>`),
+      html: doc(
+        `<rosco-use component="Button" label="Next"></rosco-use><p class="tag">Three</p><p class="tag">Four</p>`,
+      ),
     },
     actor,
   )
@@ -204,7 +206,7 @@ function setup() {
   const sourceMains = new Map<string, Frame>()
   for (const [name, markup] of [
     ['Chip', `<span class="chip" ${COMPONENT_ATTR}="ID">Chip</span>`],
-    ['Panel', `<div class="panel" ${COMPONENT_ATTR}="ID"><h2>Panel</h2><doop-use component="Chip"></doop-use></div>`],
+    ['Panel', `<div class="panel" ${COMPONENT_ATTR}="ID"><h2>Panel</h2><rosco-use component="Chip"></rosco-use></div>`],
   ] as const) {
     const made = blankComponent({ name, by: 'Tester' })
     store.saveComponent(source.id, made)
@@ -351,7 +353,7 @@ const idle = () => propagation.whenIdle()
 async function behindItsLibrary({ page, library, badgeMain }: Made) {
   actions.updateFrame(
     page.id,
-    { html: framed(page.id).replace('</body>', '<doop-use component="Badge"></doop-use></body>') },
+    { html: framed(page.id).replace('</body>', '<rosco-use component="Badge"></rosco-use></body>') },
     actor,
   )
   await idle()
@@ -382,7 +384,10 @@ const OPERATIONS: Record<string, Case> = {
     run: ({ canvas }) =>
       actions.createFrame(
         canvas.id,
-        { name: 'New', html: doc('<doop-use component="Button"></doop-use><doop-use component="Badge"></doop-use>') },
+        {
+          name: 'New',
+          html: doc('<rosco-use component="Button"></rosco-use><rosco-use component="Badge"></rosco-use>'),
+        },
         actor,
       ),
   },
@@ -398,7 +403,7 @@ const OPERATIONS: Record<string, Case> = {
     run: ({ page }) =>
       actions.updateFrame(
         page.id,
-        { html: framed(page.id).replace('</body>', '<doop-use component="Badge"></doop-use></body>') },
+        { html: framed(page.id).replace('</body>', '<rosco-use component="Badge"></rosco-use></body>') },
         actor,
       ),
   },
@@ -418,13 +423,13 @@ const OPERATIONS: Record<string, Case> = {
   /* ---- streams ---- */
   'a stream chunk that uses a canvas component': {
     run: ({ page }) =>
-      actions.appendFrameHtml(page.id, `${STREAM_HEAD}<doop-use component="Button"></doop-use>`, actor, {
+      actions.appendFrameHtml(page.id, `${STREAM_HEAD}<rosco-use component="Button"></rosco-use>`, actor, {
         start: true,
       }),
   },
   'a stream chunk that takes up a library component': {
     run: ({ page }) =>
-      actions.appendFrameHtml(page.id, `${STREAM_HEAD}<doop-use component="Badge"></doop-use>`, actor, {
+      actions.appendFrameHtml(page.id, `${STREAM_HEAD}<rosco-use component="Badge"></rosco-use>`, actor, {
         start: true,
       }),
   },
@@ -433,7 +438,7 @@ const OPERATIONS: Record<string, Case> = {
     run: ({ page }) =>
       actions.appendFrameHtml(
         page.id,
-        '<doop-use component="Badge"></doop-use><doop-use component="Button"></doop-use></body></html>',
+        '<rosco-use component="Badge"></rosco-use><rosco-use component="Button"></rosco-use></body></html>',
         actor,
         { done: true },
       ),
@@ -450,7 +455,7 @@ const OPERATIONS: Record<string, Case> = {
     prepare: ({ page }) =>
       actions.appendFrameHtml(
         page.id,
-        `${STREAM_HEAD}<doop-use component="Badge"></doop-use><doop-use component="Button"></doop-use>`,
+        `${STREAM_HEAD}<rosco-use component="Badge"></rosco-use><rosco-use component="Button"></rosco-use>`,
         actor,
         { start: true },
       ),
@@ -478,7 +483,7 @@ const OPERATIONS: Record<string, Case> = {
             { name: 'Chip', html: '<span class="chip">New</span>', css: '.chip { padding: 2px 6px }' },
             {
               name: 'Row',
-              html: '<div class="row"><b>Title</b><doop-use component="Chip"></doop-use></div>',
+              html: '<div class="row"><b>Title</b><rosco-use component="Chip"></rosco-use></div>',
               css: '.row { display: flex }',
             },
           ],
@@ -526,7 +531,7 @@ const OPERATIONS: Record<string, Case> = {
       updateComponent(
         canvas.id,
         'Button',
-        { html: '<button class="btn later"><span data-doop-prop="label">Buy</span></button>' },
+        { html: '<button class="btn later"><span data-rosco-prop="label">Buy</span></button>' },
         actor,
       ),
     run: ({ canvas }) => tool('restore_component_version', { component: 'Button', rev: 1 }, canvas),
@@ -582,7 +587,7 @@ const OPERATIONS: Record<string, Case> = {
         canvas.id,
         'Button',
         {
-          html: '<button class="btn wide"><span data-doop-prop="label">Buy</span></button>',
+          html: '<button class="btn wide"><span data-rosco-prop="label">Buy</span></button>',
           css: '.btn { padding: 4px } .gone { color: red }',
           props: [{ name: 'tone', type: 'enum', options: ['a', 'b'] }],
         },
@@ -629,7 +634,7 @@ const OPERATIONS: Record<string, Case> = {
         'create_frame',
         {
           name: 'Hero',
-          html: doc('<doop-use component="Button"></doop-use><doop-use component="Badge"></doop-use>'),
+          html: doc('<rosco-use component="Button"></rosco-use><rosco-use component="Badge"></rosco-use>'),
           width: 640,
           height: 480,
         },
@@ -830,7 +835,7 @@ describe('what the write boundary closed', () => {
 describe('a refusal while a main is being updated', () => {
   it('saves no props, name or revision when the template cannot be read within budget', () => {
     const { canvas, def } = setup()
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     const before = memory(canvas)
     /* all but a few bytes of the budget are gone before the update begins */
     const filler = `<p>${'x'.repeat(1024 * 1024 - 20)}</p>`.slice(0, 1024 * 1024 - 4)

@@ -106,15 +106,15 @@ export function AssetsSection() {
     }
     const assetSrc = `/assets/${filename}`
     const sel = s.selectedElement?.selector
-    const doopId = sel?.startsWith('doop:')
+    const roscoId = sel?.startsWith('rosco:')
       ? sel.slice(5)
-      : /\[data-doop-id=["']?([^"'\]]+)["']?\]/i.exec(sel ?? '')?.[1]
+      : /\[data-rosco-id=["']?([^"'\]]+)["']?\]/i.exec(sel ?? '')?.[1]
     try {
       await api.batchPatch(
         frameId,
         [
           {
-            id: doopId ?? 'body',
+            id: roscoId ?? 'body',
             html: `<img src="${assetSrc}" alt="${filename}" style="max-width:100%;height:auto;display:block" />`,
           },
         ],

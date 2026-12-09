@@ -9,7 +9,7 @@ struct APIError: LocalizedError {
 /// Test-only collaborators for the production CanvasModel. The socket and
 /// receive/retry loop are real; no live account or server is involved.
 @MainActor
-final class DoopClient {
+final class RoscoClient {
     let server: ServerAddress
     let session: URLSession
     var dataHandler: ((String, String, [String: Any]?) async throws -> Data)?
@@ -47,14 +47,14 @@ private final class LoopbackTrust: NSObject, URLSessionDelegate {
 @MainActor
 final class AgentLiveActivities {
     static let shared = AgentLiveActivities()
-    func observe(canvas: CanvasDocument?, tasks: [CanvasTask], client: DoopClient) {}
-    func endCanvas(id: String, client: DoopClient) async {}
+    func observe(canvas: CanvasDocument?, tasks: [CanvasTask], client: RoscoClient) {}
+    func endCanvas(id: String, client: RoscoClient) async {}
 }
 
 @main
 struct ConnectionChecks {
     @MainActor static func main() async throws {
-        let client = DoopClient(port: Int(CommandLine.arguments[1])!)
+        let client = RoscoClient(port: Int(CommandLine.arguments[1])!)
         defer { client.session.invalidateAndCancel() }
         let large = CanvasModel(id: "large", client: client)
         large.error = "Keep this unrelated save error"
@@ -122,7 +122,7 @@ struct ConnectionChecks {
         print("Canvas connection integration checks passed (large init, 20 restarts, retry, invalid data, oversized receive, deleted canvas, live canvas comments and replies).")
     }
 
-    @MainActor private static func checkEdits(_ client: DoopClient) async throws {
+    @MainActor private static func checkEdits(_ client: RoscoClient) async throws {
         let model = CanvasModel(id: "edits", client: client)
         model.canvas = try JSONDecoder().decode(CanvasDocument.self, from: Data(#"{"id":"edits","name":"Edits","frames":[],"pages":[{"id":"first-page","name":"First"},{"id":"design-page","name":"Design"}]}"#.utf8))
         model.connected = true
@@ -328,7 +328,7 @@ struct ConnectionChecks {
         model.apply(try JSONDecoder().decode(CanvasEvent.self, from: data))
     }
 
-    @MainActor private static func checkPages(_ client: DoopClient) async throws {
+    @MainActor private static func checkPages(_ client: RoscoClient) async throws {
         let model = CanvasModel(id: "pages", client: client)
         func frame(_ id: String, page: String? = nil, x: Double = 0) -> [String: Any] {
             var result: [String: Any] = ["id": id, "canvasId": "pages", "name": id, "x": x, "y": 0,

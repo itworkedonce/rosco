@@ -27,7 +27,7 @@ export async function elementMoveTarget(
   y: number,
   at?: ElementInfo['rect'],
 ) {
-  const reply = await requestFrame(frameId, 'doop:move-target', { selector, x, y, at })
+  const reply = await requestFrame(frameId, 'rosco:move-target', { selector, x, y, at })
   return reply?.result as { free: boolean; drop: LayoutDrop | null } | undefined
 }
 
@@ -38,7 +38,7 @@ export async function elementMoveTarget(
 export function bodyPlacementOrigin(frameId: string): PlacementOrigin | Promise<PlacementOrigin> {
   /* nothing to ask, and no turn of the event loop spent, without a live frame */
   if (!windows.has(frameId)) return FRAME_CORNER
-  return requestFrame(frameId, 'doop:placement-origin', {}).then(
+  return requestFrame(frameId, 'rosco:placement-origin', {}).then(
     (reply) => (reply?.origin as PlacementOrigin | undefined) ?? FRAME_CORNER,
   )
 }
@@ -54,7 +54,7 @@ const FRAME_CORNER: PlacementOrigin = { x: 0, y: 0, scale: { x: 1, y: 1 } }
  *  placement a canvas drag there would give it, or undefined to keep its
  *  styles as authored (and when the frame is not mounted). */
 export async function layerPlacement(frameId: string, selector: string, target: DropTarget) {
-  const reply = await requestFrame(frameId, 'doop:layer-placement', { selector, target })
+  const reply = await requestFrame(frameId, 'rosco:layer-placement', { selector, target })
   return (reply?.styles ?? undefined) as FlowPlacement | undefined
 }
 
@@ -64,7 +64,7 @@ export async function layerPlacement(frameId: string, selector: string, target: 
 export interface ElementInfo {
   tag: string
   id: string
-  doopId?: string
+  roscoId?: string
   classes: string[]
   parent: {
     tag: string
@@ -166,11 +166,11 @@ export type GeometryEdit =
   | { kind: 'nudge'; dx: number; dy: number }
 
 export function nudgeElements(frameId: string, selectors: string[], dx: number, dy: number) {
-  return requestFrame(frameId, 'doop:nudge', { selectors, dx, dy })
+  return requestFrame(frameId, 'rosco:nudge', { selectors, dx, dy })
 }
 
 export function settleFrames() {
-  return Promise.all([...windows.keys()].map((frameId) => requestFrame(frameId, 'doop:settle', {})))
+  return Promise.all([...windows.keys()].map((frameId) => requestFrame(frameId, 'rosco:settle', {})))
 }
 
 export async function editElementGeometry(
@@ -178,10 +178,10 @@ export async function editElementGeometry(
   selector: string,
   edit: GeometryEdit,
 ): Promise<ElementInfo | null> {
-  return infoOf(await requestFrame(frameId, 'doop:geometry', { selector, edit }))
+  return infoOf(await requestFrame(frameId, 'rosco:geometry', { selector, edit }))
 }
 
-/* A request `doop:<name>` is answered by `doop:<name>-result` carrying the
+/* A request `rosco:<name>` is answered by `rosco:<name>-result` carrying the
    same reqId — the convention every runtime request already follows. */
 interface PendingAsk {
   win: Window
@@ -205,15 +205,15 @@ function listen() {
   listening = true
   window.addEventListener('message', (ev: MessageEvent) => {
     const data = ev.data as { type?: string; reqId?: number } | null
-    if (data?.type === 'doop:frame-updated' || data?.type === 'doop:text-selection') {
-      const listeners = data.type === 'doop:frame-updated' ? changeListeners : selectionListeners
+    if (data?.type === 'rosco:frame-updated' || data?.type === 'rosco:text-selection') {
+      const listeners = data.type === 'rosco:frame-updated' ? changeListeners : selectionListeners
       for (const [frameId, win] of windows) {
         if (ev.source === win) listeners.get(frameId)?.forEach((cb) => cb())
       }
       return
     }
     if (typeof data?.type !== 'string' || typeof data.reqId !== 'number') return
-    if (data.type !== 'doop:settle-result') finishRequest(ev.source, data.type, data.reqId, data)
+    if (data.type !== 'rosco:settle-result') finishRequest(ev.source, data.type, data.reqId, data)
   })
 }
 
@@ -226,12 +226,12 @@ function finishRequest(source: MessageEventSource | null, type: string, reqId: n
 
 /** Arrives on the same private port as the edits undo is waiting for. */
 export function finishFrameSettle(win: Window, reqId: number) {
-  finishRequest(win, 'doop:settle-result', reqId, { type: 'doop:settle-result', reqId })
+  finishRequest(win, 'rosco:settle-result', reqId, { type: 'rosco:settle-result', reqId })
 }
 
 export function registerFrameWindow(frameId: string, win: Window) {
   windows.set(frameId, win)
-  if (outlines) win.postMessage({ type: 'doop:outlines', on: true }, '*')
+  if (outlines) win.postMessage({ type: 'rosco:outlines', on: true }, '*')
   changeListeners.get(frameId)?.forEach((cb) => cb())
 }
 
@@ -304,7 +304,7 @@ function subscribe(listeners: Map<string, Set<() => void>>, frameId: string, cb:
  *  null when the frame is not registered or never answers. */
 export function requestFrame(
   frameId: string,
-  type: `doop:${string}`,
+  type: `rosco:${string}`,
   payload: Record<string, unknown>,
   timeoutMs = REPLY_TIMEOUT_MS,
 ): Promise<Record<string, unknown> | null> {
@@ -340,7 +340,7 @@ export interface FrameSnapshot {
  *  render without what the runtime shows. */
 export async function snapshotFrame(frameId: string): Promise<FrameSnapshot | null> {
   if (!windows.has(frameId)) return null
-  const reply = await requestFrame(frameId, 'doop:snapshot', {}, SNAPSHOT_TIMEOUT_MS)
+  const reply = await requestFrame(frameId, 'rosco:snapshot', {}, SNAPSHOT_TIMEOUT_MS)
   return { html: typeof reply?.html === 'string' ? reply.html : null }
 }
 
@@ -365,13 +365,13 @@ export async function measureElement(
   at: { x: number; y: number },
   selected: string[],
 ): Promise<ElementMeasure | null> {
-  const reply = await requestFrame(frameId, 'doop:measure', { selector, x: at.x, y: at.y, selected })
+  const reply = await requestFrame(frameId, 'rosco:measure', { selector, x: at.x, y: at.y, selected })
   return (reply?.measure as ElementMeasure | null | undefined) ?? null
 }
 
 /** Computed properties of the element, or null when the selector no longer resolves. */
 export async function inspectElement(frameId: string, selector: string): Promise<ElementInfo | null> {
-  return infoOf(await requestFrame(frameId, 'doop:inspect', { selector }))
+  return infoOf(await requestFrame(frameId, 'rosco:inspect', { selector }))
 }
 
 export interface InspectedLayer {
@@ -388,7 +388,7 @@ export interface PickedLayerEdit {
 export type PanelEditPhase = 'read' | 'apply' | 'begin' | 'preview' | 'commit' | 'cancel'
 
 export async function editPickedLayers(frameId: string, targets: PickedLayerEdit[], phase: PanelEditPhase) {
-  const reply = await requestFrame(frameId, 'doop:design-selection', { targets, phase })
+  const reply = await requestFrame(frameId, 'rosco:design-selection', { targets, phase })
   return Array.isArray(reply?.layers) ? (reply.layers as InspectedLayer[]) : undefined
 }
 
@@ -403,7 +403,7 @@ export async function styleElement(
   styles: StylePatch,
   { uniformText = false }: { uniformText?: boolean } = {},
 ): Promise<ElementInfo | null> {
-  return infoOf(await requestFrame(frameId, 'doop:style', { selector, styles, uniformText }))
+  return infoOf(await requestFrame(frameId, 'rosco:style', { selector, styles, uniformText }))
 }
 
 /** The frame's own fill, as Figma's frame Fill: the root element that paints
@@ -424,7 +424,7 @@ export interface FrameFill {
 
 /** Read the frame's fill, or null when the frame is not mounted. */
 export async function readFrameFill(frameId: string): Promise<FrameFill | null> {
-  const reply = await requestFrame(frameId, 'doop:root-fill', {})
+  const reply = await requestFrame(frameId, 'rosco:root-fill', {})
   return reply && typeof reply.fill === 'object' ? (reply.fill as FrameFill | null) : null
 }
 
@@ -436,7 +436,7 @@ export async function replaceElementImage(
   image: NonNullable<ElementInfo['image']>,
   url: string,
 ): Promise<boolean> {
-  const reply = await requestFrame(frameId, 'doop:replace-image', { selector, image, url })
+  const reply = await requestFrame(frameId, 'rosco:replace-image', { selector, image, url })
   return reply?.ok === true
 }
 
@@ -450,7 +450,7 @@ export interface ScannedHotspot {
 /** Every element of the live document that carries prototype interactions,
  *  including ones a script created; empty when the frame is not mounted. */
 export async function scanHotspots(frameId: string): Promise<ScannedHotspot[]> {
-  const reply = await requestFrame(frameId, 'doop:proto-scan', {})
+  const reply = await requestFrame(frameId, 'rosco:proto-scan', {})
   return Array.isArray(reply?.items) ? (reply.items as ScannedHotspot[]) : []
 }
 
@@ -463,7 +463,7 @@ export async function styleGesture(
   phase: 'begin' | 'commit' | 'cancel',
   followers: string[] = [],
 ): Promise<ElementInfo | null> {
-  return infoOf(await requestFrame(frameId, 'doop:style-gesture', { selector, phase, followers }))
+  return infoOf(await requestFrame(frameId, 'rosco:style-gesture', { selector, phase, followers }))
 }
 
 /** Toggle a text format over whole layers, as ⌘B does with a text layer
@@ -474,7 +474,7 @@ export async function formatElementText(
   selectors: string[],
   command: TextFormatCommand,
 ): Promise<string[] | null> {
-  const reply = await requestFrame(frameId, 'doop:text-format', { selectors, command })
+  const reply = await requestFrame(frameId, 'rosco:text-format', { selectors, command })
   return Array.isArray(reply?.selectors) ? (reply.selectors as string[]) : null
 }
 
@@ -488,7 +488,7 @@ export async function computedStyles(
   properties: readonly string[],
   { fromTextRun = false }: { fromTextRun?: boolean } = {},
 ): Promise<Record<string, string> | null> {
-  const reply = await requestFrame(frameId, 'doop:computed', { selector, properties: [...properties], fromTextRun })
+  const reply = await requestFrame(frameId, 'rosco:computed', { selector, properties: [...properties], fromTextRun })
   return reply && reply.values && typeof reply.values === 'object' ? (reply.values as Record<string, string>) : null
 }
 
@@ -525,7 +525,7 @@ export interface LiveComputedBounds {
 
 /** Read real computed bounding boxes and horizontal overflow from the mounted iframe. */
 export async function readComputedBounds(frameId: string, timeoutMs = 80): Promise<LiveComputedBounds | null> {
-  const reply = await requestFrame(frameId, 'doop:computed-bounds', {}, timeoutMs)
+  const reply = await requestFrame(frameId, 'rosco:computed-bounds', {}, timeoutMs)
   return reply && typeof reply.bounds === 'object' && reply.bounds !== null
     ? (reply.bounds as LiveComputedBounds)
     : null
@@ -535,7 +535,7 @@ export async function readComputedBounds(frameId: string, timeoutMs = 80): Promi
  *  `outlinesOn`) as outlines. Nothing is saved. */
 export function setOutlines(on: boolean) {
   outlines = on
-  for (const win of windows.values()) win.postMessage({ type: 'doop:outlines', on }, '*')
+  for (const win of windows.values()) win.postMessage({ type: 'rosco:outlines', on }, '*')
 }
 export function outlinesOn() {
   return outlines

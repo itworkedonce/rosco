@@ -34,7 +34,7 @@ vi.mock('../server/fonts.ts', async (importOriginal) => {
         weight: '300',
         style: 'normal',
         format: 'truetype',
-        url: 'https://doop.test/a/x.ttf',
+        url: 'https://rosco.test/a/x.ttf',
         fileName,
         size: buf.length,
         createdAt: 1,
@@ -52,14 +52,14 @@ const { execTool, newRunState } = await import('../server/resident.ts')
 /**
  * Agent writes that add a base64 data: URI are refused with what to do
  * instead, and a font file goes into the canvas's library through upload_font.
- * Whole writes that leave a <doop-use> open are refused the same way (#528).
+ * Whole writes that leave a <rosco-use> open are refused the same way (#528).
  */
 
 const FONT = `data:font/ttf;base64,${'A'.repeat(4000)}`
 const PNG = `data:image/png;base64,${'iVBORw0KGgo'.repeat(10)}`
 const faceCss = `<style>@font-face{font-family:Oxanium;src:url('${FONT}') format('truetype')}</style>`
 const doc = (body: string) => `<!doctype html><html><head>${body}</head><body><h1>Hi</h1></body></html>`
-const OPEN_CARD = '<doop-use component="Card"><p>Slot copy</p>'
+const OPEN_CARD = '<rosco-use component="Card"><p>Slot copy</p>'
 const openCardDoc = `<!doctype html><html><head></head><body>${OPEN_CARD}</body></html>`
 const escape = (html: string) => html.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -257,13 +257,13 @@ describe('over MCP', () => {
     const made = await call('create_component', { canvas_id: canvasId, name, html, auto_props: false })
     expect(made.isError).toBe(false)
   }
-  const makeCard = () => makeComponent('Card', '<article class="card"><div data-doop-slot="body"></div></article>')
+  const makeCard = () => makeComponent('Card', '<article class="card"><div data-rosco-slot="body"></div></article>')
 
-  it('refuses a create, set or edit that leaves a <doop-use> open, and writes nothing', async () => {
+  it('refuses a create, set or edit that leaves a <rosco-use> open, and writes nothing', async () => {
     const created = await call('create_frame', { canvas_id: canvasId, name: 'Hero', html: openCardDoc })
     expect(created.isError).toBe(true)
     expect(created.text).toContain(
-      'Refused, nothing was written: <doop-use component="Card"> is opened and never closed',
+      'Refused, nothing was written: <rosco-use component="Card"> is opened and never closed',
     )
     expect(frames()).toHaveLength(0)
 
@@ -271,17 +271,18 @@ describe('over MCP', () => {
     await makeCard()
     await makeComponent('Badge', '<span class="badge">New</span>')
     const card = store.getComponents(canvasId).find((component) => component.name === 'Card')!
-    const key = /data-doop-part="([^"]+)"[^>]*data-doop-slot|data-doop-slot="body"[^>]*data-doop-part="([^"]+)"/.exec(
-      card.template,
-    )!
-    const overrides = JSON.stringify({ [key[1] ?? key[2]!]: { html: '<doop-use component="Badge"><p>slot</p>' } })
+    const key =
+      /data-rosco-part="([^"]+)"[^>]*data-rosco-slot|data-rosco-slot="body"[^>]*data-rosco-part="([^"]+)"/.exec(
+        card.template,
+      )!
+    const overrides = JSON.stringify({ [key[1] ?? key[2]!]: { html: '<rosco-use component="Badge"><p>slot</p>' } })
     const carried = await call('create_frame', {
       canvas_id: canvasId,
       name: 'Hero',
-      html: doc(`<doop-use component="Card" overrides='${overrides}'></doop-use>`),
+      html: doc(`<rosco-use component="Card" overrides='${overrides}'></rosco-use>`),
     })
     expect(carried.isError).toBe(true)
-    expect(carried.text).toContain('<doop-use component="Badge"> is opened and never closed')
+    expect(carried.text).toContain('<rosco-use component="Badge"> is opened and never closed')
     expect(frames().filter((frame) => frame.name === 'Hero')).toHaveLength(0)
 
     await call('create_frame', { canvas_id: canvasId, name: 'Hero', html: doc('') })
@@ -292,15 +293,15 @@ describe('over MCP', () => {
     const edit = await call('edit_frame_html', { frame_id: frameId, old_str: '<h1>Hi</h1>', new_str: OPEN_CARD })
     expect(edit.isError).toBe(true)
     /* refused before it runs: the replacement opens a tag it does not close (#684) */
-    expect(edit.text).toContain('new_str opens 1 more <doop-use>')
-    expect(edit.text).not.toContain('<doop-use component="Card"> is opened and never closed')
+    expect(edit.text).toContain('new_str opens 1 more <rosco-use>')
+    expect(edit.text).not.toContain('<rosco-use component="Card"> is opened and never closed')
     expect(store.getFrame(frameId)!.html).toBe(before)
 
     /* closed or self-closing, the same edit goes through */
     const closed = await call('edit_frame_html', {
       frame_id: frameId,
       old_str: '<h1>Hi</h1>',
-      new_str: `${OPEN_CARD}</doop-use><doop-use component="Card" />`,
+      new_str: `${OPEN_CARD}</rosco-use><rosco-use component="Card" />`,
     })
     expect(closed.isError).toBe(false)
   })
@@ -308,21 +309,21 @@ describe('over MCP', () => {
   it('refuses the #528 edit on a frame of real instances, and lets every balanced edit of it through', async () => {
     await makeCard()
     const screen =
-      '<!doctype html><html><head></head><body><doop-use component="Card"><p>One</p><doop-use component="Card"><p>Inner</p></doop-use></doop-use><table><tr><td><doop-use component="Card" /></td></tr></table></body></html>'
+      '<!doctype html><html><head></head><body><rosco-use component="Card"><p>One</p><rosco-use component="Card"><p>Inner</p></rosco-use></rosco-use><table><tr><td><rosco-use component="Card" /></td></tr></table></body></html>'
     await call('create_frame', { canvas_id: canvasId, name: 'Screen', html: screen })
     const frameId = frames().find((frame) => frame.name === 'Screen')!.id
     const read = await call('get_frame', { frame_id: frameId })
-    /* the compact form is what an agent edits: instances as <doop-use>, slots as <template> */
-    expect(read.text).toContain('<p>Inner</p></template></doop-use>')
+    /* the compact form is what an agent edits: instances as <rosco-use>, slots as <template> */
+    expect(read.text).toContain('<p>Inner</p></template></rosco-use>')
 
     const before = store.getFrame(frameId)!.html
     const dropped = await call('edit_frame_html', {
       frame_id: frameId,
-      old_str: '<p>Inner</p></template></doop-use>',
+      old_str: '<p>Inner</p></template></rosco-use>',
       new_str: '<p>Inner</p></template>',
     })
     expect(dropped.isError).toBe(true)
-    expect(dropped.text).toContain('more <doop-use> than it closes')
+    expect(dropped.text).toContain('more <rosco-use> than it closes')
     expect(store.getFrame(frameId)!.html).toBe(before)
 
     const copy = await call('edit_frame_html', {
@@ -334,7 +335,7 @@ describe('over MCP', () => {
     expect(store.getFrame(frameId)!.html).toContain('Inner, edited')
   })
 
-  it('refuses a stream’s last chunk while a <doop-use> is open, keeps the stream open, and takes it again with the close', async () => {
+  it('refuses a stream’s last chunk while a <rosco-use> is open, keeps the stream open, and takes it again with the close', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       await makeCard()
@@ -342,7 +343,7 @@ describe('over MCP', () => {
       const frameId = frames().find((frame) => frame.name === 'Stream')!.id
       await call('append_frame_html', {
         frame_id: frameId,
-        html_chunk: '<html><head></head><body><doop-use component="Card"><p>slot</p>',
+        html_chunk: '<html><head></head><body><rosco-use component="Card"><p>slot</p>',
         start: true,
       })
       const streamed = store.getFrame(frameId)!.html
@@ -353,7 +354,7 @@ describe('over MCP', () => {
         done: true,
       })
       expect(last.isError).toBe(true)
-      expect(last.text).toContain('<doop-use component="Card"> is opened')
+      expect(last.text).toContain('<rosco-use component="Card"> is opened')
       expect(store.getFrame(frameId)!.html).toBe(streamed)
       /* the refusal counts as the agent at work: the idle sweep 15s on leaves the stream open */
       await (await import('../server/canvasWrites.ts')).settleIdleStreams(Date.now() + 15_000)
@@ -361,7 +362,7 @@ describe('over MCP', () => {
 
       const again = await call('append_frame_html', {
         frame_id: frameId,
-        html_chunk: '</doop-use><h4>after</h4></body></html>',
+        html_chunk: '</rosco-use><h4>after</h4></body></html>',
         done: true,
       })
       expect(again.isError).toBe(false)
@@ -392,12 +393,12 @@ describe('over MCP', () => {
     /* an escaped stream is decoded as it is written, so its close counts */
     await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: escape('<html><head></head><body><doop-use component="Card"><p>slot</p>'),
+      html_chunk: escape('<html><head></head><body><rosco-use component="Card"><p>slot</p>'),
       start: true,
     })
     const closed = await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: escape('</doop-use></body></html>'),
+      html_chunk: escape('</rosco-use></body></html>'),
       done: true,
     })
     expect(closed.isError).toBe(false)
@@ -415,14 +416,15 @@ describe('over MCP', () => {
     await makeCard()
     await makeComponent('Badge', '<span class="badge">New</span>')
     const card = store.getComponents(canvasId).find((component) => component.name === 'Card')!
-    const key = /data-doop-part="([^"]+)"[^>]*data-doop-slot|data-doop-slot="body"[^>]*data-doop-part="([^"]+)"/.exec(
-      card.template,
-    )!
-    const overrides = JSON.stringify({ [key[1] ?? key[2]!]: { slot: '<doop-use component="Badge"><p>x</p>' } })
-    return `<doop-use component="Card" overrides='${overrides}'></doop-use>`
+    const key =
+      /data-rosco-part="([^"]+)"[^>]*data-rosco-slot|data-rosco-slot="body"[^>]*data-rosco-part="([^"]+)"/.exec(
+        card.template,
+      )!
+    const overrides = JSON.stringify({ [key[1] ?? key[2]!]: { slot: '<rosco-use component="Badge"><p>x</p>' } })
+    return `<rosco-use component="Card" overrides='${overrides}'></rosco-use>`
   }
 
-  it('refuses a stream chunk whose overrides leave a <doop-use> open, at once, and keeps the stream open', async () => {
+  it('refuses a stream chunk whose overrides leave a <rosco-use> open, at once, and keeps the stream open', async () => {
     const use = await openOverride()
     await call('create_frame', { canvas_id: canvasId, name: 'Stream', html: doc('') })
     const frameId = frames().find((frame) => frame.name === 'Stream')!.id
@@ -435,7 +437,7 @@ describe('over MCP', () => {
       done: true,
     })
     expect(whole.isError).toBe(true)
-    expect(whole.text).toContain('<doop-use component="Badge"> is opened and never closed')
+    expect(whole.text).toContain('<rosco-use component="Badge"> is opened and never closed')
     expect(store.getFrame(frameId)!.html).toBe(designed)
     expect(actions.isFrameMidStream(frameId)).toBe(false)
 
@@ -448,19 +450,19 @@ describe('over MCP', () => {
     const streamed = store.getFrame(frameId)!.html
     const middle = await call('append_frame_html', { frame_id: frameId, html_chunk: use })
     expect(middle.isError).toBe(true)
-    expect(middle.text).toContain('<doop-use component="Badge">')
+    expect(middle.text).toContain('<rosco-use component="Badge">')
     expect(store.getFrame(frameId)!.html).toBe(streamed)
     expect(actions.isFrameMidStream(frameId)).toBe(true)
 
     /* a use of its own left open mid-stream is fine: a later chunk closes it */
     const open = await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: '<doop-use component="Card"><p>slot</p>',
+      html_chunk: '<rosco-use component="Card"><p>slot</p>',
     })
     expect(open.isError).toBe(false)
     const done = await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: '</doop-use></body></html>',
+      html_chunk: '</rosco-use></body></html>',
       done: true,
     })
     expect(done.isError).toBe(false)
@@ -469,11 +471,11 @@ describe('over MCP', () => {
     expect(html.indexOf('<p>slot</p>')).toBeLessThan(html.indexOf('</article>'))
   })
 
-  it('refuses a create or set whose overrides leave a <doop-use> open', async () => {
+  it('refuses a create or set whose overrides leave a <rosco-use> open', async () => {
     const use = await openOverride()
     const created = await call('create_frame', { canvas_id: canvasId, name: 'Hero', html: doc(use) })
     expect(created.isError).toBe(true)
-    expect(created.text).toContain('<doop-use component="Badge"> is opened and never closed')
+    expect(created.text).toContain('<rosco-use component="Badge"> is opened and never closed')
     expect(frames().filter((frame) => frame.name === 'Hero')).toHaveLength(0)
     await call('create_frame', { canvas_id: canvasId, name: 'Hero', html: doc('') })
     const frameId = frames().find((frame) => frame.name === 'Hero')!.id
@@ -489,7 +491,7 @@ describe('over MCP', () => {
     const frameId = frames().find((frame) => frame.name === 'Stream')!.id
     await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: '<html><head></head><body><h1>Top</h1><doop-use component="Card"><p>slot</p>',
+      html_chunk: '<html><head></head><body><h1>Top</h1><rosco-use component="Card"><p>slot</p>',
       start: true,
     })
     const streamed = store.getFrame(frameId)!.html
@@ -514,7 +516,7 @@ describe('over MCP', () => {
     /* a set replaces the whole document, waiting tag and all: from any agent, a balanced one goes through */
     await call('append_frame_html', {
       frame_id: frameId,
-      html_chunk: '<html><head></head><body><doop-use component="Card"><p>slot</p>',
+      html_chunk: '<html><head></head><body><rosco-use component="Card"><p>slot</p>',
       start: true,
     })
     const set = await call('set_frame_html', { agent_name: 'Codex', frame_id: frameId, html: doc('') })
@@ -643,7 +645,7 @@ describe('over MCP', () => {
     )!
     const first = await call('append_frame_html', {
       frame_id: frame.id,
-      html_chunk: '<!doctype html><html><body><doop-use component="Badge"></doop-use>',
+      html_chunk: '<!doctype html><html><body><rosco-use component="Badge"></rosco-use>',
       start: true,
     })
     expect(first.isError).toBe(false)
@@ -712,7 +714,7 @@ describe('over MCP', () => {
 
 describe('the resident agent', () => {
   const run = () => newRunState()
-  const actor = () => actions.resolveActor({ name: 'Doop', kind: 'agent' })
+  const actor = () => actions.resolveActor({ name: 'Rosco', kind: 'agent' })
   const call = (name: string, input: unknown) => ({ type: 'tool_use' as const, id: 't1', name, input })
 
   it('is refused on create, set, edit and rewrite chunks', async () => {
@@ -763,7 +765,7 @@ describe('the resident agent', () => {
     expect(second.is_error).toBe(true)
   })
 
-  it('is refused on create, set, edit and a rewrite commit that leave a <doop-use> open', async () => {
+  it('is refused on create, set, edit and a rewrite commit that leave a <rosco-use> open', async () => {
     const canvasId = store.createCanvas('resident', 'owner').id
     const state = run()
     const created = await execTool(
@@ -773,7 +775,7 @@ describe('the resident agent', () => {
       state,
     )
     expect(created.is_error).toBe(true)
-    expect(String(created.content)).toContain('<doop-use component="Card"> is opened and never closed')
+    expect(String(created.content)).toContain('<rosco-use component="Card"> is opened and never closed')
     expect(store.getCanvas(canvasId)!.frames).toHaveLength(0)
 
     const frameId = actions.createFrame(canvasId, { name: 'Hero', html: doc(''), width: 400, height: 300 }, actor())!.id

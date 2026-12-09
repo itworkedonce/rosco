@@ -165,10 +165,11 @@ export function AppearanceSettings({ onNotice }: { onNotice?: (text: string) => 
       </SettingsCard>
       <SettingsCard>
         <CardHeader>
-          <CardTitle>UI Theme Overrides</CardTitle>
+          <CardTitle>Studio Shell Theme Overrides</CardTitle>
           <CardDescription>
-            Live-reloadable workspace stylesheet persisted in{' '}
-            <code className="font-mono text-label">.canvas/ui-theme.css</code>. Target semantic{' '}
+            Live-reloadable studio chrome stylesheet persisted in{' '}
+            <code className="font-mono text-label">.canvas/ui-theme.css</code> (separate from canvas artwork tokens in{' '}
+            <code className="font-mono text-label">design-system/tokens.css</code>). Target semantic{' '}
             <code className="font-mono text-label">[data-slot=&quot;...&quot;]</code> hooks and{' '}
             <code className="font-mono text-label">--ui-*</code> tokens, or append{' '}
             <code className="font-mono text-label">?reset-ui</code> to the URL to bypass overrides.

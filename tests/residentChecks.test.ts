@@ -95,16 +95,16 @@ beforeEach(async () => {
   canvasId = store.createCanvas('checks', OWNER).id
   const created = await exec(runState(), 'create_component', {
     name: 'Button',
-    html: '<a class="btn"><span data-doop-prop="label">Book</span></a>',
+    html: '<a class="btn"><span data-rosco-prop="label">Book</span></a>',
     css: '.btn { border-radius: 999px; background: #111; color: #fff }',
   })
   mainFrameId = JSON.parse(created.split('\n')[0]!).main_frame_id
   const screen = (name: string, body: string) =>
     actions.createFrame(canvasId, { name, width: 390, height: 844, html: page(body), x: 0, y: 0 }, actor())!.id
-  poolId = screen('Pool – pick a slot', '<doop-use component="Button" label="Book"></doop-use>')
+  poolId = screen('Pool – pick a slot', '<rosco-use component="Button" label="Book"></rosco-use>')
   bookedId = screen(
     'Booked',
-    '<doop-use component="Button" label="Add"></doop-use><doop-use component="Button"></doop-use>',
+    '<rosco-use component="Button" label="Add"></rosco-use><rosco-use component="Button"></rosco-use>',
   )
   notesId = screen('Notes', '<h1>Lanes</h1>')
   hoursId = screen('Hours', '<p>Open late</p>')

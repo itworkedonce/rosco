@@ -52,7 +52,7 @@ export function candidate(start: EventTarget | Node | null): HTMLElement | null 
   let el = (node && node.nodeType === 3 ? node.parentElement : node) as HTMLElement | null
   if (isLocked(el)) return null
   if (activeEl && activeEl.contains(el)) return activeEl
-  const root = el && el.closest<HTMLElement>('[data-doop-text],[data-doop-drawing="text"]')
+  const root = el && el.closest<HTMLElement>('[data-rosco-text],[data-rosco-drawing="text"]')
   if (root && !root.querySelector(LOCKED)) return root
   while (el && el !== document.body && el !== document.documentElement) {
     if (hasOwnText(el)) {
@@ -105,7 +105,7 @@ function activeInfo(): HitInfo | null {
 }
 
 function postActive(): void {
-  parent.postMessage({ type: 'doop:active', hit: activeInfo() }, '*')
+  parent.postMessage({ type: 'rosco:active', hit: activeInfo() }, '*')
   postTextState()
 }
 
@@ -161,7 +161,7 @@ function hasRangeIn(el: Element): boolean {
 }
 
 /** how many edited documents this runtime has sent: the editor names the one
- *  a document it sends back was built from (see doop:html in commands.ts) */
+ *  a document it sends back was built from (see rosco:html in commands.ts) */
 export let editsSent = 0
 
 /** the document goes to the editor's save path; discrete marks one undo step */
@@ -196,7 +196,7 @@ export function setEdit(on: boolean): void {
 /** edit mode ended from inside the frame: the editor hears it as Escape */
 export function endEditFromFrame(): void {
   setEdit(false)
-  parent.postMessage({ type: 'doop:edit-esc' }, '*')
+  parent.postMessage({ type: 'rosco:edit-esc' }, '*')
 }
 
 /* where the press of the coming click landed: a drag that selects text and
@@ -249,7 +249,7 @@ export function installEdit(): void {
 
   document.addEventListener('input', () => {
     if (!editing || !activeEl) return
-    activeEl.setAttribute('data-doop-text', '')
+    activeEl.setAttribute('data-rosco-text', '')
     postTextState()
     if (editTimer) clearTimeout(editTimer)
     editTimer = setTimeout(postEdited, 400)
@@ -262,7 +262,7 @@ export function installEdit(): void {
       ev.preventDefault()
       ev.stopPropagation()
       endEditFromFrame()
-      parent.postMessage({ type: 'doop:context-menu', x: ev.clientX - bleed, y: ev.clientY - bleed }, '*')
+      parent.postMessage({ type: 'rosco:context-menu', x: ev.clientX - bleed, y: ev.clientY - bleed }, '*')
     },
     true,
   )

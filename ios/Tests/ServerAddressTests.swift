@@ -1,5 +1,5 @@
 import Foundation
-import DoopCore
+import RoscoCore
 
 @main
 struct ServerAddressChecks {
@@ -27,27 +27,27 @@ struct ServerAddressChecks {
         print("All core checks passed.")
     }
     func testNormalizesOriginAndStartsAtAuthentication() {
-        let server = ServerAddress("  https://DOOP.design/ \n")!
-        checkEqual(server.origin.absoluteString, "https://doop.design")
-        checkEqual(server.home.absoluteString, "https://doop.design/auth")
+        let server = ServerAddress("  https://ROSCO.design/ \n")!
+        checkEqual(server.origin.absoluteString, "https://rosco.design")
+        checkEqual(server.home.absoluteString, "https://rosco.design/auth")
     }
 
     func testRejectsUnsafeOrUnsupportedServerAddresses() {
-        for value in ["", "doop.design", "http://doop.design", "javascript:alert(1)",
-                      "https://user:secret@doop.design", "https://doop.design/path",
-                      "https://doop.design?token=secret", "https://doop.design#fragment",
-                      "https://doop.design:0", "https://doop.design:65536"] {
+        for value in ["", "rosco.design", "http://rosco.design", "javascript:alert(1)",
+                      "https://user:secret@rosco.design", "https://rosco.design/path",
+                      "https://rosco.design?token=secret", "https://rosco.design#fragment",
+                      "https://rosco.design:0", "https://rosco.design:65536"] {
             checkNil(ServerAddress(value), value)
         }
     }
 
     func testNavigationUsesExactOrigin() {
         let server = ServerAddress.hosted
-        checkTrue(server.contains(URL(string: "https://doop.design/c/abc?tab=board")!))
-        checkTrue(server.contains(URL(string: "https://doop.design:443/auth")!))
-        for value in ["https://doop.design.evil.test", "https://evil.test/doop.design",
-                      "https://doop.design:444/c/abc", "http://doop.design",
-                      "https://user@doop.design", "file:///tmp/doop.design"] {
+        checkTrue(server.contains(URL(string: "https://rosco.design/c/abc?tab=board")!))
+        checkTrue(server.contains(URL(string: "https://rosco.design:443/auth")!))
+        for value in ["https://rosco.design.evil.test", "https://evil.test/rosco.design",
+                      "https://rosco.design:444/c/abc", "http://rosco.design",
+                      "https://user@rosco.design", "file:///tmp/rosco.design"] {
             checkFalse(server.contains(URL(string: value)!), value)
         }
     }
@@ -68,7 +68,7 @@ struct ServerAddressChecks {
         checkTrue(FileManager.default.fileExists(atPath: second.deletingLastPathComponent().path))
         for name in ["", ".", "..", "\n"] {
             let url = try storage.destination(suggestedFilename: name)
-            checkEqual(url.lastPathComponent, "Doop export")
+            checkEqual(url.lastPathComponent, "Rosco export")
         }
         let outside = root.appendingPathComponent("keep.txt")
         try Data("keep".utf8).write(to: outside)
@@ -140,7 +140,7 @@ struct ServerAddressChecks {
     }
 
     func testContextPeople() throws {
-        let user = try JSONDecoder().decode(DoopUser.self, from: Data(#"{"id":"self","name":"Alex","email":"alex@example.com"}"#.utf8))
+        let user = try JSONDecoder().decode(RoscoUser.self, from: Data(#"{"id":"self","name":"Alex","email":"alex@example.com"}"#.utf8))
         let presences = try JSONDecoder().decode([CanvasPresence].self, from: Data(#"[{"clientId":"self-tab","userId":"self","name":"Alex","color":"red","kind":"user"},{"clientId":"other-tab","userId":"other","name":"Alex","color":"blue","kind":"user"},{"clientId":"other-tab-2","userId":"other","name":"Alex","color":"blue","kind":"user"},{"clientId":"legacy","name":"Alex","color":"green","kind":"user"},{"clientId":"legacy","name":"Alex","color":"green","kind":"user"},{"clientId":"agent","name":"Alex","color":"orange","kind":"agent"}]"#.utf8))
         let people = PromptContextReference.people(currentUser: user, presences: presences)
         checkEqual(people.map(\.sourceID), ["self", "other", "client:legacy"])

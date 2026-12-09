@@ -1,6 +1,6 @@
 # Phase 9 Differential, Ergonomics & Plugin Parity Audit (`c5760ff9..db6151d0`)
 
-This report documents the systematic differential and static audit comparing original Doop (`c5760ff9`) against hardened `main` (`db6151d0`) across `src/`, `packages/design-engine/`, `.canvas/plugins/`, and `server/`.
+This report documents the systematic differential and static audit comparing original Rosco (`c5760ff9`) against hardened `main` (`db6151d0`) across `src/`, `packages/design-engine/`, `.canvas/plugins/`, and `server/`.
 
 ---
 
@@ -74,14 +74,14 @@ This report documents the systematic differential and static audit comparing ori
 
 1. **Comment Persistence & Sync Mismatches:**
    - `server/commentStore.ts:162-175` (`moveWorkspaceCommentAnchor`) updated replies on disk but returned only `updatedRoot`; `server/localStore.ts:1453-1458` broadcast only the root, causing replies to vanish live in `FrameView.tsx:2557` until reload.
-   - `server/index.ts:1971-1980` (`PATCH /api/comments/:id/anchor`) dropped `elementOrigin` and ignored `selector` (`data-doop-id` stamping).
+   - `server/index.ts:1971-1980` (`PATCH /api/comments/:id/anchor`) dropped `elementOrigin` and ignored `selector` (`data-rosco-id` stamping).
    - `server/index.ts:1909-1938` (`POST /api/frames/:frameId/comments`) ignored `selector` and lacked `POST /api/frames/:frameId/element-id` (needed by `src/lib/elementLink.ts:74`).
    - `server/localStore.ts:609,644,669` (`workspace:switched`) did not send workspace comments, and `src/lib/ws.ts:451-458` never reset comments on switch.
    - `src/lib/api.ts:592-620` omitted `from: actor().name` on comment requests; `src/lib/store.ts:668` capped `comments` at `100` instead of `500`.
 2. **PluginDock & Plugin Contract Bugs:**
    - `src/components/PluginDock.tsx:853,977` omitted `intent` on `updateToken`, causing `localStore.setTokenAsync` to skip `AiUndoRingBuffer`; `import-studio.ts:189-203` looped `createToken` one-by-one without coalescing.
    - `src/components/PluginDock.tsx:1507` hardcoded `<Bot />` in the floating header for all floating plugins.
-   - `.canvas/plugins/a11y-layout-lens.ts:177-178,202` and `.canvas/plugins/git-sync.ts:49-50` referenced undefined `var(--doop-border)`, `var(--doop-mono)`, and `var(--doop-warn)` instead of `PLUGIN_SHELL_CSS` variables (`--line-soft`, `--font-mono`, `--warning-ink`).
+   - `.canvas/plugins/a11y-layout-lens.ts:177-178,202` and `.canvas/plugins/git-sync.ts:49-50` referenced undefined `var(--rosco-border)`, `var(--rosco-mono)`, and `var(--rosco-warn)` instead of `PLUGIN_SHELL_CSS` variables (`--line-soft`, `--font-mono`, `--warning-ink`).
    - Zero inline SVG icons in all starter plugins; `import-studio.ts` lacked multi-step `SourcePicker`, `/api/imports/discover` multi-page discovery, structured pre-commit preview/token checklist, workspace component browser/importer, and asset upload; `PluginBridge` lacked `registerTool` for left-rail plugin tools.
 3. **Unread Store State:** `writeConflict` (`src/lib/store.ts:262`, updated by `src/lib/ws.ts:483`) had zero UI subscribers.
 4. **Orphaned & Dead Files:**

@@ -8,7 +8,7 @@
  * first call, define `globalThis.__name = (f) => f`: tsx annotates nested functions with it.
  */
 
-/** A prop the import can turn into a Doop prop, as the story's argTypes describe it. */
+/** A prop the import can turn into a Rosco prop, as the story's argTypes describe it. */
 export interface StoryArgType {
   name: string
   kind: 'enum' | 'boolean' | 'text'

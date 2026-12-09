@@ -8,7 +8,7 @@ for that run. GitHub issue #380. Agreed with the maintainer as the split from cu
 
 ## Why
 
-`@doop` and the custom agents carry one fixed brief each. Teams repeat the same long instructions
+`@rosco` and the custom agents carry one fixed brief each. Teams repeat the same long instructions
 ("check against our brand rules: …", "write the release-notes card like this: …") in prompt after
 prompt. A skill lets them write those once, give them a short name, and ask for them by name from
 any canvas, with any agent.
@@ -147,7 +147,7 @@ as with custom agents. No realtime broadcast: the `/` menu reads the list again 
   `/` at the caret (at the end when the field is not focused) and opens the menu, so people who
   don't know the `/` key still find it. The composer's menu ends with "New skill" (`offerNew`),
   which opens the skills card's create form (`?skill=new`) in the canvas's scope: the
-  workspace's Agents pane, or Settings → Doop Agent on a personal canvas. Only the composer
+  workspace's Agents pane, or Settings → Rosco Agent on a personal canvas. Only the composer
   offers it, because the store keeps its draft per canvas. Leaving a comment loses its draft.
   The card opens the form once its list has loaded and has room; a scope already at
   `MAX_SKILLS` keeps it shut and shows the card's "full" note, so nobody writes a skill the

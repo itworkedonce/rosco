@@ -5,7 +5,7 @@ export interface LocalCopilotSettings {
   model: string
 }
 
-export const COPILOT_SETTINGS_STORAGE_KEY = 'doop:local-copilot'
+export const COPILOT_SETTINGS_STORAGE_KEY = 'rosco:local-copilot'
 
 const DEFAULTS: LocalCopilotSettings = {
   endpoint: 'http://127.0.0.1:11434/api/chat',

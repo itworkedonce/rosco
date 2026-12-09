@@ -98,11 +98,11 @@ export function PathEditor({
 
   useEffect(() => {
     alive.current = true
-    void requestFrame(frame.id, 'doop:path-editing', { selector: initial.selector })
+    void requestFrame(frame.id, 'rosco:path-editing', { selector: initial.selector })
     return () => {
       alive.current = false
       cleanup.current?.()
-      void requestFrame(frame.id, 'doop:path-editing', { selector: null })
+      void requestFrame(frame.id, 'rosco:path-editing', { selector: null })
     }
   }, [frame.id, initial.selector])
 

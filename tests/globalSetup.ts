@@ -16,9 +16,9 @@ let compileCache: string | undefined
 
 export async function setup(project: TestProject): Promise<void> {
   requireNodeVersion()
-  dir = mkdtempSync(path.join(tmpdir(), 'doop-test-template-'))
+  dir = mkdtempSync(path.join(tmpdir(), 'rosco-test-template-'))
   /* one compile cache for the run: the first server parses the source, the rest load its code */
-  compileCache = mkdtempSync(path.join(tmpdir(), 'doop-test-compile-cache-'))
+  compileCache = mkdtempSync(path.join(tmpdir(), 'rosco-test-compile-cache-'))
   const [, started] = await Promise.all([buildTemplate(dir, compileCache), startBrowserRig()])
   rig = started
   project.provide('templateDir', dir)

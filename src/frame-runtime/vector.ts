@@ -37,7 +37,7 @@ export function vectorShapes(el: Element | null): SVGElement[] {
     for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
       const name = c.tagName.toLowerCase()
       if (VECTOR_SHAPE.test(name)) shapes.push(c as SVGElement)
-      else if (!VECTOR_SKIP.test(name) && !(c.hasAttribute && c.hasAttribute('data-doop-defs'))) walk(c)
+      else if (!VECTOR_SKIP.test(name) && !(c.hasAttribute && c.hasAttribute('data-rosco-defs'))) walk(c)
     }
   })(el)
   return shapes

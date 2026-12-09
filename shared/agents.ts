@@ -5,7 +5,7 @@
  * A role IS an agent identity: `name` is what shows up in presence, in the
  * activity feed and in @mentions, and colorFor(name) gives it its colour, so
  * two roles never look like the same worker on the canvas. `color` is the
- * role's crew colour, used only to tint its Doop mark.
+ * role's crew colour, used only to tint its Rosco mark.
  */
 import { STORYBOOK_WORKER } from './storybookSource.ts'
 
@@ -13,7 +13,7 @@ export interface AgentRole {
   id: string
   /** the identity this agent works under — presence, tasks, @mentions */
   name: string
-  /** the crew colour from doop.design's team section — tints the role's mark */
+  /** the crew colour from rosco.design's team section — tints the role's mark */
   color: string
   /** one line for the picker */
   blurb: string
@@ -40,8 +40,8 @@ export type Roster = readonly AgentRole[]
 
 export const AGENT_ROLES: AgentRole[] = [
   {
-    id: 'doop',
-    name: 'Doop',
+    id: 'rosco',
+    name: 'Rosco',
     color: '#E8432E',
     blurb: 'Generalist designer — makes the thing',
     brief:
@@ -98,14 +98,14 @@ export const AGENT_ROLES: AgentRole[] = [
   },
 ]
 
-export const DEFAULT_ROLE_ID = 'doop'
-export const DEFAULT_ROLE_NAME = 'Doop'
+export const DEFAULT_ROLE_ID = 'rosco'
+export const DEFAULT_ROLE_NAME = 'Rosco'
 
 /** Ready-made pipelines for the board's compose box. */
 export const PIPELINE_PRESETS: { id: string; label: string; roles: string[] }[] = [
-  { id: 'solo', label: 'Just Doop', roles: ['doop'] },
-  { id: 'ship', label: 'Design → polish', roles: ['doop', 'polish'] },
-  { id: 'full', label: 'Full pipeline', roles: ['doop', 'copy', 'brand', 'a11y', 'polish'] },
+  { id: 'solo', label: 'Just Rosco', roles: ['rosco'] },
+  { id: 'ship', label: 'Design → polish', roles: ['rosco', 'polish'] },
+  { id: 'full', label: 'Full pipeline', roles: ['rosco', 'copy', 'brand', 'a11y', 'polish'] },
   { id: 'audit', label: 'Review only', roles: ['ux', 'brand', 'a11y'] },
 ]
 
@@ -150,7 +150,7 @@ export function normalizePipeline(ids: unknown, roster: Roster): string[] {
   return out.length > 0 ? out.slice(0, roster.length) : [DEFAULT_ROLE_ID]
 }
 
-/** Every spelling that addresses a role in a comment: @doop, @UXLead, @ux…
+/** Every spelling that addresses a role in a comment: @rosco, @UXLead, @ux…
  *  A custom agent answers to its handle alone. */
 export function mentionsFor(role: AgentRole): string[] {
   if (role.custom) return [role.id]

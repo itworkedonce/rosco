@@ -84,7 +84,7 @@ export function postTextState(): void {
   TEXT_FORMAT_COMMANDS.forEach((command) => {
     state[command] = document.queryCommandState(command)
   })
-  parent.postMessage({ type: 'doop:text-state', state }, '*')
+  parent.postMessage({ type: 'rosco:text-state', state }, '*')
   // The Design panel shows the selected run's styles: tell it when the run changes.
   const key = range.collapsed
     ? ''
@@ -97,7 +97,7 @@ export function postTextState(): void {
       range.endOffset
   if (key !== lastTextSelection) {
     lastTextSelection = key
-    parent.postMessage({ type: 'doop:text-selection' }, '*')
+    parent.postMessage({ type: 'rosco:text-selection' }, '*')
   }
 }
 
@@ -129,7 +129,7 @@ function textNodesIn(el: Node, range: Range | null): Text[] {
    item of it): such an element is one text layer, as a drawing text, an
    edited paragraph or a bulleted list is. */
 export function isTextBlock(el: Element): boolean {
-  if (hasOwnText(el) || el.hasAttribute('data-doop-text') || el.getAttribute('data-doop-drawing') === 'text')
+  if (hasOwnText(el) || el.hasAttribute('data-rosco-text') || el.getAttribute('data-rosco-drawing') === 'text')
     return true
   const children = el.querySelectorAll('*')
   if (!children.length || !textNodesIn(el, null).length) return false
@@ -215,7 +215,7 @@ export function styleTextRange(el: HTMLElement, styles: StylePatch): void {
     startNode.nodeType === 3 && range.startOffset > 0 && startNode.nodeValue![range.startOffset - 1] === ' '
   if (padStart) range.setStart(startNode, range.startOffset - 1)
   const partial: (string | null)[] = []
-  Array.prototype.forEach.call(el.querySelectorAll('[data-doop-id]'), (node: Element) => {
+  Array.prototype.forEach.call(el.querySelectorAll('[data-rosco-id]'), (node: Element) => {
     if (!range.intersectsNode(node)) return
     const whole = document.createRange()
     whole.selectNode(node)
@@ -223,7 +223,7 @@ export function styleTextRange(el: HTMLElement, styles: StylePatch): void {
       range.compareBoundaryPoints(Range.START_TO_START, whole) > 0 ||
       range.compareBoundaryPoints(Range.END_TO_END, whole) < 0
     ) {
-      partial.push(node.getAttribute('data-doop-id'))
+      partial.push(node.getAttribute('data-rosco-id'))
     }
   })
   let host: Node = range.commonAncestorContainer
@@ -262,10 +262,10 @@ export function styleTextRange(el: HTMLElement, styles: StylePatch): void {
       host.removeChild(chain)
     }
     if (!run.getAttribute('style')) run.removeAttribute('style')
-    run.setAttribute('data-doop-run', '')
+    run.setAttribute('data-rosco-run', '')
   })
-  fragment.querySelectorAll('[data-doop-id]').forEach((node) => {
-    if (partial.indexOf(node.getAttribute('data-doop-id')) !== -1) node.removeAttribute('data-doop-id')
+  fragment.querySelectorAll('[data-rosco-id]').forEach((node) => {
+    if (partial.indexOf(node.getAttribute('data-rosco-id')) !== -1) node.removeAttribute('data-rosco-id')
   })
   const holder = document.createElement('div')
   holder.appendChild(fragment)
@@ -277,9 +277,9 @@ export function styleTextRange(el: HTMLElement, styles: StylePatch): void {
   document.execCommand('insertHTML', false, holder.innerHTML)
   restoreSpaces(el, text)
   textSnapshots.set(el, el.textContent!)
-  const runs = el.querySelectorAll('[data-doop-run]')
+  const runs = el.querySelectorAll('[data-rosco-run]')
   runs.forEach((run) => {
-    run.removeAttribute('data-doop-run')
+    run.removeAttribute('data-rosco-run')
   })
   dropPendingTextSave()
   if (runs.length) {
@@ -290,7 +290,7 @@ export function styleTextRange(el: HTMLElement, styles: StylePatch): void {
     selection.addRange(selected)
     textRange = selected.cloneRange()
   }
-  el.setAttribute('data-doop-text', '')
+  el.setAttribute('data-rosco-text', '')
 }
 
 /* insertHTML keeps a space at the insertion's edge from collapsing by making
@@ -470,7 +470,7 @@ export function formatText(command: unknown): void {
   // Native commands preserve the browser's undo stack, including typed text.
   document.execCommand(command, false, undefined)
   /* read again: the command's input event runs listeners that may end the edit */
-  activeEl!.setAttribute('data-doop-text', '')
+  activeEl!.setAttribute('data-rosco-text', '')
   styleLists(activeEl!, command, selection)
   dropPendingTextSave()
   postEdited(true)
@@ -518,7 +518,7 @@ export function formatLayers(selectors: unknown[], command: unknown): unknown[] 
     el.blur()
     if (editable === null) el.removeAttribute('contenteditable')
     else el.setAttribute('contenteditable', editable)
-    el.setAttribute('data-doop-text', '')
+    el.setAttribute('data-rosco-text', '')
     changed = true
     const normalized = normalizeTextParagraph(el, paragraphStyleDiff(el))
     if (normalized !== el) retagged = true
@@ -647,8 +647,8 @@ export function normalizeTextParagraph<T extends Element>(
 export function serializeText(root: Element): void {
   // Normalize the saved clone while native undo is active; deactivate
   // reconciles the live host when the editing session ends.
-  const live = document.querySelectorAll('p[data-doop-text]')
-  root.querySelectorAll('p[data-doop-text]').forEach((paragraph, index) => {
+  const live = document.querySelectorAll('p[data-rosco-text]')
+  root.querySelectorAll('p[data-rosco-text]').forEach((paragraph, index) => {
     if (paragraph.querySelector('ul,ol,div,p')) normalizeTextParagraph(paragraph, paragraphStyleDiff(live[index]!))
   })
 }

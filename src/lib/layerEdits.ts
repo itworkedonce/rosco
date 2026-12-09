@@ -200,7 +200,7 @@ export function setLayersLocked(frame: Frame, selectors: string[], locked: boole
     html = next
   }
   saveFrameHtml(frame, html)
-  for (const selector of selectors) void requestFrame(frame.id, 'doop:lock', { selector, locked })
+  for (const selector of selectors) void requestFrame(frame.id, 'rosco:lock', { selector, locked })
   return true
 }
 
@@ -452,7 +452,7 @@ export function setLayersHidden(frame: Frame, selectors: string[], hidden: boole
   if (html === null) return false
   if (html !== frame.html) saveFrameHtml(frame, html)
   // Text editing withholds HTML updates; its next save serializes the live iframe.
-  for (const selector of selectors) void requestFrame(frame.id, 'doop:visibility', { selector, hidden })
+  for (const selector of selectors) void requestFrame(frame.id, 'rosco:visibility', { selector, hidden })
   return true
 }
 
@@ -1126,7 +1126,7 @@ export function standaloneDocument(markup: string, { measured = true }: { measur
   const doc = new DOMParser().parseFromString('<!doctype html><html><head></head><body></body></html>', 'text/html')
   doc.documentElement.style.cssText = 'width:100%;height:100%;margin:0;'
   doc.body.style.cssText = 'width:100%;height:100%;margin:0;'
-  doc.body.setAttribute('data-doop-canvas-element', 'true')
+  doc.body.setAttribute('data-rosco-canvas-element', 'true')
   doc.body.innerHTML = markup
   const el = doc.body.firstElementChild as HTMLElement | SVGElement | null
   if (!el || doc.body.children.length !== 1) return ''

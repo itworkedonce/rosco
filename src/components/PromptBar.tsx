@@ -1,17 +1,31 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { Sparkles } from 'lucide-react'
+import { api } from '../lib/api'
+import { useAgentSettings } from '../lib/agentSettings'
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
 import { uploadImageFrames } from '../lib/frameClipboard'
 import { useCopilotSettings } from '../lib/copilotSettings'
-import { cancelLocalCopilotPrompt, submitLocalCopilotPrompt, useLocalCopilot } from '../lib/localCopilot'
+import {
+  applyCopilotProposal,
+  applyCopilotTokenProposal,
+  applyCopilotToolCallsProposal,
+  cancelLocalCopilotPrompt,
+  probeCopilotEndpoint,
+  submitLocalCopilotPrompt,
+  useLocalCopilot,
+} from '../lib/localCopilot'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
 import { Tooltip } from './ui/tooltip'
-import { DoopMark } from './Logo'
+import { RoscoMark } from './Logo'
+import { CopilotOverlay } from './CopilotOverlay'
 import { ArrowUpIcon, AttachmentIcon, BookOpenIcon, FrameIcon, XIcon } from './ui/icons'
 import { useSkillMenu } from './SkillMenu'
 import { LayerKindIcon } from './LayerKindIcon'
 import { buildLayerTree, findLayer, layerName } from '../lib/layers'
+import type { DesignTokenInput } from '../../shared/designTokens'
+import type { BatchPatchOperation } from '../../packages/local-contracts/src/index'
 import type { CardScope, CardTarget } from '../../shared/types'
 import { exceedsCardTargetLimit, MAX_CARD_TARGETS, scopeFromTargets } from '../../shared/cardScope'
 import type { LayerKind } from '../lib/layers'
@@ -57,6 +71,58 @@ const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024 // mirrors the server's asset cap
 /** How long the "on it" confirmation stays up after a send. */
 const SENT_NOTE_MS = 5000
 
+export type PromptTarget = 'canvas' | 'copilot'
+
+function resolvePromptRoute(rawText: string, defaultTarget: PromptTarget): { target: PromptTarget; prompt: string } {
+  const match = rawText.trim().match(/^@(canvas|copilot)(?:\s+([\s\S]*))?$/i)
+  if (!match?.[1]) return { target: defaultTarget, prompt: rawText.trim() }
+  const target = match[1].toLowerCase() === 'copilot' ? 'copilot' : 'canvas'
+  return { target, prompt: (match[2] ?? '').trim() }
+}
+
+function inferTokenType(value: string): DesignTokenInput['type'] {
+  const v = value.trim().toLowerCase()
+  if (v.startsWith('#') || v.startsWith('rgb') || v.startsWith('hsl') || v.startsWith('oklch')) return 'color'
+  if (v.endsWith('px') || v.endsWith('rem') || v.endsWith('em') || v.endsWith('%')) return 'spacing'
+  return 'color'
+}
+
+function parseDirectTokenCommand(prompt: string): { name: string; value: string } | null {
+  const match = prompt.match(/^(?:(?:set|token)\s+)?(--[a-z0-9_-]+)\s*(?::|=|\s)\s*(.+)$/i)
+  if (!match?.[1] || !match[2]) return null
+  const name = match[1].trim()
+  const value = match[2].trim().replace(/;$/, '')
+  if (!name || !value) return null
+  return { name, value }
+}
+
+function parseDirectBatchPatch(prompt: string): { artifactId?: string; operations: BatchPatchOperation[] } | null {
+  if (!prompt.startsWith('{') && !prompt.startsWith('[')) return null
+  try {
+    const parsed = JSON.parse(prompt) as unknown
+    if (Array.isArray(parsed)) {
+      const ops = parsed.filter((x): x is BatchPatchOperation =>
+        Boolean(x && typeof x === 'object' && !Array.isArray(x)),
+      )
+      return ops.length > 0 ? { operations: ops } : null
+    }
+    if (parsed && typeof parsed === 'object') {
+      const rec = parsed as Record<string, unknown>
+      if (Array.isArray(rec.operations)) {
+        const ops = rec.operations.filter((x): x is BatchPatchOperation =>
+          Boolean(x && typeof x === 'object' && !Array.isArray(x)),
+        )
+        const artifactId =
+          typeof rec.artifactId === 'string' && rec.artifactId.trim() ? rec.artifactId.trim() : undefined
+        return ops.length > 0 ? { artifactId, operations: ops } : null
+      }
+    }
+  } catch {
+    /* not direct JSON */
+  }
+  return null
+}
+
 function setSend(send: ComposerSend | null) {
   useStore.getState().setComposerSend(send)
 }
@@ -64,25 +130,90 @@ function setSend(send: ComposerSend | null) {
 async function sendPrompt(args: {
   canvasId: string
   text: string
+  target: PromptTarget
   files: File[]
   scope: CardScope | undefined
   scopeLabel?: string
+  onOpenOverlay: () => void
 }): Promise<void> {
-  const { canvasId, text, files, scope, scopeLabel } = args
+  const { canvasId, text, target, files, scope, scopeLabel, onOpenOverlay } = args
   const store = useStore.getState()
   if (store.composerSend?.status === 'busy') return
+  const routed = resolvePromptRoute(text, target)
+  if (!routed.prompt) return
+
   setSend({ canvasId, status: 'busy' })
   try {
     if (files.length > 0) {
       await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' })
     }
     store.setComposerDraft(canvasId, '')
-    await submitLocalCopilotPrompt({
-      canvasId,
-      prompt: text,
-      scopeLabel,
-      targetArtifactId: scope?.frameId,
-    })
+
+    if (routed.target === 'copilot') {
+      onOpenOverlay()
+      await submitLocalCopilotPrompt({
+        canvasId,
+        prompt: routed.prompt,
+        scopeLabel,
+        targetArtifactId: scope?.frameId,
+      })
+    } else {
+      const tokenCmd = parseDirectTokenCommand(routed.prompt)
+      const directPatch = tokenCmd ? null : parseDirectBatchPatch(routed.prompt)
+      const fallbackFrameId =
+        scope?.frameId ?? store.selectedElement?.frameId ?? store.selectedId ?? store.canvas?.frames[0]?.id
+
+      if (tokenCmd) {
+        const exists = (store.canvas?.tokens ?? []).some((t) => t.name === tokenCmd.name)
+        const intent = `Canvas prompt: ${tokenCmd.name} = ${tokenCmd.value}`
+        const res = exists
+          ? await api.setToken(canvasId, tokenCmd.name, { value: tokenCmd.value, intent })
+          : await api.createTokens(
+              canvasId,
+              [{ name: tokenCmd.name, type: inferTokenType(tokenCmd.value), value: tokenCmd.value }],
+              intent,
+            )
+        store.setTokensLocal(res.tokens, store.canvas?.tokenThemes ?? [])
+        const undoState = await api.getAiUndo().catch(() => null)
+        if (undoState) store.setAiUndo(undoState)
+        store.bumpTokenTick()
+        store.pushNotice(`Updated token ${tokenCmd.name}`)
+      } else if (directPatch && (directPatch.artifactId || fallbackFrameId)) {
+        const artifactId = directPatch.artifactId ?? fallbackFrameId!
+        const res = await api.batchPatch(
+          artifactId,
+          directPatch.operations,
+          `Canvas prompt: ${routed.prompt.slice(0, 48)}`,
+        )
+        if (!res.ok) throw new Error(res.reason ?? 'Canvas patch failed')
+        const undoState = await api.getAiUndo().catch(() => null)
+        if (undoState) store.setAiUndo(undoState)
+        store.bumpTokenTick()
+        store.pushNotice(`Applied ${directPatch.operations.length} canvas patch op(s)`)
+      } else {
+        await submitLocalCopilotPrompt({
+          canvasId,
+          prompt: routed.prompt,
+          scopeLabel,
+          targetArtifactId: fallbackFrameId,
+        })
+        const messages = useLocalCopilot.getState().messages
+        const latest = [...messages].reverse().find((m) => m.canvasId === canvasId && m.role === 'assistant')
+        if (latest?.status === 'error') {
+          throw new Error(latest.text || translate('panels.promptSendFailed'))
+        }
+        if (latest?.toolCallsProposal) {
+          await applyCopilotToolCallsProposal(latest.id, latest.toolCallsProposal)
+        } else if (latest?.proposal) {
+          await applyCopilotProposal(latest.id, latest.proposal)
+        } else if (latest?.tokenProposal) {
+          await applyCopilotTokenProposal(latest.id, latest.tokenProposal)
+        } else if (latest) {
+          onOpenOverlay()
+        }
+      }
+    }
+
     if (useStore.getState().composerSend?.status !== 'busy') return
     const sent: ComposerSend = { canvasId, status: 'sent', at: Date.now() }
     setSend(sent)
@@ -117,6 +248,8 @@ interface Attachment {
 export function PromptBar({ canvasId }: { canvasId: string }) {
   const t = useT()
   const copilotSettings = useCopilotSettings()
+  const agentSettings = useAgentSettings()
+  const copilotMessages = useLocalCopilot((s) => s.messages.filter((m) => m.canvasId === canvasId))
   const endpointStatus = useLocalCopilot((s) => s.endpointStatus)
   const latencyMs = useLocalCopilot((s) => s.latencyMs)
   const frames = useStore((s) => s.canvas?.frames)
@@ -127,6 +260,10 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   const focusAt = useStore((s) => s.composerFocusAt)
   const text = useStore((s) => s.composerDrafts[canvasId] ?? '')
   const setDraft = useStore((s) => s.setComposerDraft)
+  const [target, setTarget] = useState<PromptTarget>('canvas')
+  const [overlayOpen, setOverlayOpen] = useState(false)
+  const effectiveTarget = resolvePromptRoute(text, target).target
+  const barRef = useRef<HTMLDivElement>(null)
   /* this canvas's send only: another canvas's outcome is not ours to show */
   const send = useStore((s) => (s.composerSend?.canvasId === canvasId ? s.composerSend : null))
   const busy = send?.status === 'busy'
@@ -190,6 +327,10 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
     if (focusAt && Date.now() - focusAt < FOCUS_REQUEST_TTL_MS) inputRef.current?.focus()
   }, [focusAt])
 
+  useEffect(() => {
+    void probeCopilotEndpoint()
+  }, [copilotSettings.endpoint, agentSettings.activeProvider, agentSettings.providers])
+
   /* previews are object URLs — release whatever is still held on unmount
      (via a ref: an empty-deps cleanup would close over the first render) */
   const attachmentsRef = useRef(attachments)
@@ -229,7 +370,15 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       return
     }
     const files = attachments.map((a) => a.file)
-    await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope, scopeLabel: chip?.label })
+    await sendPrompt({
+      canvasId,
+      text: clean,
+      target,
+      files,
+      scope: chip?.scope,
+      scopeLabel: chip?.label,
+      onOpenOverlay: () => setOverlayOpen(true),
+    })
     /* the thumbnails go once the card is queued: the files were handed to
        the upload, and a failure keeps the text and the previews for a retry */
     if (useStore.getState().composerDrafts[canvasId] === '') {
@@ -275,6 +424,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
 
   return (
     <div
+      ref={barRef}
       data-slot="prompt-bar"
       className={cn(
         'relative flex shrink-0 flex-col gap-1.5 border-t border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] px-[var(--ui-panel-padding,12px)] pt-2.5 pb-2',
@@ -416,6 +566,43 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           >
             <BookOpenIcon className="size-3.5" />
           </Button>
+          <Button
+            variant="bare"
+            size="sm"
+            className={cn(
+              'h-6 rounded-tag px-1.5 font-mono text-micro transition-colors',
+              effectiveTarget === 'copilot'
+                ? 'bg-brand/12 text-brand hover:bg-brand/20'
+                : 'text-ink-faint hover:bg-paper-deep hover:text-ink',
+            )}
+            title={
+              effectiveTarget === 'copilot'
+                ? 'Routing to @copilot (local CLI chat & proposals) — click to switch to @canvas'
+                : 'Routing to @canvas (atomic canvas & token mutations) — click to switch to @copilot'
+            }
+            aria-label={`Prompt target: @${effectiveTarget}`}
+            disabled={busy}
+            onClick={() => setTarget((cur) => (cur === 'canvas' ? 'copilot' : 'canvas'))}
+          >
+            @{effectiveTarget}
+          </Button>
+          {copilotMessages.length > 0 && (
+            <Button
+              variant="bare"
+              size="sm"
+              className={cn(
+                'h-6 gap-1 rounded-tag px-1.5 text-micro transition-colors',
+                overlayOpen ? 'bg-paper-deep text-ink' : 'text-ink-faint hover:bg-paper-deep hover:text-ink',
+              )}
+              title="Toggle Copilot responses overlay"
+              aria-label="Toggle Copilot responses overlay"
+              aria-expanded={overlayOpen}
+              onClick={() => setOverlayOpen((v) => !v)}
+            >
+              <Sparkles className="size-3 text-brand" />
+              <span className="font-mono">{copilotMessages.length}</span>
+            </Button>
+          )}
           <span className="flex-1" />
           <Button
             variant="bare"
@@ -489,11 +676,12 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             </Note>
           ) : (
             <Note size="sm" className="text-[11px] text-ink-soft">
-              <DoopMark size={11} /> {t('panels.promptSent')}
+              <RoscoMark size={11} /> {t('panels.promptSent')}
             </Note>
           )}
         </div>
       )}
+      <CopilotOverlay canvasId={canvasId} open={overlayOpen} anchorRef={barRef} onClose={() => setOverlayOpen(false)} />
     </div>
   )
 }

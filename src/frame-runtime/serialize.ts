@@ -10,7 +10,7 @@ import { serializeText } from './text'
 function cleanClone(root: HTMLElement): HTMLElement {
   serializeText(root)
   for (const node of root.querySelectorAll(
-    'script[data-v-boot],script[data-doop-morphdom],script[data-doop-preview-runtime],style[data-v-edit],style[data-doop-tokens],style[data-doop-component]',
+    'script[data-v-boot],script[data-rosco-morphdom],script[data-rosco-preview-runtime],style[data-v-edit],style[data-rosco-tokens],style[data-rosco-component]',
   )) {
     node.parentNode?.removeChild(node)
   }

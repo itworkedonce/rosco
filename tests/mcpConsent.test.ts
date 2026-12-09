@@ -8,7 +8,7 @@ import { consentCovers, requestedScopes } from '../server/mcpConsent.ts'
    client asks for it (`prompt=consent`); without it, a signed-in person was
    sent straight to the client's redirect URI with an authorization code.
    Registration is open to anyone, so a stranger could register a client
-   pointing at their own server, send a Doop user the authorize link and trade
+   pointing at their own server, send a Rosco user the authorize link and trade
    the code (with their own PKCE verifier) for an agent token to that
    person's account. Every client must now be approved once, for the scopes
    it asks, before it gets a code without the page. */
@@ -170,7 +170,7 @@ describe('MCP authorize consent', () => {
       'consent_code',
     )!
 
-    /* Doop's own route checks the account; better-auth's endpoint behind it did not */
+    /* Rosco's own route checks the account; better-auth's endpoint behind it did not */
     expect((await intruder.post(`/api/mcp-consent/${consentCode}`, { accept: true })).status).toBe(404)
     const direct = await intruder.post('/api/auth/oauth2/consent', { accept: true, consent_code: consentCode })
     expect(direct.status).toBe(401)

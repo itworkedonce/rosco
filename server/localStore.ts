@@ -20,7 +20,7 @@ import {
   inspectWorkspaceReadiness,
   renderPreviewDocument,
   renderStandaloneDocument,
-  stampElementDoopId,
+  stampElementRoscoId,
   type AiUndoSnapshot,
   type DebouncedWriteResult,
   type TokenLintResult,
@@ -44,7 +44,7 @@ import {
 import {
   buildComponentInfos,
   changeComponentInstancesInHtml,
-  expandDoopUseTagsInHtml,
+  expandRoscoUseTagsInHtml,
   extractComponentFromFrameHtml,
   insertComponentInstanceInHtml,
   parseComponentFile,
@@ -898,7 +898,12 @@ class LocalStore {
     return entry.artifact
   }
 
-  async upsertArtifactHtmlAsync(id: string, html: string, intent?: string): Promise<DesignArtifact | null> {
+  async upsertArtifactHtmlAsync(
+    id: string,
+    html: string,
+    intent?: string,
+    size?: { width?: number; height?: number },
+  ): Promise<DesignArtifact | null> {
     if (!this.engine) return null
     const info = artifactBaseName(`${id}.html`)
     if (!info || info.id !== id) return null
@@ -916,7 +921,7 @@ class LocalStore {
     const updated = this.engine.upsertArtifactHtmlImmediate(id, html)
     if (!updated) return null
 
-    this.syncFrameInCanvas(updated.entry.artifact.id, updated.entry.html)
+    this.syncFrameInCanvas(updated.entry.artifact.id, updated.entry.html, size)
     if (intent && intent.trim()) {
       this.broadcastAiUndo()
     }
@@ -924,13 +929,23 @@ class LocalStore {
     return updated.entry.artifact
   }
 
-  private syncFrameInCanvas(frameId: string, html: string): void {
+  private syncFrameInCanvas(frameId: string, html: string, size?: { width?: number; height?: number }): void {
     const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
     if (!canvas) return
     const now = Date.now()
     const existing = canvas.frames.find((f) => f.id === frameId)
     if (existing) {
       existing.html = html
+      if (size?.width && size.width > 0) existing.width = Math.round(size.width)
+      if (size?.height && size.height > 0) existing.height = Math.round(size.height)
+      if ((size?.width || size?.height) && this.layoutStore) {
+        this.layoutStore.setPosition(frameId, {
+          x: existing.x,
+          y: existing.y,
+          width: existing.width,
+          height: existing.height,
+        })
+      }
       existing.updatedAt = now
       existing.updatedBy = DEFAULT_ACTOR_NAME
       canvas.updatedAt = now
@@ -944,6 +959,11 @@ class LocalStore {
       const pos = this.layoutStore
         ? this.layoutStore.ensureArtifactPlaced(frameId, canvas.frames, true)
         : computeAutoPlacement(canvas.frames)
+      const width = size?.width && size.width > 0 ? Math.round(size.width) : DEFAULT_FRAME_WIDTH
+      const height = size?.height && size.height > 0 ? Math.round(size.height) : DEFAULT_FRAME_HEIGHT
+      if ((size?.width || size?.height) && this.layoutStore) {
+        this.layoutStore.setPosition(frameId, { x: pos.x, y: pos.y, width, height })
+      }
       const created: Frame = {
         id: frameId,
         canvasId: DEFAULT_CANVAS_ID,
@@ -951,8 +971,8 @@ class LocalStore {
         name: frameId,
         x: pos.x,
         y: pos.y,
-        width: DEFAULT_FRAME_WIDTH,
-        height: DEFAULT_FRAME_HEIGHT,
+        width,
+        height,
         html,
         createdAt: now,
         updatedAt: now,
@@ -1501,7 +1521,7 @@ class LocalStore {
   stampElementId(frameId: string, selector: string): { elementId: string } | null {
     const frame = this.getFrame(frameId)
     if (!frame || !frame.html) return null
-    const stamped = stampElementDoopId(frame.html, selector)
+    const stamped = stampElementRoscoId(frame.html, selector)
     if (!stamped) return null
     if (stamped.changed) {
       frame.html = stamped.html
@@ -2529,7 +2549,7 @@ class LocalStore {
     const defaultZ = frontOf(existingOnPage)
     const expandedHtml =
       input.html && canvas.components?.length
-        ? expandDoopUseTagsInHtml(input.html, canvas.components).html
+        ? expandRoscoUseTagsInHtml(input.html, canvas.components).html
         : (input.html ?? '')
     const frameId = nanoid(10)
     const frame: Frame = {
@@ -3206,6 +3226,85 @@ class LocalStore {
       tokens: out.tokens,
       ...(out.result.result === 'error' && out.result.message ? { message: out.result.message } : {}),
     }
+  }
+
+  /**
+   * Delete multiple tokens or purge all artwork tokens in `design-system/tokens.css`
+   * atomically with a single `AiUndoRingBuffer` snapshot.
+   */
+  async deleteTokensAsync(
+    canvasId: string,
+    opts: { names?: readonly string[]; purgeAll?: boolean; intent?: string },
+  ): Promise<{ ok: boolean; deleted: string[]; tokens: DesignToken[]; message?: string } | undefined> {
+    const canvas = this.canvases.get(canvasId)
+    if (!canvas) return undefined
+    const tokens = [...(canvas.tokens ?? [])]
+
+    const targetNames: string[] = opts.purgeAll
+      ? tokens.map((t) => t.name)
+      : Array.from(
+          new Set(
+            (opts.names ?? [])
+              .map((n) => normalizeTokenName(n))
+              .filter((n) => n.length > 0 && tokens.some((t) => t.name === n)),
+          ),
+        )
+
+    if (targetNames.length === 0) {
+      return { ok: true, deleted: [], tokens }
+    }
+
+    const targetSet = new Set(targetNames)
+    for (const token of tokens) {
+      if (targetSet.has(token.name)) continue
+      const baseAlias = aliasOf(token.value)
+      if (baseAlias && targetSet.has(baseAlias)) {
+        return {
+          ok: false,
+          deleted: [],
+          tokens,
+          message: `${token.name} aliases ${baseAlias}`,
+        }
+      }
+      for (const themeVal of Object.values(token.themes ?? {})) {
+        const themeAlias = aliasOf(themeVal)
+        if (themeAlias && targetSet.has(themeAlias)) {
+          return {
+            ok: false,
+            deleted: [],
+            tokens,
+            message: `${token.name} aliases ${themeAlias}`,
+          }
+        }
+      }
+    }
+
+    const beforeCss =
+      canvasId === DEFAULT_CANVAS_ID && this.engine
+        ? existsSync(this.engine.tokensCssPath)
+          ? readFileSync(this.engine.tokensCssPath, 'utf8')
+          : null
+        : null
+
+    canvas.tokens = sortTokens(tokens.filter((t) => !targetSet.has(t.name)))
+    canvas.updatedAt = Date.now()
+
+    if (canvasId === DEFAULT_CANVAS_ID && this.engine) {
+      for (const name of targetNames) {
+        this.engine.stageDeleteToken(name)
+      }
+      if (opts.intent && opts.intent.trim()) {
+        const snapshotMap = new Map<string, string | null>([[this.engine.tokensCssPath, beforeCss]])
+        this.aiUndo.push(opts.intent, snapshotMap, {
+          coalesceKey: `tokens:${opts.intent.trim()}`,
+          coalesceWindowMs: DEFAULT_UNDO_COALESCE_WINDOW_MS,
+        })
+        this.broadcastAiUndo()
+      }
+      await this.engine.writeFileImmediate(this.engine.tokensCssPath, this.engine.getTokensCss())
+    }
+
+    return { ok: true, deleted: targetNames, tokens: canvas.tokens }
   }
 
   private syncComponentsFromEngine(): void {

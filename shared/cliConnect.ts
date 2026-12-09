@@ -1,4 +1,4 @@
-/* Signing the doop CLI in from a browser (`doop login`, cli/doop/login.ts). The flow, after
+/* Signing the rosco CLI in from a browser (`rosco login`, cli/rosco/login.ts). The flow, after
    the editor extension's (shared/editorConnect.ts):
 
      1. The CLI makes a random `state` and a secret `verifier`, listens on a port of this
@@ -11,7 +11,7 @@
         agent key named after the machine, minted then. The server gives the key only to the
         holder of the verifier, so a code seen by something else on the way is of no use to it.
 
-   Without a browser on the machine (`doop login --no-browser`, over SSH) there is no port: the
+   Without a browser on the machine (`rosco login --no-browser`, over SSH) there is no port: the
    page shows the code, and the person pastes it into the terminal. The key is an ordinary
    agent key, revoked like any other in Settings → Connect AI.
 
@@ -19,7 +19,7 @@
 
 export const CLI_CONNECT_PATH = '/cli/connect'
 export const CLI_EXCHANGE_PATH = '/cli/exchange'
-/** `doop logout`: deletes the key a browser sign-in minted, so signing in again does not pile keys up */
+/** `rosco logout`: deletes the key a browser sign-in minted, so signing in again does not pile keys up */
 export const CLI_SIGN_OUT_PATH = '/cli/sign-out'
 
 const STATE_PATTERN = /^[0-9a-f]{32}$/

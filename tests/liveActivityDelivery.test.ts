@@ -39,7 +39,7 @@ beforeEach(async () => {
   resetLiveActivityStarts()
   rig.allCanvases.mockReturnValue([])
   rig.getCanvas.mockReturnValue({ id: 'c', name: 'Confidential design' })
-  rig.getTasks.mockReturnValue([{ id: 't', agentName: 'Doop', status: 'Sketching', startedAt: 1000 }])
+  rig.getTasks.mockReturnValue([{ id: 't', agentName: 'Rosco', status: 'Sketching', startedAt: 1000 }])
   rig.allowed.mockReturnValue(true)
   await rig.db.insert(schema.liveActivities).values({
     id: 'a',
@@ -63,7 +63,7 @@ it('delivers updates once, then sends a terminal event and removes the token', a
   )
   await deliverLiveActivities(send)
   expect(send).toHaveBeenCalledTimes(1)
-  rig.getTasks.mockReturnValue([{ id: 't', agentName: 'Doop', status: 'Complete', startedAt: 1000, endedAt: 2000 }])
+  rig.getTasks.mockReturnValue([{ id: 't', agentName: 'Rosco', status: 'Complete', startedAt: 1000, endedAt: 2000 }])
   await deliverLiveActivities(send)
   expect(send.mock.calls.at(-1)?.[2]).toMatchObject({ aps: { event: 'end', 'content-state': { phase: 'finished' } } })
   expect(await rig.db.select().from(schema.liveActivities)).toHaveLength(0)
@@ -104,7 +104,7 @@ it('starts an activity on registered devices for a task on any canvas the user b
     token: 'cd'.repeat(32),
     userId: 'u',
     environment: 'sandbox',
-    origin: 'https://doop.design',
+    origin: 'https://rosco.design',
     expiresAt: Date.now() + 600_000,
   })
   const send = vi.fn(async (_token: string, _environment: string, _payload: object, _priority?: number) => 200)
@@ -117,7 +117,7 @@ it('starts an activity on registered devices for a task on any canvas the user b
       aps: expect.objectContaining({
         event: 'start',
         'attributes-type': 'AgentActivityAttributes',
-        attributes: { canvasID: 'other', serverOrigin: 'https://doop.design' },
+        attributes: { canvasID: 'other', serverOrigin: 'https://rosco.design' },
         'content-state': expect.objectContaining({
           phase: 'working',
           agentName: 'Claude',
@@ -140,7 +140,7 @@ it('does not start activities for canvases the user cannot access, and drops dea
     token: 'ef'.repeat(32),
     userId: 'u',
     environment: 'sandbox',
-    origin: 'https://doop.design',
+    origin: 'https://rosco.design',
     expiresAt: Date.now() + 600_000,
   })
   const send = vi.fn(async () => 200)
@@ -188,7 +188,7 @@ it('registers push-to-start tokens on their own route instead of the activity id
     const put = await fetch(`${base}/push-to-start`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, environment: 'production', origin: 'https://doop.design' }),
+      body: JSON.stringify({ token, environment: 'production', origin: 'https://rosco.design' }),
     })
     expect(put.status).toBe(200)
     expect(await rig.db.select().from(schema.liveActivityStarters)).toMatchObject([{ token, userId: 'u' }])

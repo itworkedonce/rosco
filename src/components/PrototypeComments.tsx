@@ -20,7 +20,7 @@ import { commentCursorStyle } from '../lib/commentCursor'
 import { CommentComposer, CommentPin, CommentThread } from './CommentPopovers'
 import { CommentThreadLayer } from './FrameLabelLayer'
 
-/** What the frame runtime answers a `doop:probe` with, as far as a comment needs. */
+/** What the frame runtime answers a `rosco:probe` with, as far as a comment needs. */
 interface ProbeHit {
   selector: string
   elementId?: string
@@ -115,14 +115,14 @@ export function PrototypeComments({
         hit?: ProbeHit | null
         rect?: { x: number; y: number } | null
       } | null
-      if (data?.type === 'doop:located' && typeof data.reqId === 'string' && data.reqId.startsWith(LOCATE_REQ)) {
+      if (data?.type === 'rosco:located' && typeof data.reqId === 'string' && data.reqId.startsWith(LOCATE_REQ)) {
         const id = data.reqId.slice(LOCATE_REQ.length)
         const rect = data.rect
         setPinPos((m) => ({ ...m, [id]: rect ? { x: rect.x, y: rect.y } : null }))
       }
-      if (data?.type === 'doop:scroll-by-result') setScrolls((n) => n + 1)
+      if (data?.type === 'rosco:scroll-by-result') setScrolls((n) => n + 1)
       const asked = pending.current
-      if (data?.type === 'doop:probe-result' && asked && data.reqId === asked.reqId) {
+      if (data?.type === 'rosco:probe-result' && asked && data.reqId === asked.reqId) {
         const { point, client } = asked
         pending.current = null
         /* comment mode ended while the screen looked: the click lands nowhere */
@@ -150,7 +150,7 @@ export function PrototypeComments({
     for (const c of rootsRef.current) {
       if (!isElementComment(c)) continue
       win.postMessage(
-        { type: 'doop:locate', reqId: `${LOCATE_REQ}${c.id}`, selector: elementIdSelector(c.elementId) },
+        { type: 'rosco:locate', reqId: `${LOCATE_REQ}${c.id}`, selector: elementIdSelector(c.elementId) },
         '*',
       )
     }
@@ -170,7 +170,7 @@ export function PrototypeComments({
     const reqId = ++probeRequests
     pending.current = { reqId, point, client: { x: e.clientX, y: e.clientY } }
     /* not grouped: a comment pins to what is under the pointer */
-    win.postMessage({ type: 'doop:probe', reqId, x: point.x, y: point.y, grouped: false, selected: [] }, '*')
+    win.postMessage({ type: 'rosco:probe', reqId, x: point.x, y: point.y, grouped: false, selected: [] }, '*')
   }
 
   function submit(text: string, mentions: string[]) {
@@ -212,7 +212,7 @@ export function PrototypeComments({
              screen still scrolls to what is below the fold */
           onWheel={(e) =>
             iframeRef.current?.contentWindow?.postMessage(
-              { type: 'doop:scroll-by', dx: e.deltaX / scale, dy: e.deltaY / scale },
+              { type: 'rosco:scroll-by', dx: e.deltaX / scale, dy: e.deltaY / scale },
               '*',
             )
           }

@@ -76,8 +76,8 @@ describe('the skills a run is given', () => {
   })
 
   it('keeps the skill named earlier in a reply’s thread, but not later in it', () => {
-    const root = comment('c1', '@doop /brand-check the hero', 1)
-    const reply = comment('c2', '@doop make it bigger', 2, 'c1')
+    const root = comment('c1', '@rosco /brand-check the hero', 1)
+    const reply = comment('c2', '@rosco make it bigger', 2, 'c1')
     const later = comment('c3', 'done, applied /tone too', 3, 'c1')
     actions.hydrateLogs({
       tasks: new Map(),

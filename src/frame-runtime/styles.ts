@@ -231,7 +231,7 @@ function gestureFollowers(el: HTMLElement, selectors: unknown): Follower[] {
     movable.push({ selector, el: other, original: other.getAttribute('style') })
   })
   // A picked parent carries its picked descendants, whatever order the pick
-  // names them in (as doop:nudge does).
+  // names them in (as rosco:nudge does).
   return movable.filter((m) => !movable.some((other) => other.el !== m.el && other.el.contains(m.el)))
 }
 
@@ -372,7 +372,7 @@ function finishStyleEdit(edit: StyleEdit, el: HTMLElement | null, cancel: boolea
 }
 
 /* every style the runtime writes lands at once: a typed value, a slider, a
-   rotation or flip (doop:geometry), a nudge, a gesture's preview */
+   rotation or flip (rosco:geometry), a nudge, a gesture's preview */
 export function applyStyle(selector: unknown, styles: StylePatch, uniformText?: boolean): boolean {
   holdStill()
   try {

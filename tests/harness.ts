@@ -82,7 +82,7 @@ async function boot(
   compileCache?: string,
 ): Promise<Server> {
   const start = serverCommand(compileCache)
-  const dataDir = reuseDir ?? mkdtempSync(path.join(tmpdir(), 'doop-test-'))
+  const dataDir = reuseDir ?? mkdtempSync(path.join(tmpdir(), 'rosco-test-'))
   /* a reboot on the same port: the previous process must be gone first, or
      /healthz answers from a server that is still flushing on its way out */
   if (reuseDir) await exits.get(reuseDir)
@@ -118,7 +118,7 @@ async function boot(
         VITE_POSTHOG_KEY: '',
         /* a store write outside any write boundary is an error here (server/journal.ts),
              so a path that escapes the all-or-nothing guarantee fails the test that takes it */
-        DOOP_WRITE_BOUNDARY: 'throw',
+        ROSCO_WRITE_BOUNDARY: 'throw',
         ...env,
       },
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -164,7 +164,7 @@ function waitForBind(proc: ChildProcess, port: number): Promise<string | undefin
   if (!out) throw new Error('server stdout is not piped')
   return new Promise((resolve) => {
     let log = ''
-    const listening = new RegExp(`doop server     (http://\\S+:${port})(?:\\s|$)`)
+    const listening = new RegExp(`rosco server     (http://\\S+:${port})(?:\\s|$)`)
     const onData = (chunk: Buffer) => {
       log += chunk.toString()
       const match = listening.exec(log)

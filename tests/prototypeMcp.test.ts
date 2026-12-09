@@ -42,8 +42,8 @@ beforeEach(async () => {
       { id: 'two', name: 'Two' },
     ],
     frames: [
-      frame('home', 'one', '<button data-doop-on="click" data-doop-action="navigate:detail">Open</button>'),
-      frame('detail', 'one', '<a data-doop-on="click" data-doop-action="overlay:ghost">Help</a>'),
+      frame('home', 'one', '<button data-rosco-on="click" data-rosco-action="navigate:detail">Open</button>'),
+      frame('detail', 'one', '<a data-rosco-on="click" data-rosco-action="overlay:ghost">Help</a>'),
       frame('other', 'two', '<p>elsewhere</p>'),
     ],
     createdAt: 0,

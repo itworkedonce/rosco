@@ -933,7 +933,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "doop-desktop"
+name = "rosco-desktop"
 version = "0.14.0"
 dependencies = [
  "objc2",

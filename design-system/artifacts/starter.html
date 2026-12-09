@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Recursive:slnt,wght,CASL,CRSV,MONO@-15..0,300..1000,0..1,0..1,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 960px;
+        height: 640px;
+        overflow: hidden;
+        background: radial-gradient(circle at 78% 22%, #1447d4 0%, #002fa7 52%, #001b6b 100%);
+        color: #f6f7fb;
+        font-family: 'Recursive', sans-serif;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 36px 48px;
+        position: relative;
+      }
+      .grid-overlay {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+        background-size: 48px 48px;
+        pointer-events: none;
+      }
+      header {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 700;
+        font-size: 13px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .brand-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #ff5a1f;
+        box-shadow: 0 0 16px rgba(255, 90, 31, 0.95);
+      }
+      nav {
+        display: flex;
+        gap: 28px;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 400;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(246, 247, 251, 0.78);
+      }
+      .pill {
+        padding: 8px 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 90, 31, 0.65);
+        background: rgba(255, 90, 31, 0.16);
+        color: #ffd1bf;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 600;
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      main {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 40px;
+        align-items: center;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 600;
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #ff7a45;
+        margin-bottom: 16px;
+      }
+      .eyebrow::before {
+        content: '';
+        width: 18px;
+        height: 2px;
+        background: #ff5a1f;
+        display: inline-block;
+      }
+      h1 {
+        font-variation-settings:
+          'MONO' 0,
+          'CASL' 1,
+          'wght' 850,
+          'slnt' -6;
+        font-size: 62px;
+        line-height: 0.98;
+        letter-spacing: -0.03em;
+        margin-bottom: 20px;
+      }
+      .subcopy {
+        font-variation-settings:
+          'MONO' 0,
+          'CASL' 0.35,
+          'wght' 400;
+        font-size: 16px;
+        line-height: 1.55;
+        color: rgba(246, 247, 251, 0.84);
+        max-width: 420px;
+        margin-bottom: 30px;
+      }
+      .actions {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+      .btn-primary {
+        background: #ff5a1f;
+        color: #ffffff;
+        padding: 14px 26px;
+        border-radius: 10px;
+        font-variation-settings:
+          'MONO' 0,
+          'CASL' 0.5,
+          'wght' 750;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+        box-shadow: 0 12px 28px rgba(255, 90, 31, 0.38);
+      }
+      .btn-secondary {
+        padding: 14px 22px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        color: #f6f7fb;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 500;
+        font-size: 13px;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(16px);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 20px;
+        padding: 26px;
+        box-shadow: 0 24px 48px rgba(0, 14, 62, 0.42);
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        position: relative;
+      }
+      .card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 500;
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #ff8e63;
+      }
+      .swatch {
+        height: 120px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #002fa7 0%, #245bff 68%, #ff5a1f 100%);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        padding: 14px;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 600;
+        font-size: 12px;
+      }
+      .swatch-tag {
+        background: rgba(0, 27, 107, 0.72);
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 10px;
+        color: #ffd1bf;
+        border: 1px solid rgba(255, 90, 31, 0.5);
+      }
+      .specimen {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .specimen-title {
+        font-variation-settings:
+          'MONO' 0,
+          'CASL' 1,
+          'wght' 750;
+        font-size: 24px;
+      }
+      .specimen-meta {
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 400;
+        font-size: 12px;
+        color: rgba(246, 247, 251, 0.72);
+      }
+      footer {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-top: 1px solid rgba(255, 90, 31, 0.4);
+        padding-top: 16px;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 400;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(246, 247, 251, 0.76);
+      }
+      .footer-accent {
+        color: #ff7a45;
+        font-variation-settings:
+          'MONO' 1,
+          'CASL' 0,
+          'wght' 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid-overlay"></div>
+    <header>
+      <div class="brand"><span class="brand-dot"></span>IKB // 002FA7</div>
+      <nav>
+        <span>System</span>
+        <span>Typography</span>
+        <span>Palette</span>
+      </nav>
+      <div class="pill">Edition 01</div>
+    </header>
+    <main>
+      <section>
+        <span class="eyebrow">Variable Type × Ultramarine</span>
+        <h1>Pure Pigment.<br />Fluid Form.</h1>
+        <p class="subcopy">
+          An editorial starter system pairing International Klein Blue with Recursive’s expressive casual and monospace
+          axes.
+        </p>
+        <div class="actions">
+          <div class="btn-primary">Explore System</div>
+          <div class="btn-secondary">View Tokens →</div>
+        </div>
+      </section>
+      <aside class="card">
+        <div class="card-top">
+          <span>Color &amp; Type</span>
+          <span>960 × 640</span>
+        </div>
+        <div class="swatch">
+          <span>#002FA7 · Klein Blue</span>
+          <span class="swatch-tag">#FF5A1F</span>
+        </div>
+        <div class="specimen">
+          <div class="specimen-title">Recursive Casual 750</div>
+          <div class="specimen-meta">MONO 1 · CASL 0..1 · wght 300..1000</div>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <span>Rosco Studio Starter</span>
+      <span class="footer-accent">Recursive + Klein Blue + Orange</span>
+    </footer>
+  </body>
+</html>

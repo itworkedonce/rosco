@@ -13,9 +13,9 @@ import {
  * nothing the canvas supplies to every frame. What the canvas supplies is
  * composed in wherever a document is rendered or handed on as self-contained:
  *
- *  - the stylesheet of every component the document uses, `<style data-doop-component-css>`
- *  - the links and scripts those components brought, marked `data-doop-component-head`
- *  - the values of the design tokens it names, `<style data-doop-tokens>`
+ *  - the stylesheet of every component the document uses, `<style data-rosco-component-css>`
+ *  - the links and scripts those components brought, marked `data-rosco-component-head`
+ *  - the values of the design tokens it names, `<style data-rosco-tokens>`
  *
  * `composeFrameHtml` puts them in and `stripSharedBlocks` takes them out, both at
  * string level (no parser), so the server and the browser run the same code. A
@@ -26,7 +26,7 @@ import {
 /** The request header by which a client says it composes frames itself: REST answers
  *  then carry frames' source. Without it they carry composed documents, as the
  *  native apps and older browser bundles expect. */
-export const COMPOSES_HEADER = 'x-doop-composes-frames'
+export const COMPOSES_HEADER = 'x-rosco-composes-frames'
 
 /** What a component contributes to the frames using it. */
 export type SharedComponent = Pick<ComponentDef, 'id' | 'name' | 'template' | 'css' | 'head'>

@@ -39,22 +39,22 @@ afterEach(() => {
 
 it('opens the official ChatGPT setup and copies the production MCP URL without downloading a file', async () => {
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
-  await openChatGPT('https://doop.design', 'canvas-1')
+  await openChatGPT('https://rosco.design', 'canvas-1')
   expect(link('Open ChatGPT setup')?.href).toBe('https://chatgpt.com/plugins')
   expect(link('Open ChatGPT setup')?.target).toBe('_blank')
   expect(link('Open ChatGPT setup')?.rel).toBe('noopener noreferrer')
   expect(text()).toContain('Add custom MCP server')
   expect(text()).toContain('Create as a plugin')
   expect(text()).toContain('OAuth')
-  expect(text()).toContain('Work on Doop canvas canvas-1.')
+  expect(text()).toContain('Work on Rosco canvas canvas-1.')
   expect(text()).toContain('listening for ChatGPT')
   expect(document.body.querySelector('a[download]')).toBeNull()
 
   const serverBlock = Array.from(document.body.querySelectorAll('[data-slot="code-block"]')).find((block) =>
-    block.textContent?.startsWith('https://doop.design/mcp'),
+    block.textContent?.startsWith('https://rosco.design/mcp'),
   )!
   await act(async () => serverBlock.querySelector('button')!.click())
-  expect(writeText).toHaveBeenCalledWith('https://doop.design/mcp')
+  expect(writeText).toHaveBeenCalledWith('https://rosco.design/mcp')
   expect(serverBlock.querySelector('button')?.getAttribute('aria-label')).toBe('Copied')
 })
 
@@ -70,8 +70,8 @@ it.each([
   await openChatGPT(origin)
   expect(link('Open ChatGPT setup')).toBeDefined()
   expect(text()).toContain(`${origin}/mcp`)
-  expect(text()).not.toContain('https://doop.design/mcp')
-  expect(text()).not.toContain('Work on Doop canvas')
+  expect(text()).not.toContain('https://rosco.design/mcp')
+  expect(text()).not.toContain('Work on Rosco canvas')
   expect(text()).not.toContain('listening for ChatGPT')
   expect(text()).toContain('tell it which canvas to work on')
 })
@@ -92,8 +92,8 @@ it.each([
   'https://[::ffff:7f00:1]',
   'https://[::ffff:c0a8:102]',
   'https://[::ffff:ac10:102]',
-  'https://doop.local',
-  'https://doop.home.arpa',
+  'https://rosco.local',
+  'https://rosco.home.arpa',
   'http://design.acme.com',
 ])('explains how to make %s reachable instead of suggesting a direct cloud connection', async (origin) => {
   await openChatGPT(origin, 'local-canvas')
@@ -101,6 +101,6 @@ it.each([
   expect(link('View ChatGPT setup guide')?.href).toBe('https://developers.openai.com/plugins/deploy/connect-chatgpt')
   expect(text()).toContain('ChatGPT cannot reach this address directly')
   expect(text()).toContain('OpenAI Secure MCP Tunnel')
-  expect(text()).not.toContain('Work on Doop canvas')
-  expect(text()).not.toContain('https://doop.design/mcp')
+  expect(text()).not.toContain('Work on Rosco canvas')
+  expect(text()).not.toContain('https://rosco.design/mcp')
 })

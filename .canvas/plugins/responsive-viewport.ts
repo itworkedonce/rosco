@@ -76,7 +76,7 @@ const plugin = {
     if (!f) {
       return {
         title: 'Viewport',
-        html: `<div class="doop-section"><span class="doop-muted">No artboard selected.</span></div>`,
+        html: `<div class="rosco-section"><span class="rosco-muted">No artboard selected.</span></div>`,
       }
     }
     const w = Math.round(f.width)
@@ -85,22 +85,22 @@ const plugin = {
     const presetBtns = PRESETS.map((p) => {
       const active = Math.abs(w - p.width) <= 2
       return (
-        `<button type="button" class="doop-seg-btn" style="display:inline-flex;align-items:center;justify-content:center;gap:4px" data-active="${active ? 'true' : 'false'}" data-vp-w="${p.width}" data-vp-h="${p.height}">` +
-        `<span class="doop-ico">${p.icon}</span><span>${p.label}</span></button>`
+        `<button type="button" class="rosco-seg-btn" style="display:inline-flex;align-items:center;justify-content:center;gap:4px" data-active="${active ? 'true' : 'false'}" data-vp-w="${p.width}" data-vp-h="${p.height}">` +
+        `<span class="rosco-ico">${p.icon}</span><span>${p.label}</span></button>`
       )
     }).join('')
 
     return {
       title: 'Viewport',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Active Artboard</span><span class="doop-badge doop-badge-brand">${f.name || f.id}</span></div>` +
-        `<div class="doop-seg">${presetBtns}</div>` +
-        `<div class="doop-row">` +
-        `<div class="doop-field" style="flex:1"><span class="doop-field-prefix" data-scrub="rv-w" data-scrub-step="4">W</span><input id="rv-w" type="number" class="doop-field-input" value="${w}" min="160" max="4096" /></div>` +
-        `<button type="button" class="doop-btn doop-btn-sm" id="rv-flip" title="Swap width & height"><span class="doop-ico">${ICO_SWAP}</span></button>` +
-        `<div class="doop-field" style="flex:1"><span class="doop-field-prefix" data-scrub="rv-h" data-scrub-step="4">H</span><input id="rv-h" type="number" class="doop-field-input" value="${h}" min="160" max="6000" /></div>` +
+        `<div class="rosco-stack">` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Active Artboard</span><span class="rosco-badge rosco-badge-brand">${f.name || f.id}</span></div>` +
+        `<div class="rosco-seg">${presetBtns}</div>` +
+        `<div class="rosco-row">` +
+        `<div class="rosco-field" style="flex:1"><span class="rosco-field-prefix" data-scrub="rv-w" data-scrub-step="4">W</span><input id="rv-w" type="number" class="rosco-field-input" value="${w}" min="160" max="4096" /></div>` +
+        `<button type="button" class="rosco-btn rosco-btn-sm" id="rv-flip" title="Swap width & height"><span class="rosco-ico">${ICO_SWAP}</span></button>` +
+        `<div class="rosco-field" style="flex:1"><span class="rosco-field-prefix" data-scrub="rv-h" data-scrub-step="4">H</span><input id="rv-h" type="number" class="rosco-field-input" value="${h}" min="160" max="6000" /></div>` +
         `</div>` +
         `</div>` +
         `</div>`,

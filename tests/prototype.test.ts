@@ -85,9 +85,9 @@ describe('parseInteractions', () => {
   })
 
   it('allows only http and https links', () => {
-    expect(parseInteractions({ on: 'click', action: 'url:https://doop.design/docs' })[0]).toMatchObject({
+    expect(parseInteractions({ on: 'click', action: 'url:https://rosco.design/docs' })[0]).toMatchObject({
       action: 'url',
-      target: 'https://doop.design/docs',
+      target: 'https://rosco.design/docs',
     })
     expect(parseInteractions({ on: 'click', action: 'url:http://example.com' })).toHaveLength(1)
     for (const bad of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com', 'file:///etc/passwd', 'nope'])
@@ -98,19 +98,19 @@ describe('parseInteractions', () => {
 describe('interactionAttributes', () => {
   it('writes one interaction as single attributes and clears the JSON form', () => {
     expect(interactionAttributes([click('navigate:abc', { transition: 'dissolve' })])).toEqual({
-      'data-doop-on': 'click',
-      'data-doop-action': 'navigate:abc',
-      'data-doop-transition': 'dissolve',
-      'data-doop-duration': null,
-      'data-doop-interactions': null,
+      'data-rosco-on': 'click',
+      'data-rosco-action': 'navigate:abc',
+      'data-rosco-transition': 'dissolve',
+      'data-rosco-duration': null,
+      'data-rosco-interactions': null,
     })
   })
 
   it('writes several as JSON that parses back to the same list', () => {
     const list = [click('navigate:a'), { ...click('back'), trigger: 'key' as const, key: ' ' }]
     const attrs = interactionAttributes(list)
-    expect(attrs['data-doop-on']).toBeNull()
-    expect(parseInteractions({ interactions: attrs['data-doop-interactions'] })).toEqual(list)
+    expect(attrs['data-rosco-on']).toBeNull()
+    expect(parseInteractions({ interactions: attrs['data-rosco-interactions'] })).toEqual(list)
   })
 
   it('clears every attribute for no interactions', () => {
@@ -121,11 +121,11 @@ describe('interactionAttributes', () => {
 describe('scanInteractions', () => {
   it('finds interactive elements in raw HTML, decoding entities and skipping scripts', () => {
     const html = `<!doctype html><body>
-      <button id="go" data-doop-on="click" data-doop-action="navigate:f2">Go</button>
-      <a class="cta big" data-doop-interactions="[{&quot;on&quot;:&quot;hover&quot;,&quot;action&quot;:&quot;overlay:f3&quot;}]">Menu &gt;</a>
-      <div data-doop-on='key:Escape' data-doop-action=back>x</div>
-      <script>const s = '<p data-doop-on="click" data-doop-action="back">'</script>
-      <p data-doop-on="click" data-doop-action="url:javascript:alert(1)">bad</p>
+      <button id="go" data-rosco-on="click" data-rosco-action="navigate:f2">Go</button>
+      <a class="cta big" data-rosco-interactions="[{&quot;on&quot;:&quot;hover&quot;,&quot;action&quot;:&quot;overlay:f3&quot;}]">Menu &gt;</a>
+      <div data-rosco-on='key:Escape' data-rosco-action=back>x</div>
+      <script>const s = '<p data-rosco-on="click" data-rosco-action="back">'</script>
+      <p data-rosco-on="click" data-rosco-action="url:javascript:alert(1)">bad</p>
     </body>`
     const found = scanInteractions(html)
     expect(found.map((f) => f.label)).toEqual(['#go', '"Menu >"', '"x"', '"bad"'])
@@ -136,10 +136,10 @@ describe('scanInteractions', () => {
 
   it('skips script and style bodies whatever the letter case of their tags', () => {
     const html = `<body>
-      <SCRIPT type="text/x-template"><button data-doop-on="click" data-doop-action="back">in a script</button></script>
-      <Style>/* <a data-doop-on="click" data-doop-action="back"> */</STYLE>
-      <script-host data-doop-on="click" data-doop-action="back">custom</script-host>
-      <BUTTON ID="real" data-doop-on="click" data-doop-action="back">Real</BUTTON>
+      <SCRIPT type="text/x-template"><button data-rosco-on="click" data-rosco-action="back">in a script</button></script>
+      <Style>/* <a data-rosco-on="click" data-rosco-action="back"> */</STYLE>
+      <script-host data-rosco-on="click" data-rosco-action="back">custom</script-host>
+      <BUTTON ID="real" data-rosco-on="click" data-rosco-action="back">Real</BUTTON>
     </body>`
     expect(scanInteractions(html).map((f) => f.label)).toEqual(['"custom"', '#real'])
   })
@@ -166,8 +166,8 @@ describe('flows and targets', () => {
     name: 'C',
     pages: [{ id: 'p1', name: 'One' }],
     frames: [
-      frame('b', 200, 0, '<button data-doop-on="click" data-doop-action="navigate:a">A</button>'),
-      frame('a', 0, 0, '<i data-doop-on="click" data-doop-action="overlay:gone">?</i>'),
+      frame('b', 200, 0, '<button data-rosco-on="click" data-rosco-action="navigate:a">A</button>'),
+      frame('a', 0, 0, '<i data-rosco-on="click" data-rosco-action="overlay:gone">?</i>'),
     ],
     createdAt: 0,
     updatedAt: 0,
@@ -195,16 +195,16 @@ describe('editor writes', () => {
 
   it('round-trips an element’s interactions through the frame HTML', () => {
     const one = withElementInteractions(html, selector, [click('navigate:f2')])!
-    expect(one).toContain('data-doop-on="click"')
-    expect(one).toContain('data-doop-action="navigate:f2"')
+    expect(one).toContain('data-rosco-on="click"')
+    expect(one).toContain('data-rosco-action="navigate:f2"')
     expect(elementInteractions(one, selector)).toEqual([click('navigate:f2')])
 
     const two = withElementInteractions(one, selector, [click('navigate:f2'), click('back')])!
-    expect(two).not.toContain('data-doop-on=')
+    expect(two).not.toContain('data-rosco-on=')
     expect(elementInteractions(two, selector)).toHaveLength(2)
 
     const none = withElementInteractions(two, selector, [])!
-    expect(none).not.toContain('data-doop')
+    expect(none).not.toContain('data-rosco')
     expect(withElementInteractions(html, 'body > nav', [])).toBeNull()
   })
 })
@@ -246,8 +246,8 @@ describe('player helpers', () => {
   it('reads back only the history entries the player wrote', () => {
     expect(readProtoHistory(protoHistoryState('a', 0))).toEqual({ frameId: 'a', depth: 0 })
     expect(readProtoHistory(null)).toBeNull()
-    expect(readProtoHistory({ doopProto: true })).toBeNull()
-    expect(readProtoHistory({ doopProto: true, frameId: 'a', depth: -1 })).toBeNull()
+    expect(readProtoHistory({ roscoProto: true })).toBeNull()
+    expect(readProtoHistory({ roscoProto: true, frameId: 'a', depth: -1 })).toBeNull()
   })
 
   it('sizes a screen by the picked scaling', () => {
@@ -281,17 +281,17 @@ describe('remapFrameTargets', () => {
 
   it('rewrites frame targets in both interaction attribute forms', () => {
     const json = JSON.stringify([{ on: 'click', action: 'overlay:old' }]).replaceAll('"', '&quot;')
-    const html = `<a data-doop-on="click" data-doop-action="navigate:old">Go</a><b data-doop-interactions="${json}"></b><i data-doop-action='navigate:other'></i>`
+    const html = `<a data-rosco-on="click" data-rosco-action="navigate:old">Go</a><b data-rosco-interactions="${json}"></b><i data-rosco-action='navigate:other'></i>`
     const out = remapFrameTargets(html, ids)
-    expect(out).toContain('data-doop-action="navigate:new"')
+    expect(out).toContain('data-rosco-action="navigate:new"')
     expect(out).toContain('overlay:new')
-    expect(out).toContain("data-doop-action='navigate:other'")
+    expect(out).toContain("data-rosco-action='navigate:other'")
     expect(out).not.toContain(':old')
   })
 
   it('leaves text, URLs and longer ids alone', () => {
     const html =
-      '<p>Use navigate:old to link</p><a href="https://x.test/?q=overlay:old">x</a><a data-doop-action="navigate:old-two"></a>'
+      '<p>Use navigate:old to link</p><a href="https://x.test/?q=overlay:old">x</a><a data-rosco-action="navigate:old-two"></a>'
     expect(remapFrameTargets(html, ids)).toBe(html)
   })
 })

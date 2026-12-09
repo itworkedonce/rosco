@@ -83,7 +83,7 @@ export async function saveLayerName(frameId: string, selector: string, name: str
   if (html === null) throw new Error('Layer removed')
   const started = epoch
   store.patchFrameLocal(frameId, { html })
-  const mirrored = requestFrame(frameId, 'doop:rename', { selector, name, ...(stamping ? { elementId: stamp } : {}) })
+  const mirrored = requestFrame(frameId, 'rosco:rename', { selector, name, ...(stamping ? { elementId: stamp } : {}) })
   try {
     await api.updateFrame(frameId, { html })
     await mirrored
@@ -100,7 +100,11 @@ export async function saveLayerName(frameId: string, selector: string, name: str
       const rollback = named !== null && stamping ? clearElementId(named, selector) : named
       if (rollback !== null) {
         s.patchFrameLocal(frameId, { html: rollback })
-        await requestFrame(frameId, 'doop:rename', { selector, name: before, ...(stamping ? { elementId: null } : {}) })
+        await requestFrame(frameId, 'rosco:rename', {
+          selector,
+          name: before,
+          ...(stamping ? { elementId: null } : {}),
+        })
       }
     }
     throw err

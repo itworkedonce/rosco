@@ -1,4 +1,4 @@
-# doop - specs Index
+# rosco - specs Index
 
 Complete record of `.context/specs/`. This file is NOT @-imported by CLAUDE.md; it is reached by
 link from [../INDEX.md](../INDEX.md), so it costs nothing until someone opens it, which is why it
@@ -12,12 +12,12 @@ lists every file in this folder.
 - [image-descriptions.md](image-descriptions.md) - Model-written descriptions of uploaded images,
   stored once per asset, billed to the uploader, eligible owner or server behind an
   Agents setting, and surfaced to MCP and resident agents as `images` per frame.
-- [components.md](components.md) - Reusable components: mains, materialized instances, `<doop-use>`,
+- [components.md](components.md) - Reusable components: mains, materialized instances, `<rosco-use>`,
   props, enum variants, slots, overrides and three-way merge, propagation and sign-off, libraries,
   the MCP and resident tools, and the editor UI.
 - [design-tokens.md](design-tokens.md) - Design tokens and themes: Paper's eleven token types as
-  CSS custom properties per canvas, the managed `<style data-doop-tokens>` block every frame
-  carries, propagation as annotation writes, modes via `data-doop-mode`, REST + MCP + the
+  CSS custom properties per canvas, the managed `<style data-rosco-tokens>` block every frame
+  carries, propagation as annotation writes, modes via `data-rosco-mode`, REST + MCP + the
   styleguide export, and the Layers panel's Tokens tab.
 - [prototyping.md](prototyping.md) - Clickable prototypes: interaction data attributes in frame
   HTML (triggers, actions, transitions, canonical form), per-page flow start, the prototype player
@@ -27,7 +27,7 @@ lists every file in this folder.
 - [frame-versions.md](frame-versions.md) - Per-frame design history: burst-based snapshots of the
   HTML a redesign, stream or restore replaced, the `frame_versions` table, REST + MCP restore, and
   the history modal.
-- [chatgpt-app.md](chatgpt-app.md) - Doop as a ChatGPT app: what app review needs from `/mcp`
+- [chatgpt-app.md](chatgpt-app.md) - Rosco as a ChatGPT app: what app review needs from `/mcp`
   (discovery, DCR, explicit tool annotations, profile tool), the inline preview card component
   (`server/chatgptApp.ts`), the "Claude Design for ChatGPT" marketing page, and the manual
   directory-submission checklist.
@@ -50,5 +50,5 @@ lists every file in this folder.
   request, the agent and editor surfaces, who may publish, the Team-plan upsell on canvases without
   a library and resuming after checkout.
 - [storybook-import.md](storybook-import.md) - Storybook import: a team's real components from its
-  published Storybook (or, through the CLI, one on localhost) as Doop components with variants as
+  published Storybook (or, through the CLI, one on localhost) as Rosco components with variants as
   CSS, tokens light and dark and fonts in the library; sync, fidelity check, REST, MCP and CLI.

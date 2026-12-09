@@ -10,7 +10,7 @@ import type {
   BatchPatchOperation,
   ComputedBoundsResult,
   DomPatchOp,
-  DoopRuntimeInfo,
+  RoscoRuntimeInfo,
 } from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
 import { FRAME_COMMENT_SELECTOR } from '../shared/comments.ts'
@@ -28,10 +28,12 @@ import {
   type ServerMessage,
 } from '../shared/types.ts'
 import { env } from './env.ts'
+import { discoverCliHarnesses, getCliHarnessStatus, isCliHarnessId, runCliHarnessChat } from './cliHarness.ts'
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
 import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
 import { UiThemeWatcher } from './uiThemeStore.ts'
+import { renderPageWithBrowser } from './webImporter.ts'
 import { FontStoreError, fontMimeFromFilename, fontsAssetsDir } from './fontStore.ts'
 import {
   WebhookStoreError,
@@ -78,19 +80,9 @@ sessionManager.setCallbacks({
 })
 void sessionManager.attachWorkspace(localStore.getWorkspaceRoot())
 
-let headlessBoundsBridge: {
-  workspaceRoot: string
-  getComputedBounds: (
-    artifactId: string,
-    viewport?: { width?: number; height?: number; skipLiveRpc?: boolean; liveTimedOut?: boolean },
-  ) => Promise<ComputedBoundsResult>
-  close: () => Promise<void>
-} | null = null
+let headlessBoundsBridge: import('../packages/local-mcp/src/bridge.ts').LocalMcpBridge | null = null
 
-async function getHeadlessBounds(
-  artifactId: string,
-  viewport: { width: number; height: number; liveTimedOut: boolean },
-): Promise<ComputedBoundsResult> {
+async function getMcpBridge(): Promise<import('../packages/local-mcp/src/bridge.ts').LocalMcpBridge> {
   const root = localStore.getWorkspaceRoot()
   if (!headlessBoundsBridge || headlessBoundsBridge.workspaceRoot !== root) {
     if (headlessBoundsBridge) {
@@ -100,7 +92,15 @@ async function getHeadlessBounds(
     const { LocalMcpBridge } = await import('../packages/local-mcp/src/bridge.ts')
     headlessBoundsBridge = new LocalMcpBridge(root)
   }
-  return headlessBoundsBridge.getComputedBounds(artifactId, {
+  return headlessBoundsBridge
+}
+
+async function getHeadlessBounds(
+  artifactId: string,
+  viewport: { width: number; height: number; liveTimedOut: boolean },
+): Promise<ComputedBoundsResult> {
+  const bridge = await getMcpBridge()
+  return bridge.getComputedBounds(artifactId, {
     width: viewport.width,
     height: viewport.height,
     skipLiveRpc: true,
@@ -322,7 +322,20 @@ app.put('/api/artifacts/:id', async (req, res) => {
     return
   }
   const intent = typeof req.body?.intent === 'string' ? req.body.intent : undefined
-  const artifact = await localStore.upsertArtifactHtmlAsync(req.params.id, html, intent)
+  const width =
+    typeof req.body?.width === 'number' && Number.isFinite(req.body.width) && req.body.width > 0
+      ? Math.round(req.body.width)
+      : undefined
+  const height =
+    typeof req.body?.height === 'number' && Number.isFinite(req.body.height) && req.body.height > 0
+      ? Math.round(req.body.height)
+      : undefined
+  const artifact = await localStore.upsertArtifactHtmlAsync(
+    req.params.id,
+    html,
+    intent,
+    width || height ? { width, height } : undefined,
+  )
   if (!artifact) {
     res.status(400).json({ error: 'invalid artifact id' })
     return
@@ -1310,6 +1323,36 @@ app.delete('/api/canvases/:id/tokens/:name', async (req, res) => {
   res.json({ ok: true, tokens: out.tokens })
 })
 
+app.post('/api/canvases/:id/tokens/delete', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {}
+  const purgeAll = body.purgeAll === true
+  const names = Array.isArray(body.names) ? body.names.filter((x): x is string => typeof x === 'string') : undefined
+  const intent = typeof body.intent === 'string' ? body.intent : undefined
+  if (!purgeAll && (!names || names.length === 0)) {
+    res.status(400).json({ error: 'purgeAll: true or non-empty names array is required' })
+    return
+  }
+  const out = await localStore.deleteTokensAsync(req.params.id, { names, purgeAll, intent })
+  if (!out) {
+    res.status(404).json({ error: 'canvas not found' })
+    return
+  }
+  if (!out.ok) {
+    res.status(400).json({ error: out.message ?? 'Failed to delete tokens', tokens: out.tokens })
+    return
+  }
+  if (out.deleted.length > 0) {
+    const canvas = localStore.getCanvas(req.params.id)
+    broadcast(req.params.id, {
+      type: 'tokens',
+      tokens: out.tokens,
+      themes: canvas?.tokenThemes ?? [],
+      actor: LOCAL_ACTOR,
+    })
+  }
+  res.json({ ok: true, deleted: out.deleted, tokens: out.tokens })
+})
+
 app.put('/api/canvases/:id/token-themes', (req, res) => {
   const themes = Array.isArray(req.body?.themes) ? req.body.themes : []
   const renames = Array.isArray(req.body?.renames) ? req.body.renames : []
@@ -1795,6 +1838,182 @@ app.post('/api/copilot/chat', async (req, res) => {
   }
 })
 
+app.get('/api/mcp/tools', async (_req, res) => {
+  const { listMcpTools } = await import('../packages/local-mcp/src/tools.ts')
+  res.json({ ok: true, tools: listMcpTools() })
+})
+
+const ARTIFACT_ID_MCP_TOOLS = new Set([
+  'write_html',
+  'patch_node',
+  'batch_patch',
+  'check_tokens',
+  'inspect_layout',
+  'get_computed_bounds',
+  'capture_screenshot',
+])
+
+function normalizeMcpCallArgs(toolName: string, rawArgs: unknown): Record<string, unknown> {
+  const base =
+    rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {}
+  const args = { ...base }
+  if (ARTIFACT_ID_MCP_TOOLS.has(toolName) && typeof args.artifactId !== 'string' && typeof args.id === 'string') {
+    args.artifactId = args.id
+    delete args.id
+  }
+  return args
+}
+
+app.post('/api/mcp/call', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {}
+  const startedAt = performance.now()
+
+  if (Array.isArray(body.toolCalls)) {
+    const calls = body.toolCalls
+      .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object' && !Array.isArray(c)))
+      .map((c) => ({
+        tool: typeof c.tool === 'string' ? c.tool.trim() : '',
+        args: c.args,
+      }))
+    if (calls.length === 0 || calls.some((c) => !c.tool)) {
+      res.status(400).json({ ok: false, error: 'toolCalls must be a non-empty array of { tool, args? }.' })
+      return
+    }
+    try {
+      const [{ callMcpTool }, bridge] = await Promise.all([
+        import('../packages/local-mcp/src/tools.ts'),
+        getMcpBridge(),
+      ])
+      const results: Array<{
+        tool: string
+        ok: boolean
+        isError: boolean
+        content: unknown[]
+      }> = []
+      for (const call of calls) {
+        const result = await callMcpTool(call.tool, normalizeMcpCallArgs(call.tool, call.args), bridge)
+        const ok = !result.isError
+        results.push({
+          tool: call.tool,
+          ok,
+          isError: Boolean(result.isError),
+          content: result.content,
+        })
+        if (!ok) {
+          const durationMs = Math.max(0.1, performance.now() - startedAt)
+          res.json({
+            ok: false,
+            isError: true,
+            failedIndex: results.length - 1,
+            results,
+            durationMs,
+          })
+          return
+        }
+      }
+      res.json({
+        ok: true,
+        isError: false,
+        results,
+        durationMs: Math.max(0.1, performance.now() - startedAt),
+      })
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        isError: true,
+        error: err instanceof Error ? err.message : 'MCP batch execution failed.',
+        durationMs: Math.max(0.1, performance.now() - startedAt),
+      })
+    }
+    return
+  }
+
+  const toolName = typeof body.tool === 'string' ? body.tool.trim() : ''
+  if (!toolName) {
+    res.status(400).json({ ok: false, error: 'tool must be a non-empty string.' })
+    return
+  }
+  const args = normalizeMcpCallArgs(toolName, body.args)
+  try {
+    const [{ callMcpTool }, bridge] = await Promise.all([import('../packages/local-mcp/src/tools.ts'), getMcpBridge()])
+    const result = await callMcpTool(toolName, args, bridge)
+    const durationMs = Math.max(0.1, performance.now() - startedAt)
+    res.json({
+      ok: !result.isError,
+      isError: Boolean(result.isError),
+      content: result.content,
+      durationMs,
+    })
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      isError: true,
+      error: err instanceof Error ? err.message : 'MCP tool execution failed.',
+      durationMs: Math.max(0.1, performance.now() - startedAt),
+    })
+  }
+})
+
+app.get('/api/copilot/cli/harnesses', async (req, res) => {
+  const includeModels = req.query.models === '1' || req.query.models === 'true'
+  const refresh = req.query.refresh === '1' || req.query.refresh === 'true'
+  const harnesses = await discoverCliHarnesses({ includeModels, refresh })
+  res.json({ ok: true, harnesses })
+})
+
+app.get('/api/copilot/cli/status/:id', async (req, res) => {
+  const id = req.params.id
+  if (!isCliHarnessId(id)) {
+    res.status(400).json({ ok: false, error: `Unknown CLI harness: ${id}` })
+    return
+  }
+  const includeModels = req.query.models === '1' || req.query.models === 'true'
+  const refresh = req.query.refresh === '1' || req.query.refresh === 'true'
+  const harness = await getCliHarnessStatus(id, { includeModels, refresh })
+  res.json({ ok: true, harness })
+})
+
+app.post('/api/copilot/cli/chat', async (req, res) => {
+  const harness = req.body?.harness
+  if (!isCliHarnessId(harness)) {
+    res.status(400).json({ ok: false, error: 'harness must be a valid CLI harness id.' })
+    return
+  }
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : ''
+  if (!prompt) {
+    res.status(400).json({ ok: false, error: 'prompt must be a non-empty string.' })
+    return
+  }
+  const model = typeof req.body?.model === 'string' ? req.body.model.trim() : undefined
+  const systemPrompt = typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : undefined
+  const timeoutMs = typeof req.body?.timeoutMs === 'number' ? req.body.timeoutMs : 90_000
+
+  const clientAbort = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) clientAbort.abort(new Error('Client aborted request'))
+  })
+
+  const result = await runCliHarnessChat({
+    harness,
+    model,
+    systemPrompt,
+    prompt,
+    cwd: localStore.getWorkspaceRoot(),
+    timeoutMs,
+    signal: clientAbort.signal,
+  })
+  if (clientAbort.signal.aborted || res.writableEnded) return
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, error: result.error, latencyMs: result.latencyMs })
+    return
+  }
+  res.json({
+    ok: true,
+    reply: result.reply,
+    latencyMs: result.latencyMs,
+  })
+})
+
 /* ---- Project Memory (Guidelines, References, Decisions, Proposals) ---- */
 
 app.get('/api/canvases/:id/guidelines/:name/history', (req, res) => {
@@ -2172,18 +2391,325 @@ async function fetchRemoteDocument(
   }
 }
 
+const MAX_IMPORT_STYLESHEETS = 12
+const MAX_IMPORT_CSS_BYTES = 2 * 1024 * 1024
+
+/** Resolve `<base href>` if present in the fetched HTML, otherwise return the page URL. */
+function resolveImportBaseUrl(html: string, pageUrl: URL): URL {
+  const baseMatch = /<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html)
+  const rawBase = (baseMatch?.[1] ?? baseMatch?.[2] ?? baseMatch?.[3] ?? '').trim()
+  if (!rawBase) return pageUrl
+  try {
+    const resolved = new URL(rawBase, pageUrl)
+    return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved : pageUrl
+  } catch {
+    return pageUrl
+  }
+}
+
+/** Resolve a relative asset/stylesheet URL against `baseUrl`, leaving data/http(s)/hash URLs intact. */
+function resolveAbsoluteImportUrl(raw: string, baseUrl: URL): string {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.startsWith('#') || /^(?:https?:|data:|blob:|mailto:|tel:|javascript:)/i.test(trimmed)) {
+    return trimmed
+  }
+  try {
+    return new URL(trimmed, baseUrl).toString()
+  } catch {
+    return trimmed
+  }
+}
+
+const FONT_ASSET_EXT_RE = /\.(?:woff2?|ttf|otf|eot)(?:[?#].*)?$/i
+const IMPORT_VIEWPORT_HEIGHT = 900
+
+/** Freeze `vh`/`svh`/`dvh`/`lvh` units to pixels of the capture viewport so full-height artboards don't stretch sections. */
+function normalizeViewportHeightUnits(css: string, viewportHeight = IMPORT_VIEWPORT_HEIGHT): string {
+  return css.replace(/(^|[\s:(,+\-*/])(-?\d*\.?\d+)(?:s|d|l)?vh\b/gi, (_full, prefix: string, num: string) => {
+    const px = Math.round(Number(num) * (viewportHeight / 100) * 100) / 100
+    return `${prefix}${px}px`
+  })
+}
+
+/** Rewrite `url(...)` references in CSS against the stylesheet's URL, proxying external fonts to avoid CORS. */
+function rewriteCssUrls(css: string, cssBaseUrl: URL): string {
+  const withUrls = css.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/gi, (full, dq, sq, uq) => {
+    const raw = (dq ?? sq ?? uq ?? '').trim()
+    if (!raw || raw.startsWith('#') || /^(?:data:|blob:)/i.test(raw)) return full
+    const abs = resolveAbsoluteImportUrl(raw, cssBaseUrl)
+    if (FONT_ASSET_EXT_RE.test(abs) && /^https?:/i.test(abs)) {
+      return `url("/api/imports/asset?url=${encodeURIComponent(abs)}")`
+    }
+    return `url("${abs}")`
+  })
+  return normalizeViewportHeightUnits(withUrls)
+}
+
+/** Extract external `<link rel="stylesheet" href="...">` URLs from HTML. */
+function extractStylesheetHrefs(html: string, baseUrl: URL): string[] {
+  const hrefs: string[] = []
+  const seen = new Set<string>()
+  const linkRe = /<link\b([^>]*)>/gi
+  let match: RegExpExecArray | null
+  while ((match = linkRe.exec(html)) !== null && hrefs.length < MAX_IMPORT_STYLESHEETS) {
+    const attrs = match[1] ?? ''
+    const relMatch = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
+    const rel = (relMatch?.[1] ?? relMatch?.[2] ?? relMatch?.[3] ?? '').toLowerCase()
+    if (!rel.split(/\s+/).includes('stylesheet')) continue
+    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
+    const rawHref = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '').trim()
+    if (!rawHref) continue
+    try {
+      const resolved = new URL(rawHref, baseUrl)
+      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue
+      const key = resolved.toString()
+      if (!seen.has(key)) {
+        seen.add(key)
+        hrefs.push(key)
+      }
+    } catch {
+      // Ignore malformed stylesheet URLs
+    }
+  }
+  return hrefs
+}
+
+/** Fetch external stylesheets concurrently within a total byte budget and rewrite relative `url(...)`s. */
+async function fetchExternalStylesheets(hrefs: string[]): Promise<string[]> {
+  if (hrefs.length === 0) return []
+  const results = await Promise.all(hrefs.map((href) => fetchRemoteDocument(href, 'text/css,*/*;q=0.1', 5000)))
+  const sheets: string[] = []
+  let totalBytes = 0
+  for (const res of results) {
+    if (!res.ok) continue
+    if (totalBytes + res.text.length > MAX_IMPORT_CSS_BYTES) continue
+    totalBytes += res.text.length
+    sheets.push(rewriteCssUrls(res.text, res.url))
+  }
+  return sheets
+}
+
+/** Rewrite relative HTML asset attributes (`src`, `srcset`, `poster`, `data-src`) and inline `style` URLs. */
+function rewriteHtmlAssetUrls(html: string, baseUrl: URL): string {
+  let out = html.replace(/<link\b[^>]*>/gi, '')
+
+  // Promote lazy-loaded `data-src` / `data-lazy-src` / `data-original` when `src` is missing or a tiny placeholder.
+  out = out.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
+    const lazyMatch = /\bdata-(?:src|lazy-src|original)\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+    const lazyUrl = (lazyMatch?.[1] ?? lazyMatch?.[2] ?? '').trim()
+    if (!lazyUrl) return full
+    const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+    const curSrc = (srcMatch?.[1] ?? srcMatch?.[2] ?? '').trim()
+    const isPlaceholder = !curSrc || /^data:image\/(?:svg\+xml|gif;base64,R0lGOD)/i.test(curSrc)
+    if (!isPlaceholder) return full
+    const absLazy = resolveAbsoluteImportUrl(lazyUrl, baseUrl)
+    if (srcMatch) {
+      return full.replace(srcMatch[0], `src="${absLazy}"`)
+    }
+    return `<img src="${absLazy}"${attrs}>`
+  })
+
+  // Rewrite `src`, `poster`, `xlink:href` attributes.
+  out = out.replace(
+    /\b(src|poster|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (full, attr: string, dq: string | undefined, sq: string | undefined) => {
+      const val = (dq ?? sq ?? '').trim()
+      if (!val) return full
+      return `${attr}="${resolveAbsoluteImportUrl(val, baseUrl)}"`
+    },
+  )
+
+  // Rewrite `srcset` candidate URLs.
+  out = out.replace(
+    /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (_full, dq: string | undefined, sq: string | undefined) => {
+      const raw = dq ?? sq ?? ''
+      const rewritten = raw
+        .split(',')
+        .map((entry) => {
+          const parts = entry.trim().split(/\s+/)
+          if (!parts[0]) return entry.trim()
+          parts[0] = resolveAbsoluteImportUrl(parts[0], baseUrl)
+          return parts.join(' ')
+        })
+        .join(', ')
+      return `srcset="${rewritten}"`
+    },
+  )
+
+  // Rewrite `url(...)` inside `<style>` blocks embedded in `<body>`.
+  out = out.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_full, attrs: string, css: string) => {
+    return `<style${attrs}>${rewriteCssUrls(css, baseUrl)}</style>`
+  })
+
+  // Un-hide SSR FOUC wrappers (`style="opacity:0"`) since client JS hydration scripts are stripped.
+  out = out.replace(/\bstyle\s*=\s*(?:"opacity\s*:\s*0\s*;?"|'opacity\s*:\s*0\s*;?')/gi, 'style="opacity:1"')
+
+  // Rewrite relative `url(...)` inside inline `style="..."` attributes.
+  out = out.replace(
+    /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (_full, dq: string | undefined, sq: string | undefined) => {
+      const css = dq ?? sq ?? ''
+      return `style="${rewriteCssUrls(css, baseUrl).replace(/"/g, '&quot;')}"`
+    },
+  )
+
+  return out
+}
+
+/** Extract CSS custom property tokens, falling back to top palette colors & fonts when few vars exist. */
+function extractImportTokens(css: string, bodyHtml: string): Array<{ name: string; value: string }> {
+  const tokens: Array<{ name: string; value: string }> = []
+  const seen = new Set<string>()
+  const combined = `${css}\n${bodyHtml}`
+
+  const varRe = /(--[a-z0-9-]+)\s*:\s*([^;{}\n]+)/gi
+  let varMatch: RegExpExecArray | null
+  while ((varMatch = varRe.exec(combined)) !== null) {
+    const name = varMatch[1]!.trim()
+    const value = varMatch[2]!.trim()
+    if (name.startsWith('--tw-')) continue
+    if (!seen.has(name) && value && !value.includes('{{')) {
+      seen.add(name)
+      tokens.push({ name, value })
+    }
+  }
+
+  if (tokens.length < 6) {
+    const colorCounts = new Map<string, number>()
+    const colorRe = /(#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch|oklab)\([^)]+\))/gi
+    let cm: RegExpExecArray | null
+    while ((cm = colorRe.exec(css)) !== null) {
+      const raw = cm[1]!.trim()
+      const key = raw.toLowerCase()
+      colorCounts.set(key, (colorCounts.get(key) ?? 0) + 1)
+    }
+    const topColors = [...colorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
+    topColors.forEach(([val], idx) => {
+      const name = `--imported-color-${idx + 1}`
+      if (!seen.has(name)) {
+        seen.add(name)
+        tokens.push({ name, value: val })
+      }
+    })
+
+    const fontCounts = new Map<string, number>()
+    const fontRe = /font-family\s*:\s*([^;{}\n!]+)/gi
+    let fm: RegExpExecArray | null
+    while ((fm = fontRe.exec(css)) !== null) {
+      const val = fm[1]!.trim().replace(/\s+/g, ' ')
+      if (!val || /^(?:inherit|initial|unset|revert)$/i.test(val)) continue
+      fontCounts.set(val, (fontCounts.get(val) ?? 0) + 1)
+    }
+    const topFonts = [...fontCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
+    topFonts.forEach(([val], idx) => {
+      const name = `--imported-font-${idx + 1}`
+      if (!seen.has(name)) {
+        seen.add(name)
+        tokens.push({ name, value: val })
+      }
+    })
+  }
+
+  return tokens.slice(0, 250)
+}
+
+const MAX_IMPORT_ASSET_BYTES = 5 * 1024 * 1024
+
+function guessAssetMime(urlStr: string): string {
+  const lower = urlStr.toLowerCase().split(/[?#]/)[0] ?? ''
+  if (lower.endsWith('.woff2')) return 'font/woff2'
+  if (lower.endsWith('.woff')) return 'font/woff'
+  if (lower.endsWith('.ttf')) return 'font/ttf'
+  if (lower.endsWith('.otf')) return 'font/otf'
+  if (lower.endsWith('.eot')) return 'application/vnd.ms-fontobject'
+  if (lower.endsWith('.svg')) return 'image/svg+xml'
+  return 'application/octet-stream'
+}
+
+app.get('/api/imports/asset', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).send('url is required')
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).send('Invalid URL')
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res.status(400).send('Only http:// and https:// URLs are supported')
+    return
+  }
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers: { Accept: 'font/woff2,font/woff,application/font-woff,*/*;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!upstream.ok) {
+      res.status(upstream.status).send(`Upstream HTTP ${upstream.status}`)
+      return
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer())
+    if (buf.byteLength > MAX_IMPORT_ASSET_BYTES) {
+      res.status(413).send('Asset exceeds 5 MB limit')
+      return
+    }
+    const contentType = upstream.headers.get('content-type') || guessAssetMime(parsed.pathname)
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+    res.send(buf)
+  } catch (err) {
+    res.status(502).send(err instanceof Error ? err.message : 'Failed to fetch asset')
+  }
+})
+
 app.post('/api/imports/fetch-url', async (req, res) => {
   const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
   if (!rawUrl) {
     res.status(400).json({ ok: false, error: 'url is required.' })
     return
   }
+
+  try {
+    const rendered = await renderPageWithBrowser(rawUrl)
+    if (rendered) {
+      const baseUrl = new URL(rendered.finalUrl)
+      const externalSheets = await fetchExternalStylesheets(
+        rendered.externalSheetHrefs.slice(0, MAX_IMPORT_STYLESHEETS),
+      )
+      const styles = [...externalSheets, rewriteCssUrls(rendered.inlineCss, baseUrl)].filter(Boolean).join('\n')
+      const bodyHtml = rewriteHtmlAssetUrls(rendered.bodyHtml, baseUrl)
+      const tokens = extractImportTokens(styles, bodyHtml)
+      res.json({
+        ok: true,
+        url: rendered.finalUrl,
+        title: rendered.title,
+        styles,
+        stylesheetCount: externalSheets.length + (rendered.inlineCss ? 1 : 0),
+        tokens,
+        bodyHtml,
+        width: rendered.width,
+        height: rendered.height,
+      })
+      return
+    }
+  } catch {
+    // Fall back to direct HTML fetch when headless rendering fails.
+  }
+
   const fetched = await fetchRemoteDocument(rawUrl, 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8')
   if (!fetched.ok) {
     res.status(fetched.status).json({ ok: false, error: fetched.error })
     return
   }
   const parsed = fetched.url
+  const baseUrl = resolveImportBaseUrl(fetched.text, parsed)
   const stripped = fetched.text
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
@@ -2197,36 +2723,29 @@ app.post('/api/imports/fetch-url', async (req, res) => {
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(stripped)
   const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || parsed.hostname
 
-  const styleBlocks: string[] = []
+  const externalHrefs = extractStylesheetHrefs(stripped, baseUrl)
+  const externalSheets = await fetchExternalStylesheets(externalHrefs)
+
+  const inlineStyleBlocks: string[] = []
   const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
   let styleMatch: RegExpExecArray | null
   while ((styleMatch = styleRe.exec(stripped)) !== null) {
-    if (styleMatch[1]) styleBlocks.push(styleMatch[1])
+    if (styleMatch[1]) inlineStyleBlocks.push(rewriteCssUrls(styleMatch[1], baseUrl))
   }
-  const styles = styleBlocks.join('\n')
-
-  const tokens: Array<{ name: string; value: string }> = []
-  const seenTokens = new Set<string>()
-  const varRe = /(--[a-z0-9-]+)\s*:\s*([^;{}\n]+)/gi
-  let varMatch: RegExpExecArray | null
-  while ((varMatch = varRe.exec(styles)) !== null) {
-    const name = varMatch[1]!.trim()
-    const value = varMatch[2]!.trim()
-    if (!seenTokens.has(name) && value) {
-      seenTokens.add(name)
-      tokens.push({ name, value })
-    }
-  }
+  const styles = [...externalSheets, ...inlineStyleBlocks].join('\n')
 
   const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(stripped)
-  const bodyHtml = (bodyMatch?.[1] ?? stripped).trim()
+  const rawBody = (bodyMatch?.[1] ?? stripped).trim()
+  const bodyHtml = rewriteHtmlAssetUrls(rawBody, baseUrl)
+  const tokens = extractImportTokens(styles, bodyHtml)
 
   res.json({
     ok: true,
     url: parsed.toString(),
     title,
     styles,
-    tokens: tokens.slice(0, 80),
+    stylesheetCount: externalSheets.length,
+    tokens,
     bodyHtml,
   })
 })
@@ -2684,11 +3203,11 @@ wss.on('connection', (ws) => {
 
 /* ---- Runtime Discovery Lifecycle ---- */
 
-const runtimeFilePath = path.join(env.WORKSPACE_ROOT, '.doop-runtime.json')
+const runtimeFilePath = path.join(env.WORKSPACE_ROOT, '.rosco-runtime.json')
 let activePort: number = env.PORT
 
 function writeRuntimeFile(workspaceRoot: string, port: number): void {
-  const runtimeInfo: DoopRuntimeInfo = {
+  const runtimeInfo: RoscoRuntimeInfo = {
     workspaceRoot,
     port,
     wsUrl: `ws://127.0.0.1:${port}/ws`,

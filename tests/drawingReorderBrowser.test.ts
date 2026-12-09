@@ -21,7 +21,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
   it.each([false, true])(
     'drags a selected group from its child (drawing: %s) and constrains movement with Shift',
     async (drawing) => {
-      const child = drawing ? rectangle.replace('id="rect"', 'id="rect" data-doop-drawing="rectangle"') : rectangle
+      const child = drawing ? rectangle.replace('id="rect"', 'id="rect" data-rosco-drawing="rectangle"') : rectangle
       const source = layerFrame(
         `<div id="group" style="position:absolute;left:40px;top:40px;width:250px;height:200px;background:#eee">${child}</div>`,
       )
@@ -79,7 +79,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       )
       expect(indicator.height).toBeCloseTo(2, 1)
       expect(indicator.x).toBeCloseTo(into.x, 0)
-      if (zoom === 1) await page.screenshot({ path: '/tmp/doop-layout-drop.png' })
+      if (zoom === 1) await page.screenshot({ path: '/tmp/rosco-layout-drop.png' })
       await page.mouse.up()
       await expect.poll(() => patchRequests).toBe(1)
       const iframe = (await (await page.$('iframe[title="Layers"]'))!.contentFrame())!
@@ -149,7 +149,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     'does not commit a layout drop on %s',
     async (reason) => {
       const source = layerFrame(
-        reason === 'locked' ? flowBoxes.replace('id="into"', 'id="into" data-doop-locked') : flowBoxes,
+        reason === 'locked' ? flowBoxes.replace('id="into"', 'id="into" data-rosco-locked') : flowBoxes,
       )
       await seedFrames([source])
       await page.evaluate(() => window.drawingHarness.viewport({ x: 0, y: 0, zoom: 1 }))
@@ -189,7 +189,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       window.addEventListener(
         'message',
         function delay(event) {
-          if (event.data?.type !== 'doop:move-target') return
+          if (event.data?.type !== 'rosco:move-target') return
           event.stopImmediatePropagation()
           window.removeEventListener('message', delay, true)
           setTimeout(
@@ -279,7 +279,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     },
   )
 
-  it.each(['doop:move-hit', 'doop:style-gesture', 'doop:move-target'])(
+  it.each(['rosco:move-hit', 'rosco:style-gesture', 'rosco:move-target'])(
     'keeps fast layer drags and cancellation correct while %s is delayed',
     async (message) => {
       for (const cancel of [false, true]) {
@@ -293,7 +293,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
           window.addEventListener(
             'message',
             function delay(event) {
-              if (event.data?.type !== message || (message === 'doop:style-gesture' && event.data.phase !== 'begin'))
+              if (event.data?.type !== message || (message === 'rosco:style-gesture' && event.data.phase !== 'begin'))
                 return
               event.stopImmediatePropagation()
               window.removeEventListener('message', delay, true)
@@ -367,7 +367,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
   describe('a group that is a standalone shape', () => {
     /* a pinned group, as ⌘G makes of overlapping shapes: each placed by left and top */
     const shapeIn = (id: string, left: number, color: string) =>
-      `<svg id="${id}" data-doop-drawing="path" data-name="${id}" viewBox="0 0 60 60" preserveAspectRatio="none" ` +
+      `<svg id="${id}" data-rosco-drawing="path" data-name="${id}" viewBox="0 0 60 60" preserveAspectRatio="none" ` +
       `style="position:absolute;left:${left}px;top:0px;width:60px;height:60px"><path d="M2 2 L58 30 L2 58 Z" fill="${color}"></path></svg>`
     const standaloneGroup: Frame = {
       id: 'g',
@@ -383,8 +383,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       updatedBy: 'User',
       html:
         '<!doctype html><html style="width:100%;height:100%;margin:0"><head></head>' +
-        '<body data-doop-canvas-element="true" style="width:100%;height:100%;margin:0">' +
-        '<div data-doop-drawing="group" data-name="Group" style="position:absolute;left:0;top:0;width:150px;height:60px">' +
+        '<body data-rosco-canvas-element="true" style="width:100%;height:100%;margin:0">' +
+        '<div data-rosco-drawing="group" data-name="Group" style="position:absolute;left:0;top:0;width:150px;height:60px">' +
         `${shapeIn('a', 0, 'coral')}${shapeIn('b', 90, 'teal')}</div></body></html>`,
     }
     /* a point over shape a or b, on screen (the canvas is at 200%) */

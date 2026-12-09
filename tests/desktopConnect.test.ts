@@ -58,10 +58,10 @@ describe('desktop connect links', () => {
 
   it('rejects other schemes, hosts, providers and malformed URLs', () => {
     expect(parseDesktopConnectLink('https://integration/slack?state=s')).toBeNull()
-    expect(parseDesktopConnectLink('doop://auth/slack?state=s')).toBeNull()
-    expect(parseDesktopConnectLink('doop://connect/codex?origin=x')).toBeNull()
-    expect(parseDesktopConnectLink('doop://integration/Sl%2Fack?state=s')).toBeNull()
-    expect(parseDesktopConnectLink('doop://integration/?state=s')).toBeNull()
+    expect(parseDesktopConnectLink('rosco://auth/slack?state=s')).toBeNull()
+    expect(parseDesktopConnectLink('rosco://connect/codex?origin=x')).toBeNull()
+    expect(parseDesktopConnectLink('rosco://integration/Sl%2Fack?state=s')).toBeNull()
+    expect(parseDesktopConnectLink('rosco://integration/?state=s')).toBeNull()
     expect(parseDesktopConnectLink('not a url')).toBeNull()
   })
 })
@@ -105,13 +105,13 @@ describe('pending desktop connection', () => {
   it('drops expired entries when a new connection starts', () => {
     rememberPendingConnect('slack', 1_000)
     rememberPendingConnect('meta', 2_000 + PENDING_CONNECT_TTL_MS)
-    expect(JSON.parse(shim.get('doop-desktop-connect') ?? '{}')).toEqual({ meta: 2_000 + PENDING_CONNECT_TTL_MS })
+    expect(JSON.parse(shim.get('rosco-desktop-connect') ?? '{}')).toEqual({ meta: 2_000 + PENDING_CONNECT_TTL_MS })
   })
 
   it('ignores a corrupt record', () => {
-    shim.set('doop-desktop-connect', '{"slack":"yesterday"}')
+    shim.set('rosco-desktop-connect', '{"slack":"yesterday"}')
     expect(isPendingConnect('slack')).toBe(false)
-    shim.set('doop-desktop-connect', 'not json')
+    shim.set('rosco-desktop-connect', 'not json')
     expect(isPendingConnect('slack')).toBe(false)
     expect(rememberPendingConnect('slack')).toBe(true)
   })

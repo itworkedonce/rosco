@@ -31,7 +31,7 @@ describe('soft-deleting a component over REST', () => {
   async function untilDetached() {
     for (let attempt = 0; attempt < 100; attempt++) {
       const html = await pageHtml()
-      if (!html.includes(' data-doop-instance="')) return html
+      if (!html.includes(' data-rosco-instance="')) return html
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     throw new Error('the instances were never detached')
@@ -45,7 +45,7 @@ describe('soft-deleting a component over REST', () => {
     const main = (await (
       await owner.post(`/api/canvases/${canvasId}/frames`, {
         name: 'Main',
-        html: doc('<span class="tag" data-doop-id="tagone">One</span>'),
+        html: doc('<span class="tag" data-rosco-id="tagone">One</span>'),
       })
     ).json()) as { id: string }
     mainFrameId = main.id
@@ -58,7 +58,7 @@ describe('soft-deleting a component over REST', () => {
     const page = (await (
       await owner.post(`/api/canvases/${canvasId}/frames`, {
         name: 'Page',
-        html: doc('<doop-use component="Tag"></doop-use><doop-use component="Tag"></doop-use>'),
+        html: doc('<rosco-use component="Tag"></rosco-use><rosco-use component="Tag"></rosco-use>'),
       })
     ).json()) as { id: string }
     pageId = page.id
@@ -122,7 +122,7 @@ describe('soft-deleting a component over REST', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ queued: true, instances: 2, frames: 1 })
     const html = await untilDetached()
-    expect(html).toContain('data-doop-detached-from')
+    expect(html).toContain('data-rosco-detached-from')
     expect(html.match(/>One</g)).toHaveLength(2)
     expect(await listed()).toMatchObject([{ id: componentId, instances: 0 }])
   })

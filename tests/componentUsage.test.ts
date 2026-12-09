@@ -70,15 +70,15 @@ function fixture() {
   const tag = make('Tag', (id) => `<span class="tag" ${COMPONENT_ATTR}="${id}">New</span>`)
   const card = make(
     'Card',
-    (id) => `<div class="card" ${COMPONENT_ATTR}="${id}"><h2>T</h2><doop-use component="Button"></doop-use></div>`,
+    (id) => `<div class="card" ${COMPONENT_ATTR}="${id}"><h2>T</h2><rosco-use component="Button"></rosco-use></div>`,
   )
   const row = make('Row', (id) => `<li class="row" ${COMPONENT_ATTR}="${id}"><span>Row</span></li>`)
   const unused = make('Unused', (id) => `<i ${COMPONENT_ATTR}="${id}">x</i>`)
   const bodies = [
-    `<doop-use component="Button"></doop-use><doop-use component="Button"></doop-use>`,
-    `<doop-use component="Card"></doop-use><doop-use component="Tag"></doop-use>`,
-    `<ul><doop-use component="Row"></doop-use><doop-use component="Row"></doop-use><doop-use component="Row"></doop-use></ul>`,
-    `<p>no components, but the text data-doop-instance="${button.def.id}" in a paragraph</p>`,
+    `<rosco-use component="Button"></rosco-use><rosco-use component="Button"></rosco-use>`,
+    `<rosco-use component="Card"></rosco-use><rosco-use component="Tag"></rosco-use>`,
+    `<ul><rosco-use component="Row"></rosco-use><rosco-use component="Row"></rosco-use><rosco-use component="Row"></rosco-use></ul>`,
+    `<p>no components, but the text data-rosco-instance="${button.def.id}" in a paragraph</p>`,
     `<p>plain</p>`,
   ]
   const frames = Array.from({ length: 20 }, (_, index) => {
@@ -101,7 +101,7 @@ describe('component usage', () => {
     for (const def of canvas.components ?? []) expect(usageOf(canvas, def.id)).toEqual(oldUsageOf(canvas, def.id))
     expect(usageOf(canvas, 'nosuch')).toEqual({ instances: 0, frames: [] })
     /* and again after a write, a rename, an approval and a delete */
-    actions.updateFrame(frames[4]!.id, { html: doc(`<doop-use component="Tag"></doop-use>`) }, actor)
+    actions.updateFrame(frames[4]!.id, { html: doc(`<rosco-use component="Tag"></rosco-use>`) }, actor)
     actions.updateFrame(frames[0]!.id, { name: 'Renamed' }, actor)
     actions.setFrameApproval(frames[1]!.id, true, { id: 'u', name: 'Reviewer' })
     actions.deleteFrame(frames[2]!.id, actor)
@@ -127,7 +127,7 @@ describe('component usage', () => {
     expect(usageScans().passes - second.passes).toBe(1)
     expect(usageScans().framesScanned - second.framesScanned).toBe(0)
 
-    actions.updateFrame(frames[4]!.id, { html: doc(`<doop-use component="Tag"></doop-use>`) }, actor)
+    actions.updateFrame(frames[4]!.id, { html: doc(`<rosco-use component="Tag"></rosco-use>`) }, actor)
     const third = usageScans()
     expect(catalog(canvas).find((entry) => entry.name === 'Tag')!.instances).toBe(5)
     expect(usageScans().framesScanned - third.framesScanned).toBe(1)
@@ -160,7 +160,7 @@ describe('component usage', () => {
     await buildMcpServer('Owner', OWNER).connect(serverSide)
     const client = new Client({ name: 'usage-test', version: '0' })
     await client.connect(clientSide)
-    const using = frames.filter((frame) => framed(frame.id).includes(`data-doop-instance="${button.def.id}"`))
+    const using = frames.filter((frame) => framed(frame.id).includes(`data-rosco-instance="${button.def.id}"`))
     expect(using.length).toBeGreaterThan(0)
     /* each frame as it was when the call began: what parsing it would have handed the engine */
     const before = using.map((frame) => framed(frame.id))

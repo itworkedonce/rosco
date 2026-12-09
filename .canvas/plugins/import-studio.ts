@@ -64,6 +64,7 @@ interface StagedImport {
   summary: string
   fragmentHtml?: string
   fullHtml?: string
+  styles?: string
   width?: number
   height?: number
   intent: string
@@ -231,12 +232,14 @@ function parseFigmaTokensJson(rawText: string): PreviewTokenItem[] {
 
 function wrapFragmentDocument(title: string, innerHtml: string, extraCss = ''): string {
   const safeInner = sanitizeMarkup(innerHtml)
+  const bodyReset = extraCss
+    ? `  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; }`
+    : `  body { font-family: system-ui, -apple-system, sans-serif; padding: 24px; background: var(--color-surface, #ffffff); color: var(--color-text, #111111); }`
   return (
     `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n<title>${esc(title)}</title>\n` +
-    `<style>\n  * { box-sizing: border-box; margin: 0; }\n` +
-    `  body { font-family: system-ui, -apple-system, sans-serif; padding: 24px; background: var(--color-surface, #ffffff); color: var(--color-text, #111111); }\n` +
+    `<style>\n  * { box-sizing: border-box; }\n${bodyReset}\n` +
     (extraCss ? `${extraCss}\n` : '') +
-    `</style>\n</head>\n<body>\n  <section data-doop-id="import-root">${safeInner}</section>\n</body>\n</html>`
+    `</style>\n</head>\n<body>\n  <section data-rosco-id="import-root">${safeInner}</section>\n</body>\n</html>`
   )
 }
 
@@ -247,22 +250,53 @@ async function syncTokensToWorkspace(
   intent: string,
 ): Promise<number> {
   const existingSet = new Set(existing.map((t) => t.name.toLowerCase()))
-  let count = 0
+  const toCreate: Array<{ name: string; type: string; value: string }> = []
+  const toUpdate: Array<{ name: string; value: string }> = []
+
   for (const tok of tokens) {
     const normalizedName = tok.name.startsWith('--') ? tok.name : `--${tok.name}`
     if (existingSet.has(normalizedName.toLowerCase())) {
-      await bridge.updateToken(normalizedName, tok.value, undefined, intent)
+      toUpdate.push({ name: normalizedName, value: tok.value })
     } else {
-      await bridge.createToken({
+      toCreate.push({
         name: normalizedName,
         type: tok.type || inferTokenType(normalizedName, tok.value),
         value: tok.value,
-        intent,
       })
       existingSet.add(normalizedName.toLowerCase())
     }
-    count += 1
   }
+
+  let count = 0
+  if (toCreate.length > 0) {
+    const res = await bridge.fetchLocal('/api/canvases/default/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokens: toCreate, intent }),
+    })
+    if (res.ok) {
+      count += toCreate.length
+    } else {
+      for (const item of toCreate.slice(0, 20)) {
+        try {
+          await bridge.createToken({ ...item, intent })
+          count += 1
+        } catch {
+          // Skip invalid token
+        }
+      }
+    }
+  }
+
+  for (const item of toUpdate.slice(0, 20)) {
+    try {
+      await bridge.updateToken(item.name, item.value, undefined, intent)
+      count += 1
+    } catch {
+      // Skip individual update failures
+    }
+  }
+
   return count
 }
 
@@ -279,6 +313,7 @@ async function commitImportedMarkup(params: {
   name: string
   fragmentHtml: string
   fullHtml?: string
+  styles?: string
   width?: number
   height?: number
   intent: string
@@ -287,14 +322,12 @@ async function commitImportedMarkup(params: {
 }): Promise<void> {
   const target = resolveSelectedTarget(params.ctx)
   if (importTarget === 'selected' && target) {
-    await params.bridge.applyBatchPatch(
-      target.artifactId,
-      [{ id: target.nodeId, html: sanitizeMarkup(params.fragmentHtml) }],
-      params.intent,
-    )
+    const safeFragment = sanitizeMarkup(params.fragmentHtml)
+    const patchHtml = params.styles?.trim() ? `<style>${params.styles}</style>\n${safeFragment}` : safeFragment
+    await params.bridge.applyBatchPatch(target.artifactId, [{ id: target.nodeId, html: patchHtml }], params.intent)
     return
   }
-  const docHtml = params.fullHtml ?? wrapFragmentDocument(params.name, params.fragmentHtml)
+  const docHtml = params.fullHtml ?? wrapFragmentDocument(params.name, params.fragmentHtml, params.styles ?? '')
   await params.bridge.sendPatch({
     type: 'create-frame',
     name: params.name,
@@ -309,22 +342,22 @@ function renderStagedPreview(): string {
   const tokenChecks = staged.tokens
     .map(
       (tok, idx) =>
-        `<label class="doop-check-row">` +
+        `<label class="rosco-check-row">` +
         `<input type="checkbox" data-imp-tok-idx="${idx}" ${tok.checked ? 'checked' : ''} />` +
-        `<span class="doop-mono" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(tok.name)}</span>` +
-        `<span class="doop-badge">${esc(tok.value)}</span>` +
+        `<span class="rosco-mono" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(tok.name)}</span>` +
+        `<span class="rosco-badge">${esc(tok.value)}</span>` +
         `</label>`,
     )
     .join('')
 
   return (
-    `<div class="doop-section">` +
-    `<div class="doop-section-hd"><span class="doop-section-title">Preview · ${esc(staged.title)}</span><span class="doop-badge doop-badge-brand">${staged.tokens.filter((t) => t.checked).length} token(s)</span></div>` +
-    `<span class="doop-muted">${esc(staged.summary)}</span>` +
-    (tokenChecks ? `<div class="doop-preview-box">${tokenChecks}</div>` : '') +
-    `<div class="doop-row" style="justify-content:flex-end">` +
-    `<button id="imp-clear-stage" type="button" class="doop-btn doop-btn-sm">Discard</button>` +
-    `<button id="imp-commit-stage" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy ? 'disabled' : ''}>Commit Import</button>` +
+    `<div class="rosco-section">` +
+    `<div class="rosco-section-hd"><span class="rosco-section-title">Preview · ${esc(staged.title)}</span><span class="rosco-badge rosco-badge-brand">${staged.tokens.filter((t) => t.checked).length} token(s)</span></div>` +
+    `<span class="rosco-muted">${esc(staged.summary)}</span>` +
+    (tokenChecks ? `<div class="rosco-preview-box">${tokenChecks}</div>` : '') +
+    `<div class="rosco-row" style="justify-content:flex-end">` +
+    `<button id="imp-clear-stage" type="button" class="rosco-btn rosco-btn-sm">Discard</button>` +
+    `<button id="imp-commit-stage" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy ? 'disabled' : ''}>Commit Import</button>` +
     `</div>` +
     `</div>`
   )
@@ -339,7 +372,7 @@ const SOURCE_CARDS: ReadonlyArray<{
   {
     kind: 'website',
     title: 'Website & Pages',
-    desc: 'Fetch URL, discover links, or paste DOOP_CAPTURE_V1',
+    desc: 'Fetch URL, discover links, or paste ROSCO_CAPTURE_V1',
     icon: ICO_WEB,
   },
   { kind: 'figma', title: 'Figma Design / Tokens', desc: 'Paste SVG/HTML selection or Tokens JSON', icon: ICO_FIGMA },
@@ -385,27 +418,27 @@ const plugin = {
         : 'New artboard'
 
     const statusBadge = statusMessage
-      ? `<div class="doop-row"><span class="doop-badge ${
-          statusTone === 'ok' ? 'doop-badge-success' : statusTone === 'err' ? 'doop-badge-warn' : ''
+      ? `<div class="rosco-row"><span class="rosco-badge ${
+          statusTone === 'ok' ? 'rosco-badge-success' : statusTone === 'err' ? 'rosco-badge-warn' : ''
         }" style="white-space:normal">${esc(statusMessage)}</span></div>`
       : ''
 
     if (activeView === 'picker') {
       const cards = SOURCE_CARDS.map(
         (c) =>
-          `<button type="button" class="doop-source-row" data-imp-open="${c.kind}">` +
-          `<span class="doop-source-icon"><span class="doop-ico">${c.icon}</span></span>` +
-          `<span class="doop-source-meta"><span class="doop-source-title">${c.title}</span>` +
-          `<span class="doop-source-desc">${c.desc}</span></span>` +
+          `<button type="button" class="rosco-source-row" data-imp-open="${c.kind}">` +
+          `<span class="rosco-source-icon"><span class="rosco-ico">${c.icon}</span></span>` +
+          `<span class="rosco-source-meta"><span class="rosco-source-title">${c.title}</span>` +
+          `<span class="rosco-source-desc">${c.desc}</span></span>` +
           `</button>`,
       ).join('')
 
       return {
         title: 'Import Studio',
         html:
-          `<div class="doop-stack">` +
-          `<div class="doop-row-between"><span class="doop-section-title">Choose Import Source</span><span class="doop-badge">${esc(targetBadge)}</span></div>` +
-          `<div class="doop-source-list">${cards}</div>` +
+          `<div class="rosco-stack">` +
+          `<div class="rosco-row-between"><span class="rosco-section-title">Choose Import Source</span><span class="rosco-badge">${esc(targetBadge)}</span></div>` +
+          `<div class="rosco-source-list">${cards}</div>` +
           statusBadge +
           `</div>`,
       }
@@ -413,9 +446,9 @@ const plugin = {
 
     const activeCard = SOURCE_CARDS.find((c) => c.kind === activeView)!
     const targetBtns =
-      `<div class="doop-seg" style="width:100%">` +
-      `<button type="button" class="doop-seg-btn" data-active="${importTarget === 'new' ? 'true' : 'false'}" data-imp-target="new">New Artboard</button>` +
-      `<button type="button" class="doop-seg-btn" data-active="${importTarget === 'selected' ? 'true' : 'false'}" data-imp-target="selected" ${selectedTarget ? '' : 'disabled'}>Patch Selected</button>` +
+      `<div class="rosco-seg" style="width:100%">` +
+      `<button type="button" class="rosco-seg-btn" data-active="${importTarget === 'new' ? 'true' : 'false'}" data-imp-target="new">New Artboard</button>` +
+      `<button type="button" class="rosco-seg-btn" data-active="${importTarget === 'selected' ? 'true' : 'false'}" data-imp-target="selected" ${selectedTarget ? '' : 'disabled'}>Patch Selected</button>` +
       `</div>`
 
     let bodyHtml = ''
@@ -423,86 +456,86 @@ const plugin = {
       const pageRows = discoveredPages
         .map(
           (pg) =>
-            `<div class="doop-row-between" style="gap:6px;padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
-            `<span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px" title="${esc(pg.url)}">${esc(pg.label)} <span class="doop-muted">${esc(pg.pathname)}</span></span>` +
-            `<button type="button" class="doop-btn doop-btn-sm" data-imp-pick-url="${esc(pg.url)}">Stage</button>` +
+            `<div class="rosco-row-between" style="gap:6px;padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
+            `<span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px" title="${esc(pg.url)}">${esc(pg.label)} <span class="rosco-muted">${esc(pg.pathname)}</span></span>` +
+            `<button type="button" class="rosco-btn rosco-btn-sm" data-imp-pick-url="${esc(pg.url)}">Stage</button>` +
             `</div>`,
         )
         .join('')
 
       bodyHtml =
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Website URL</span><span class="doop-badge">${esc(targetBadge)}</span></div>` +
-        `<div class="doop-row">` +
-        `<input id="imp-url" type="url" class="doop-input" value="${esc(websiteUrl)}" placeholder="https://example.com" style="flex:1" />` +
-        `<button id="imp-discover-url" type="button" class="doop-btn doop-btn-sm" ${busy ? 'disabled' : ''}>Discover</button>` +
-        `<button id="imp-fetch-url" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy ? 'disabled' : ''}>Stage</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Website URL</span><span class="rosco-badge">${esc(targetBadge)}</span></div>` +
+        `<div class="rosco-row">` +
+        `<input id="imp-url" type="url" class="rosco-input" value="${esc(websiteUrl)}" placeholder="https://example.com" style="flex:1" />` +
+        `<button id="imp-discover-url" type="button" class="rosco-btn rosco-btn-sm" ${busy ? 'disabled' : ''}>Discover</button>` +
+        `<button id="imp-fetch-url" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy ? 'disabled' : ''}>Stage</button>` +
         `</div>` +
-        (discoveredPages.length > 0 ? `<div class="doop-preview-box">${pageRows}</div>` : '') +
+        (discoveredPages.length > 0 ? `<div class="rosco-preview-box">${pageRows}</div>` : '') +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Paste HTML / DOOP_CAPTURE_V1</span></div>` +
-        `<textarea id="imp-web-raw" class="doop-textarea" rows="3" placeholder="Paste raw HTML or DOOP_CAPTURE_V1 payload...">${esc(websiteRaw)}</textarea>` +
-        `<div class="doop-row" style="justify-content:flex-end">` +
-        `<button id="imp-web-stage" type="button" class="doop-btn doop-btn-sm" ${busy ? 'disabled' : ''}>Preview Markup</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Paste HTML / ROSCO_CAPTURE_V1</span></div>` +
+        `<textarea id="imp-web-raw" class="rosco-textarea" rows="3" placeholder="Paste raw HTML or ROSCO_CAPTURE_V1 payload...">${esc(websiteRaw)}</textarea>` +
+        `<div class="rosco-row" style="justify-content:flex-end">` +
+        `<button id="imp-web-stage" type="button" class="rosco-btn rosco-btn-sm" ${busy ? 'disabled' : ''}>Preview Markup</button>` +
         `</div>` +
         `</div>`
     } else if (activeView === 'figma') {
       bodyHtml =
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Figma SVG, HTML, or Tokens JSON</span><span class="doop-badge">${esc(targetBadge)}</span></div>` +
-        `<textarea id="imp-figma-input" class="doop-textarea" rows="4" placeholder="Paste copied Figma SVG/HTML or Design Tokens JSON...">${esc(figmaRaw)}</textarea>` +
-        `<div class="doop-row-between">` +
-        `<span class="doop-muted">Preview tokens &amp; markup before committing</span>` +
-        `<button id="imp-figma-preview" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy ? 'disabled' : ''}>Preview Figma</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Figma SVG, HTML, or Tokens JSON</span><span class="rosco-badge">${esc(targetBadge)}</span></div>` +
+        `<textarea id="imp-figma-input" class="rosco-textarea" rows="4" placeholder="Paste copied Figma SVG/HTML or Design Tokens JSON...">${esc(figmaRaw)}</textarea>` +
+        `<div class="rosco-row-between">` +
+        `<span class="rosco-muted">Preview tokens &amp; markup before committing</span>` +
+        `<button id="imp-figma-preview" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy ? 'disabled' : ''}>Preview Figma</button>` +
         `</div>` +
         `</div>`
     } else if (activeView === 'illustrator') {
       bodyHtml =
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Illustrator (.svg / .ai)</span><span class="doop-badge">${esc(targetBadge)}</span></div>` +
-        `<input id="imp-ai-file" type="file" accept=".svg,.ai,image/svg+xml" class="doop-input" style="padding:3px 6px" />` +
-        `<textarea id="imp-ai-svg" class="doop-textarea" rows="3" placeholder="Or paste SVG markup from Illustrator...">${esc(aiSvgRaw)}</textarea>` +
-        `<div class="doop-row-between">` +
-        `<label class="doop-check-row"><input id="imp-ai-tokens" type="checkbox" ${aiExtractTokens ? 'checked' : ''} /> Extract color tokens</label>` +
-        `<button id="imp-ai-preview" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy ? 'disabled' : ''}>Preview SVG</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Illustrator (.svg / .ai)</span><span class="rosco-badge">${esc(targetBadge)}</span></div>` +
+        `<input id="imp-ai-file" type="file" accept=".svg,.ai,image/svg+xml" class="rosco-input" style="padding:3px 6px" />` +
+        `<textarea id="imp-ai-svg" class="rosco-textarea" rows="3" placeholder="Or paste SVG markup from Illustrator...">${esc(aiSvgRaw)}</textarea>` +
+        `<div class="rosco-row-between">` +
+        `<label class="rosco-check-row"><input id="imp-ai-tokens" type="checkbox" ${aiExtractTokens ? 'checked' : ''} /> Extract color tokens</label>` +
+        `<button id="imp-ai-preview" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy ? 'disabled' : ''}>Preview SVG</button>` +
         `</div>` +
         `</div>`
     } else if (activeView === 'components') {
       const compRows = compList
         .map(
           (c) =>
-            `<div class="doop-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
-            `<span style="font-size:11px;font-weight:500">${esc(c.name)} <span class="doop-muted">(${c.instances ?? 0})</span></span>` +
-            `<button type="button" class="doop-btn doop-btn-sm" data-imp-comp-id="${esc(c.id)}">Insert</button>` +
+            `<div class="rosco-row-between" style="padding:3px 0;border-bottom:1px solid var(--line-soft)">` +
+            `<span style="font-size:11px;font-weight:500">${esc(c.name)} <span class="rosco-muted">(${c.instances ?? 0})</span></span>` +
+            `<button type="button" class="rosco-btn rosco-btn-sm" data-imp-comp-id="${esc(c.id)}">Insert</button>` +
             `</div>`,
         )
         .join('')
 
       bodyHtml =
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Workspace Components</span><button id="imp-comp-refresh" type="button" class="doop-btn doop-btn-sm">Refresh</button></div>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Workspace Components</span><button id="imp-comp-refresh" type="button" class="rosco-btn rosco-btn-sm">Refresh</button></div>` +
         (compLoaded
-          ? compRows || `<span class="doop-muted">No components defined in workspace yet.</span>`
-          : `<span class="doop-muted">Loading library…</span>`) +
+          ? compRows || `<span class="rosco-muted">No components defined in workspace yet.</span>`
+          : `<span class="rosco-muted">Loading library…</span>`) +
         `</div>` +
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Flat HTML5 Component</span></div>` +
-        `<input id="imp-comp-name" type="text" class="doop-input" value="${esc(compNameDraft)}" placeholder="component-name" />` +
-        `<textarea id="imp-comp-html" class="doop-textarea" rows="3" placeholder="Paste clean HTML5 component markup...">${esc(compHtmlDraft)}</textarea>` +
-        `<div class="doop-row" style="justify-content:flex-end">` +
-        `<button id="imp-comp-stage" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy ? 'disabled' : ''}>Stage Component</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Flat HTML5 Component</span></div>` +
+        `<input id="imp-comp-name" type="text" class="rosco-input" value="${esc(compNameDraft)}" placeholder="component-name" />` +
+        `<textarea id="imp-comp-html" class="rosco-textarea" rows="3" placeholder="Paste clean HTML5 component markup...">${esc(compHtmlDraft)}</textarea>` +
+        `<div class="rosco-row" style="justify-content:flex-end">` +
+        `<button id="imp-comp-stage" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy ? 'disabled' : ''}>Stage Component</button>` +
         `</div>` +
         `</div>`
     } else {
       bodyHtml =
-        `<div class="doop-section">` +
-        `<div class="doop-section-hd"><span class="doop-section-title">Image or SVG File</span><span class="doop-badge">${esc(targetBadge)}</span></div>` +
-        `<input id="imp-asset-file" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/*" class="doop-input" style="padding:3px 6px" />` +
-        `<input id="imp-asset-alt" type="text" class="doop-input" value="${esc(assetAltDraft)}" placeholder="Alt description (for accessibility)" />` +
-        `<div class="doop-row-between">` +
-        `<span class="doop-muted">${assetFile ? `${esc(assetFile.filename)} (${Math.round(assetFile.size / 1024)} KB)` : 'Select an image file'}</span>` +
-        `<button id="imp-asset-upload" type="button" class="doop-btn doop-btn-primary doop-btn-sm" ${busy || !assetFile ? 'disabled' : ''}>Upload &amp; Place</button>` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-section-hd"><span class="rosco-section-title">Image or SVG File</span><span class="rosco-badge">${esc(targetBadge)}</span></div>` +
+        `<input id="imp-asset-file" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/*" class="rosco-input" style="padding:3px 6px" />` +
+        `<input id="imp-asset-alt" type="text" class="rosco-input" value="${esc(assetAltDraft)}" placeholder="Alt description (for accessibility)" />` +
+        `<div class="rosco-row-between">` +
+        `<span class="rosco-muted">${assetFile ? `${esc(assetFile.filename)} (${Math.round(assetFile.size / 1024)} KB)` : 'Select an image file'}</span>` +
+        `<button id="imp-asset-upload" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" ${busy || !assetFile ? 'disabled' : ''}>Upload &amp; Place</button>` +
         `</div>` +
         `</div>`
     }
@@ -510,10 +543,10 @@ const plugin = {
     return {
       title: 'Import Studio',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-row-between">` +
-        `<button id="imp-back" type="button" class="doop-back-btn"><span class="doop-ico">${ICO_BACK}</span><span>Sources</span></button>` +
-        `<span class="doop-row" style="gap:5px;font-weight:600;font-size:11.5px"><span class="doop-ico">${activeCard.icon}</span>${activeCard.title}</span>` +
+        `<div class="rosco-stack">` +
+        `<div class="rosco-row-between">` +
+        `<button id="imp-back" type="button" class="rosco-back-btn"><span class="rosco-ico">${ICO_BACK}</span><span>Sources</span></button>` +
+        `<span class="rosco-row" style="gap:5px;font-weight:600;font-size:11.5px"><span class="rosco-ico">${activeCard.icon}</span>${activeCard.title}</span>` +
         `</div>` +
         targetBtns +
         bodyHtml +
@@ -615,6 +648,9 @@ const plugin = {
           ok: boolean
           title?: string
           styles?: string
+          stylesheetCount?: number
+          width?: number
+          height?: number
           tokens?: Array<{ name: string; value: string }>
           bodyHtml?: string
           error?: string
@@ -622,18 +658,25 @@ const plugin = {
         if (!res.ok || !parsed.ok) throw new Error(parsed.error || `HTTP ${res.status}`)
         const title = parsed.title || 'website-import'
         const bodyHtml = parsed.bodyHtml || '<p>Imported empty page.</p>'
+        const styles = parsed.styles || ''
+        const width = typeof parsed.width === 'number' ? parsed.width : 1280
+        const height = typeof parsed.height === 'number' ? parsed.height : 900
         const toks: PreviewTokenItem[] = (parsed.tokens ?? []).map((t) => ({
           name: t.name,
           type: inferTokenType(t.name, t.value),
           value: t.value,
           checked: true,
         }))
+        const cssKb = Math.round(styles.length / 1024)
         staged = {
           source: 'website',
           title,
-          summary: `Fetched ${targetUrl.trim()} · ${bodyHtml.length} chars HTML`,
+          summary: `Fetched ${targetUrl.trim()} · ${width}×${height} · ${parsed.stylesheetCount ?? 0} stylesheet(s) (${cssKb} KB CSS)`,
           fragmentHtml: bodyHtml,
-          fullHtml: wrapFragmentDocument(title, bodyHtml, parsed.styles || ''),
+          fullHtml: wrapFragmentDocument(title, bodyHtml, styles),
+          styles,
+          width,
+          height,
           intent: `Import website ${title}`,
           tokens: toks,
         }
@@ -691,24 +734,33 @@ const plugin = {
         let fragmentHtml = raw
         let width = 960
         let height = 640
-        if (raw.startsWith('DOOP_CAPTURE_V1\n')) {
-          const cap = JSON.parse(raw.slice('DOOP_CAPTURE_V1\n'.length)) as {
+        let fullHtml: string | undefined
+        if (raw.startsWith('ROSCO_CAPTURE_V1\n')) {
+          const cap = JSON.parse(raw.slice('ROSCO_CAPTURE_V1\n'.length)) as {
             name?: string
             html?: string
             width?: number
             height?: number
           }
           name = cap.name || name
-          fragmentHtml = cap.html || ''
+          const captured = cap.html || ''
+          if (/^\s*<!doctype|^\s*<html\b/i.test(captured)) {
+            fullHtml = sanitizeMarkup(captured)
+            const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(fullHtml)
+            fragmentHtml = bodyMatch?.[1]?.trim() || fullHtml
+          } else {
+            fragmentHtml = captured
+          }
           width = typeof cap.width === 'number' ? cap.width : width
           height = typeof cap.height === 'number' ? cap.height : height
         }
-        const tokens = extractCssVarTokens(fragmentHtml)
+        const tokens = extractCssVarTokens(fullHtml ?? fragmentHtml)
         staged = {
           source: 'website',
           title: name,
-          summary: `Pasted markup (${width}×${height}) · ${fragmentHtml.length} chars`,
+          summary: `Pasted markup (${width}×${height}) · ${(fullHtml ?? fragmentHtml).length} chars`,
           fragmentHtml,
+          fullHtml,
           width,
           height,
           intent: `Import web markup ${name}`,
@@ -743,7 +795,7 @@ const plugin = {
             source: 'figma',
             title: 'figma-import',
             summary: `Sanitized Figma selection (${clean.length} chars)`,
-            fragmentHtml: `<div data-doop-id="figma-art" style="display:grid;place-items:center;padding:16px">${clean}</div>`,
+            fragmentHtml: `<div data-rosco-id="figma-art" style="display:grid;place-items:center;padding:16px">${clean}</div>`,
             intent: 'Import Figma selection',
             tokens,
           }
@@ -780,7 +832,7 @@ const plugin = {
         source: 'illustrator',
         title: 'illustrator-vector',
         summary: `Sanitized SVG (${cleanSvg.length} chars)`,
-        fragmentHtml: `<figure data-doop-id="ai-vector" style="display:grid;place-items:center;padding:16px">${cleanSvg}</figure>`,
+        fragmentHtml: `<figure data-rosco-id="ai-vector" style="display:grid;place-items:center;padding:16px">${cleanSvg}</figure>`,
         intent: 'Import Illustrator vector SVG',
         tokens,
       }
@@ -819,7 +871,7 @@ const plugin = {
         busy = true
         rerender()
         void (async () => {
-          const tagHtml = `<doop-use data-doop-id="imp-${esc(compId)}" component="${esc(compId)}"></doop-use>`
+          const tagHtml = `<rosco-use data-rosco-id="imp-${esc(compId)}" component="${esc(compId)}"></rosco-use>`
           await commitImportedMarkup({
             name: `comp-${compId}`,
             fragmentHtml: tagHtml,
@@ -843,7 +895,7 @@ const plugin = {
         source: 'components',
         title: name,
         summary: `Flat HTML5 component (${clean.length} chars)`,
-        fragmentHtml: `<div data-doop-id="${esc(name.replace(/[^a-z0-9-]+/gi, '-').toLowerCase())}">${clean}</div>`,
+        fragmentHtml: `<div data-rosco-id="${esc(name.replace(/[^a-z0-9-]+/gi, '-').toLowerCase())}">${clean}</div>`,
         intent: `Import component ${name}`,
         tokens,
       }
@@ -884,7 +936,7 @@ const plugin = {
         const alt = assetAltDraft.trim() || file.filename.replace(/\.[^.]+$/, '')
         await commitImportedMarkup({
           name: file.filename.replace(/\.[^.]+$/, ''),
-          fragmentHtml: `<img data-doop-id="imported-asset" src="${esc(uploaded.path)}" alt="${esc(alt)}" style="max-width:100%;display:block" />`,
+          fragmentHtml: `<img data-rosco-id="imported-asset" src="${esc(uploaded.path)}" alt="${esc(alt)}" style="max-width:100%;display:block" />`,
           intent: `Upload asset ${file.filename}`,
           ctx,
           bridge,
@@ -926,6 +978,7 @@ const plugin = {
             name: current.title,
             fragmentHtml: current.fragmentHtml,
             fullHtml: current.fullHtml,
+            styles: current.styles,
             width: current.width,
             height: current.height,
             intent: current.intent,

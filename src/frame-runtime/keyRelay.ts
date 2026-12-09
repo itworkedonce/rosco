@@ -99,6 +99,6 @@ export function installKeyRelay(): void {
     if (ev.key !== 'Escape') return
     if (protoOn && ev.defaultPrevented) return // the design's own script took it
     if (editing) endEditFromFrame()
-    else parent.postMessage({ type: 'doop:esc' }, '*')
+    else parent.postMessage({ type: 'rosco:esc' }, '*')
   })
 }

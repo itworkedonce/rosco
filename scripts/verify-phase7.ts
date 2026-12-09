@@ -251,11 +251,11 @@ function assertStaticGuardrails(): void {
     assert.ok(settingsPage.includes(`'${tab}'`), `Expected ${tab} tab in Settings.tsx`)
   }
   assert.ok(
-    readRepoFile('src/lib/copilotSettings.ts').includes("COPILOT_SETTINGS_STORAGE_KEY = 'doop:local-copilot'"),
+    readRepoFile('src/lib/copilotSettings.ts').includes("COPILOT_SETTINGS_STORAGE_KEY = 'rosco:local-copilot'"),
     'Expected copilotSettings schema intact',
   )
   assert.ok(
-    readRepoFile('src/lib/agentSettings.ts').includes("AGENT_SETTINGS_STORAGE_KEY = 'doop:agent-settings'"),
+    readRepoFile('src/lib/agentSettings.ts').includes("AGENT_SETTINGS_STORAGE_KEY = 'rosco:agent-settings'"),
     'Expected agentSettings schema intact',
   )
   assert.ok(

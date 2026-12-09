@@ -61,9 +61,9 @@ function healthSummary(hook: WebhookRecord): { text: string; badgeClass: string 
   if (!hook.enabled) return { text: 'Off', badgeClass: '' }
   if (!hook.lastAt) return { text: 'No deliveries', badgeClass: '' }
   if (hook.failures > 0) {
-    return { text: `Failing (${hook.failures}×) · ${hook.lastError ?? 'error'}`, badgeClass: 'doop-badge-warn' }
+    return { text: `Failing (${hook.failures}×) · ${hook.lastError ?? 'error'}`, badgeClass: 'rosco-badge-warn' }
   }
-  return { text: `HTTP ${hook.lastStatus ?? 200}`, badgeClass: 'doop-badge-success' }
+  return { text: `HTTP ${hook.lastStatus ?? 200}`, badgeClass: 'rosco-badge-success' }
 }
 
 const plugin = {
@@ -74,23 +74,23 @@ const plugin = {
   category: 'developer' as const,
   zone: 'floating' as const,
   iconSvg: ICO_WEBHOOK,
-  description: 'Outbound HMAC-SHA256 webhook subscriptions (X-Doop-Signature) with secret rotation and test delivery.',
+  description: 'Outbound HMAC-SHA256 webhook subscriptions (X-Rosco-Signature) with secret rotation and test delivery.',
   panel() {
     const eventChecks = ALL_EVENTS.map((ev) => {
       const checked = selectedEvents.includes(ev)
       return (
-        `<label class="doop-row" style="font-size:10.5px;cursor:pointer">` +
+        `<label class="rosco-row" style="font-size:10.5px;cursor:pointer">` +
         `<input type="checkbox" data-wh-ev="${ev}" ${checked ? 'checked' : ''} />` +
-        `<span class="doop-mono">${ev}</span>` +
+        `<span class="rosco-mono">${ev}</span>` +
         `</label>`
       )
     }).join('')
 
     const secretBanner = revealedSecret
-      ? `<div class="doop-section" style="background:var(--brand-soft);padding:6px 8px;border-radius:6px">` +
+      ? `<div class="rosco-section" style="background:var(--brand-soft);padding:6px 8px;border-radius:6px">` +
         `<div style="font-weight:600;font-size:11px">Signing Secret (shown once)</div>` +
-        `<div class="doop-mono" style="font-size:10.5px;word-break:break-all;margin-top:2px">${esc(revealedSecret.secret)}</div>` +
-        `<div class="doop-muted" style="margin-top:2px">Header: X-Doop-Signature: sha256=HMAC_SHA256(secret, body)</div>` +
+        `<div class="rosco-mono" style="font-size:10.5px;word-break:break-all;margin-top:2px">${esc(revealedSecret.secret)}</div>` +
+        `<div class="rosco-muted" style="margin-top:2px">Header: X-Rosco-Signature: sha256=HMAC_SHA256(secret, body)</div>` +
         `</div>`
       : ''
 
@@ -98,18 +98,18 @@ const plugin = {
       .map((hook) => {
         const health = healthSummary(hook)
         return (
-          `<div class="doop-section" style="gap:4px">` +
-          `<div class="doop-row-between">` +
-          `<span class="doop-row" style="gap:5px;font-weight:600;font-size:11px"><span class="doop-ico">${ICO_WEBHOOK}</span>${esc(hostOf(hook.url))}</span>` +
-          `<span class="doop-badge ${health.badgeClass}">${esc(health.text)}</span>` +
+          `<div class="rosco-section" style="gap:4px">` +
+          `<div class="rosco-row-between">` +
+          `<span class="rosco-row" style="gap:5px;font-weight:600;font-size:11px"><span class="rosco-ico">${ICO_WEBHOOK}</span>${esc(hostOf(hook.url))}</span>` +
+          `<span class="rosco-badge ${health.badgeClass}">${esc(health.text)}</span>` +
           `</div>` +
-          `<div class="doop-mono doop-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(hook.url)}</div>` +
-          `<div class="doop-muted">${esc(hook.events.join(' · '))}</div>` +
-          `<div class="doop-row" style="flex-wrap:wrap;margin-top:4px">` +
-          `<button type="button" class="doop-btn doop-btn-sm" data-wh-test="${esc(hook.id)}"><span class="doop-ico">${ICO_SEND}</span>Test</button>` +
-          `<button type="button" class="doop-btn doop-btn-sm" data-wh-rotate="${esc(hook.id)}"><span class="doop-ico">${ICO_ROTATE}</span>Rotate</button>` +
-          `<button type="button" class="doop-btn doop-btn-sm" data-wh-toggle="${esc(hook.id)}">${hook.enabled ? 'Disable' : 'Enable'}</button>` +
-          `<button type="button" class="doop-btn doop-btn-danger doop-btn-sm" data-wh-del="${esc(hook.id)}"><span class="doop-ico">${ICO_TRASH}</span>Remove</button>` +
+          `<div class="rosco-mono rosco-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(hook.url)}</div>` +
+          `<div class="rosco-muted">${esc(hook.events.join(' · '))}</div>` +
+          `<div class="rosco-row" style="flex-wrap:wrap;margin-top:4px">` +
+          `<button type="button" class="rosco-btn rosco-btn-sm" data-wh-test="${esc(hook.id)}"><span class="rosco-ico">${ICO_SEND}</span>Test</button>` +
+          `<button type="button" class="rosco-btn rosco-btn-sm" data-wh-rotate="${esc(hook.id)}"><span class="rosco-ico">${ICO_ROTATE}</span>Rotate</button>` +
+          `<button type="button" class="rosco-btn rosco-btn-sm" data-wh-toggle="${esc(hook.id)}">${hook.enabled ? 'Disable' : 'Enable'}</button>` +
+          `<button type="button" class="rosco-btn rosco-btn-danger rosco-btn-sm" data-wh-del="${esc(hook.id)}"><span class="rosco-ico">${ICO_TRASH}</span>Remove</button>` +
           `</div>` +
           `</div>`
         )
@@ -119,20 +119,20 @@ const plugin = {
     return {
       title: 'Webhooks',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-section">` +
-        `<div class="doop-row">` +
-        `<input id="wh-url" type="url" class="doop-input" value="${esc(urlDraft)}" placeholder="https://hooks.example.com/doop" style="flex:1" />` +
-        `<button id="wh-add" type="button" class="doop-btn doop-btn-primary doop-btn-sm">Add</button>` +
+        `<div class="rosco-stack">` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-row">` +
+        `<input id="wh-url" type="url" class="rosco-input" value="${esc(urlDraft)}" placeholder="https://hooks.example.com/rosco" style="flex:1" />` +
+        `<button id="wh-add" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm">Add</button>` +
         `</div>` +
-        `<div class="doop-grid-2" style="margin-top:6px">${eventChecks}</div>` +
+        `<div class="rosco-grid-2" style="margin-top:6px">${eventChecks}</div>` +
         `</div>` +
         secretBanner +
-        (errorNote ? `<div class="doop-muted" style="color:var(--accent-ink)">${esc(errorNote)}</div>` : '') +
-        (statusNote ? `<div class="doop-muted" style="color:var(--success-ink)">${esc(statusNote)}</div>` : '') +
+        (errorNote ? `<div class="rosco-muted" style="color:var(--accent-ink)">${esc(errorNote)}</div>` : '') +
+        (statusNote ? `<div class="rosco-muted" style="color:var(--success-ink)">${esc(statusNote)}</div>` : '') +
         (loading && !loadedOnce
-          ? `<div class="doop-muted">Loading webhooks…</div>`
-          : listHtml || `<div class="doop-muted">No webhooks configured.</div>`) +
+          ? `<div class="rosco-muted">Loading webhooks…</div>`
+          : listHtml || `<div class="rosco-muted">No webhooks configured.</div>`) +
         `</div>`,
     }
   },

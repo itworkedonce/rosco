@@ -317,6 +317,7 @@ export function TokensSection() {
                     <div key={token.name} className="flex flex-col">
                       <div className="flex h-[27px] w-full items-center gap-1.5 rounded-row pr-1.5 pl-6 hover:bg-sub">
                         <Pressable
+                          layout="inline"
                           className="flex min-w-0 flex-1 items-center gap-2 text-left"
                           onClick={() => setOpen({ name: token.name })}
                         >
@@ -348,6 +349,7 @@ export function TokensSection() {
                         </Pressable>
                         {usage && usage.count > 0 && (
                           <Pressable
+                            layout="inline"
                             className="flex-none rounded-tag bg-paper-deep px-1.5 py-0.5 font-mono text-micro text-ink-soft hover:bg-brand/15 hover:text-ink"
                             title={`Used in ${usage.count} node${usage.count === 1 ? '' : 's'}`}
                             onClick={(e) => {
@@ -365,7 +367,7 @@ export function TokensSection() {
                             Used in {usage.count} node{usage.count === 1 ? '' : 's'}
                           </span>
                           {usage.targets.map((target, idx) => {
-                            const sel = target.nodeId ? `[data-doop-id="${target.nodeId}"]` : target.selector
+                            const sel = target.nodeId ? `[data-rosco-id="${target.nodeId}"]` : target.selector
                             return (
                               <Pressable
                                 key={`${target.artifactId}:${target.nodeId ?? target.selector ?? idx}`}

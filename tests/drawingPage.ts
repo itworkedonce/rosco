@@ -44,7 +44,7 @@ declare global {
 }
 
 interface HeldReplies {
-  /** the reply held back, e.g. `doop:move-hit-result` */
+  /** the reply held back, e.g. `rosco:move-hit-result` */
   type: string
   events: MessageEvent[]
   /** released: replies of the type go straight on */
@@ -169,7 +169,7 @@ export async function drag(from: [number, number], to: [number, number]) {
 }
 /** From now on the app gets no `type` reply from a frame until
  *  `window.releaseReplies()` hands them over. */
-export async function holdReplies(type: `doop:${string}-result`) {
+export async function holdReplies(type: `rosco:${string}-result`) {
   await page.evaluate((type) => {
     window.heldReplies = { type, events: [], open: false, delivered: 0 }
   }, type)
@@ -199,7 +199,7 @@ export async function seedFrames(frames: Frame[]) {
   )
 }
 
-export async function visibleDrawing(title: string, selector = '[data-doop-drawing]') {
+export async function visibleDrawing(title: string, selector = '[data-rosco-drawing]') {
   const handle = await page.waitForSelector(`iframe[title="${title}"]`)
   const iframe = (await handle!.contentFrame())!
   await iframe.waitForSelector(selector)

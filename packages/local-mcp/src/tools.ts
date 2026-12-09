@@ -161,6 +161,14 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           type: 'string',
           description: 'Short label summarizing this edit for one-click AI undo (e.g. "Create pricing scratchpad").',
         },
+        width: {
+          type: 'number',
+          description: 'Optional artboard width in pixels (e.g. 390 for iPhone, 1280 for desktop).',
+        },
+        height: {
+          type: 'number',
+          description: 'Optional artboard height in pixels (e.g. 844 for iPhone, 800 for desktop).',
+        },
       },
       required: ['artifactId', 'html', 'intent'],
       additionalProperties: false,
@@ -169,7 +177,11 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
       const artifactId = requireString(args, 'artifactId')
       const html = requireString(args, 'html')
       const intent = requireString(args, 'intent')
-      const result = await bridge.writeHtml(artifactId, html, intent)
+      const width =
+        typeof args.width === 'number' && Number.isFinite(args.width) && args.width > 0 ? args.width : undefined
+      const height =
+        typeof args.height === 'number' && Number.isFinite(args.height) && args.height > 0 ? args.height : undefined
+      const result = await bridge.writeHtml(artifactId, html, intent, width || height ? { width, height } : undefined)
       return jsonTextResult(result)
     },
   },
@@ -398,7 +410,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   patch_node: {
     name: 'patch_node',
     description:
-      'Apply a semantic DomPatchOp to a node identified by data-doop-id inside an artifact (supports update_styles, update_text, set_attr, insert_html, delete_node, set_position_mode).',
+      'Apply a semantic DomPatchOp to a node identified by data-rosco-id inside an artifact (supports update_styles, update_text, set_attr, insert_html, delete_node, set_position_mode).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -408,7 +420,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
         },
         nodeId: {
           type: 'string',
-          description: 'Target element data-doop-id value.',
+          description: 'Target element data-rosco-id value.',
         },
         action: {
           type: 'string',
@@ -455,7 +467,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   batch_patch: {
     name: 'batch_patch',
     description:
-      'Transactionally apply DOM operations (targeting data-doop-id) and/or clone_artboard / spatial position updates in a single atomic batch. Commits all file and .canvas/layout.json changes in one undo entry or rolls back cleanly.',
+      'Transactionally apply DOM operations (targeting data-rosco-id) and/or clone_artboard / spatial position updates in a single atomic batch. Commits all file and .canvas/layout.json changes in one undo entry or rolls back cleanly.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -481,7 +493,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
             type: 'object',
             properties: {
               op: { type: 'string', enum: ['patch', 'clone_artboard'] },
-              id: { type: 'string', description: 'Target element data-doop-id value (for DOM patch operations).' },
+              id: { type: 'string', description: 'Target element data-rosco-id value (for DOM patch operations).' },
               source: { type: 'string', description: 'Source artifact id for clone_artboard.' },
               target: { type: 'string', description: 'New target artifact id for clone_artboard.' },
               position: {
@@ -596,7 +608,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
 
   get_selection: {
     name: 'get_selection',
-    description: 'Return the currently selected frame(s) and data-doop-id node(s) from the live Semantic Canvas UI.',
+    description: 'Return the currently selected frame(s) and data-rosco-id node(s) from the live Semantic Canvas UI.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -736,13 +748,13 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   update_ui_theme: {
     name: 'update_ui_theme',
     description:
-      'Write or reset .canvas/ui-theme.css to customize the Doop Studio shell via [data-slot="..."] hooks and --ui-* CSS variables (live-reloaded over WebSocket).',
+      'Write or reset .canvas/ui-theme.css to customize the Rosco Studio shell via [data-slot="..."] hooks and --ui-* CSS variables (live-reloaded over WebSocket).',
     inputSchema: {
       type: 'object',
       properties: {
         css: {
           type: 'string',
-          description: 'CSS rules targeting Doop Studio [data-slot="..."] selectors and --ui-* custom properties.',
+          description: 'CSS rules targeting Rosco Studio [data-slot="..."] selectors and --ui-* custom properties.',
         },
         reset: {
           type: 'boolean',

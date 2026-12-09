@@ -46,7 +46,7 @@ async function leftBehind() {
   const def = createComponentFromHtml(canvas.id, { name: 'Badge', html: '<span class="b">New</span>' }, actor).component
   const page = actions.createFrame(
     canvas.id,
-    { name: 'Page', html: doc('<doop-use component="Badge"></doop-use>') },
+    { name: 'Page', html: doc('<rosco-use component="Badge"></rosco-use>') },
     actor,
   )!
   actions.setFrameApproval(page.id, true, { id: 'u', name: 'Reviewer' })
@@ -97,7 +97,7 @@ describe('instances left behind in the database', () => {
 
   it('are current when read while propagation is switched off too: the switch holds back the queue, not a read', async () => {
     const { canvas, page } = await leftBehind()
-    stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
+    stubEnv('ROSCO_DEFER_COMPONENT_PROPAGATION', 'true')
     await store.load(canvas.id)
     expect(store.getFrame(page.id)!.html).toContain('Fresh')
   })

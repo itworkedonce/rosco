@@ -6,7 +6,7 @@ import { requestAnimationFrame } from './timers'
    wider than the path's box was cut off. As in Figma the box stays the
    path's geometry and the stroke spills past it: the editor makes the
    iframe that many px larger on every side (asked for with
-   doop:bleed-want, set with doop:bleed) and the body sits inset by it.
+   rosco:bleed-want, set with rosco:bleed) and the body sits inset by it.
    Everything this runtime says or hears stays in the frame's own design
    px; only the browser's viewport APIs see the margin, through these. */
 
@@ -31,7 +31,7 @@ export function setBleed(px: number): void {
   if (!bleedSheet) return
   bleedSheet.replaceSync(
     bleed
-      ? 'html:root{overflow:hidden!important}html:root>body[data-doop-canvas-element]{position:fixed!important;' +
+      ? 'html:root{overflow:hidden!important}html:root>body[data-rosco-canvas-element]{position:fixed!important;' +
           'inset:' +
           bleed +
           'px!important;width:auto!important;height:auto!important;margin:0!important}'
@@ -50,12 +50,12 @@ const BLEED_MAX = 1024
 
 function neededBleed(): number {
   const body = document.body
-  if (!body || !body.hasAttribute('data-doop-canvas-element')) return 0
+  if (!body || !body.hasAttribute('data-rosco-canvas-element')) return 0
   const width = frameWidth()
   const height = frameHeight()
   let need = 0
   for (const shape of body.querySelectorAll<SVGGraphicsElement>('path,rect,circle,ellipse,line,polyline,polygon')) {
-    if (shape.closest('defs,clipPath,mask,symbol,pattern,marker,[data-doop-defs]')) continue
+    if (shape.closest('defs,clipPath,mask,symbol,pattern,marker,[data-rosco-defs]')) continue
     const cs = getComputedStyle(shape)
     if (cs.stroke === 'none' || cs.display === 'none') continue
     /* a circle of the stroke's width, through the shape's transform: how
@@ -84,7 +84,7 @@ function checkBleed(): void {
     const want = neededBleed()
     if (want === bleedWanted) return
     bleedWanted = want
-    parent.postMessage({ type: 'doop:bleed-want', px: want }, '*')
+    parent.postMessage({ type: 'rosco:bleed-want', px: want }, '*')
   })
 }
 

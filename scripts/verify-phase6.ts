@@ -350,8 +350,8 @@ async function main(): Promise<void> {
       req.on('data', (chunk: Buffer) => chunks.push(chunk))
       req.on('end', () => {
         webhookDeliveries.push({
-          signature: String(req.headers['x-doop-signature'] ?? ''),
-          event: String(req.headers['x-doop-event'] ?? ''),
+          signature: String(req.headers['x-rosco-signature'] ?? ''),
+          event: String(req.headers['x-rosco-event'] ?? ''),
           body: Buffer.concat(chunks).toString('utf8'),
         })
         res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -421,7 +421,7 @@ async function main(): Promise<void> {
     const autoPath = path.join(workspaceRoot, 'design-system', 'artifacts', 'auto-card.web.html')
     writeFileSync(
       autoPath,
-      '<!doctype html><html><body><div data-doop-id="acroot"><h1 data-doop-id="ach1">Auto Card</h1></div></body></html>',
+      '<!doctype html><html><body><div data-rosco-id="acroot"><h1 data-rosco-id="ach1">Auto Card</h1></div></body></html>',
       'utf8',
     )
     await wsRecorder.waitFor((e) => e.type === 'frame:created')
@@ -682,13 +682,13 @@ async function main(): Promise<void> {
     assert.equal(Buffer.from(await servedFont.arrayBuffer()).toString('utf8'), 'wOF2-mock-font-payload')
 
     const tokensCssAfterFont = readFileSync(path.join(workspaceRoot, 'design-system', 'tokens.css'), 'utf8')
-    assert.ok(tokensCssAfterFont.includes('/* @doop-fonts:start */'))
+    assert.ok(tokensCssAfterFont.includes('/* @rosco-fonts:start */'))
     assert.ok(tokensCssAfterFont.includes('@import url("https://fonts.googleapis.com/css2?'))
     assert.ok(tokensCssAfterFont.includes('@font-face'))
 
     const starterPreview = await (await fetch(`${srv1.baseUrl}/_preview/starter`)).text()
-    assert.ok(starterPreview.includes('data-doop-webfonts'), 'Expected Google Fonts link injected in /_preview')
-    assert.ok(starterPreview.includes('data-doop-fonts'), 'Expected custom @font-face style injected in /_preview')
+    assert.ok(starterPreview.includes('data-rosco-webfonts'), 'Expected Google Fonts link injected in /_preview')
+    assert.ok(starterPreview.includes('data-rosco-fonts'), 'Expected custom @font-face style injected in /_preview')
 
     // Token create + patch must preserve the managed font header block
     const tokenCreateRes = await requestJson<{ tokens: unknown[] }>(srv1.baseUrl, '/api/canvases/default/tokens', {
@@ -703,7 +703,7 @@ async function main(): Promise<void> {
     )
     assert.equal(tokenPatchRes.status, 200)
     const tokensCssAfterTokenEdit = readFileSync(path.join(workspaceRoot, 'design-system', 'tokens.css'), 'utf8')
-    assert.ok(tokensCssAfterTokenEdit.includes('/* @doop-fonts:start */'))
+    assert.ok(tokensCssAfterTokenEdit.includes('/* @rosco-fonts:start */'))
     assert.ok(tokensCssAfterTokenEdit.includes('--verify-accent: #2255ff;'))
 
     // 6c. Memory API (guidelines, history, references, decisions, proposals)
@@ -796,7 +796,7 @@ async function main(): Promise<void> {
     assert.ok(webhookDeliveries.length >= 1, 'Expected loopback webhook sink to receive delivery')
     const lastDelivery = webhookDeliveries[webhookDeliveries.length - 1]!
     const expectedSig = `sha256=${createHmac('sha256', rotated.data.secret).update(lastDelivery.body).digest('hex')}`
-    assert.equal(lastDelivery.signature, expectedSig, 'Expected valid HMAC-SHA256 X-Doop-Signature header')
+    assert.equal(lastDelivery.signature, expectedSig, 'Expected valid HMAC-SHA256 X-Rosco-Signature header')
 
     // 6f. Import Studio flow (/api/dom-trees + batchPatch + undo < 1ms)
     const importDomTreesRes = await requestJson<{
@@ -804,7 +804,7 @@ async function main(): Promise<void> {
     }>(srv1.baseUrl, '/api/dom-trees')
     assert.equal(importDomTreesRes.status, 200)
     const starterTargetId = importDomTreesRes.data.domTree.starter?.[0]?.id
-    assert.ok(starterTargetId, 'Expected root data-doop-id in starter domTree')
+    assert.ok(starterTargetId, 'Expected root data-rosco-id in starter domTree')
     const importBatch = await requestJson<{ ok: boolean; aiUndo: { count: number } }>(
       srv1.baseUrl,
       '/api/frames/starter/batch-patch',
@@ -927,7 +927,7 @@ async function main(): Promise<void> {
     assert.equal(typeof starterArt?.width, 'number')
     assert.equal(typeof starterArt?.height, 'number')
 
-    // 8b. Doop UI restoration checks: extractDomTree, reorder_node / duplicate_node + undo, TokenUsageIndex & token CRUD
+    // 8b. Rosco UI restoration checks: extractDomTree, reorder_node / duplicate_node + undo, TokenUsageIndex & token CRUD
     const domTreesRes = await requestJson<{
       domTree: Record<string, Array<{ id: string; tag: string; children?: Array<{ id: string; tag: string }> }>>
     }>(srv2.baseUrl, '/api/dom-trees')
@@ -1098,7 +1098,7 @@ async function main(): Promise<void> {
     )
     assert.equal(insertInstRes.status, 200)
     assert.ok(
-      insertInstRes.data.frame.html.includes(`data-doop-instance="${createdCompId}"`),
+      insertInstRes.data.frame.html.includes(`data-rosco-instance="${createdCompId}"`),
       'Expected inserted instance stamped in frame HTML',
     )
 

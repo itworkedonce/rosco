@@ -1,16 +1,16 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="Doop, the open-source alternative to Paper.design: a live canvas where Claude Code streams a pricing section while ChatGPT and Claude Code cursors move across the frames" width="100%">
+  <img src=".github/assets/banner.png" alt="Rosco, the open-source alternative to Paper.design: a live canvas where Claude Code streams a pricing section while ChatGPT and Claude Code cursors move across the frames" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/kgoedecke/doop/actions/workflows/ci.yml"><img src="https://github.com/kgoedecke/doop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/kgoedecke/rosco/actions/workflows/ci.yml"><img src="https://github.com/kgoedecke/rosco/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-111110" alt="License: AGPL-3.0"></a>
-  <a href="https://doop.design"><img src="https://img.shields.io/badge/cloud-doop.design-2743EE" alt="Doop Cloud"></a>
+  <a href="https://rosco.design"><img src="https://img.shields.io/badge/cloud-rosco.design-2743EE" alt="Rosco Cloud"></a>
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-111110" alt="PRs welcome"></a>
   <a href="https://discord.gg/EMvwFq6QAC"><img src="https://img.shields.io/badge/chat-Discord-5865F2" alt="Discord"></a>
 </p>
 
-**[Doop](https://doop.design/?utm_source=github) is the open-source alternative to [Paper.design](https://paper.design) — a multiplayer
+**[Rosco](https://rosco.design/?utm_source=github) is the open-source alternative to [Paper.design](https://paper.design) — a multiplayer
 design canvas for humans _and_ AI agents.** Every design lives on a shareable **Canvas**
 (`/c/<id>`) holding **Frames** — artboards that render real HTML in sandboxed iframes. People edit
 in the browser; AI agents edit through the built-in **MCP server**, streaming their designs in
@@ -18,20 +18,20 @@ live. Everyone sees everything as it happens: cursors, presence, frame edits, ag
 activity feed.
 
 Think of it as Claude Design for whichever agent you already use: **Claude Code, Codex, ChatGPT,
-Cursor, OpenCode** or any other MCP client designs on the same canvas, and the built-in Doop Agent
+Cursor, OpenCode** or any other MCP client designs on the same canvas, and the built-in Rosco Agent
 runs on **GPT, Claude, Gemini, DeepSeek, Kimi or Qwen** models
 ([every agent and model](#works-with-any-agent)).
 
 <p align="center">
-  <img src=".github/assets/canvas.png" alt="A Doop canvas with three frames for a travel app (landing hero, mobile itinerary and a booking card) and two collaborators' live cursors" width="100%">
+  <img src=".github/assets/canvas.png" alt="A Rosco canvas with three frames for a travel app (landing hero, mobile itinerary and a booking card) and two collaborators' live cursors" width="100%">
 </p>
 
 - **Design with agents, not prompts-and-refresh** — connect Claude Code (or any MCP client) once,
   then watch it sketch, stream and self-review designs on your canvas, next to your cursor.
-- **A built-in Doop Agent** — queue a card or @mention a role and it designs on its own, no client
+- **A built-in Rosco Agent** — queue a card or @mention a role and it designs on its own, no client
   to connect. Runs on the model account each user connects (a **ChatGPT subscription**, or an
   OpenAI, Claude, Gemini, DeepSeek, Kimi or OpenRouter key), or on the server's `ANTHROPIC_API_KEY` for as many
-  free tasks as `RESIDENT_TASK_LIMIT` grants (none by default) ([setup](#the-doop-agent)); the
+  free tasks as `RESIDENT_TASK_LIMIT` grants (none by default) ([setup](#the-rosco-agent)); the
   first-canvas welcome performance is scripted and runs without any of it.
 - **Pages within a canvas** — organize frames into named pages from the Layers panel. Add, rename,
   drag to reorder, or double-click to rename. Right-click for page actions, including copying
@@ -45,7 +45,7 @@ runs on **GPT, Claude, Gemini, DeepSeek, Kimi or Qwen** models
 - **Clickable prototypes** — wire elements to other frames (click, hover, press, key or delay;
   navigate, overlay, back, scroll or link, with transitions) in Prototype mode or straight in the
   HTML, then click through the flow with Play or share `/c/<id>/proto`. Agents use the same
-  `data-doop-*` attributes plus `get_prototype` / `set_prototype_start`.
+  `data-rosco-*` attributes plus `get_prototype` / `set_prototype_start`.
 - **A real canvas editor** — draw frames, shapes, pen paths and text, edit any element's fill,
   type and flex layout, snap to rulers and guides, zoom from 8% to 1600%
   ([the editor](#the-canvas-editor)).
@@ -61,7 +61,7 @@ runs on **GPT, Claude, Gemini, DeepSeek, Kimi or Qwen** models
 
 ## Works with any agent
 
-Doop isn't tied to one model vendor. Every agent below designs through the same MCP server, works
+Rosco isn't tied to one model vendor. Every agent below designs through the same MCP server, works
 as the person who connected it, and shows up live on the canvas with its own cursor, status and
 tasks. **Connect AI** in the top bar walks you through each one.
 
@@ -78,21 +78,21 @@ tasks. **Connect AI** in the top bar walks you through each one.
 | Cursor                                       | **Add to Cursor** in Connect AI                                                 |
 | OpenCode, VS Code Copilot, OpenClaw and more | Any MCP client, over OAuth or with an agent key ([setup](#connect-an-ai-agent)) |
 | Headless agents (n8n, Mastra, CI)            | An agent key as a bearer header ([setup](#headless-agents-agent-keys))          |
-| Any agent with a shell (the `doop` CLI)      | An agent key; frames as local files ([setup](#from-a-shell-the-doop-cli))       |
+| Any agent with a shell (the `rosco` CLI)     | An agent key; frames as local files ([setup](#from-a-shell-the-rosco-cli))      |
 
-No agent of your own? The built-in [Doop Agent](#the-doop-agent) runs on the model account you
+No agent of your own? The built-in [Rosco Agent](#the-rosco-agent) runs on the model account you
 connect: a ChatGPT subscription, or an OpenAI, Claude, Gemini, DeepSeek, Kimi or OpenRouter key.
 OpenRouter brings Qwen, GLM, MiniMax and more ([details](#past-the-free-tasks-connect-your-own-chatgpt)).
 
 ## Quickstart
 
 ```bash
-git clone https://github.com/kgoedecke/doop && cd doop
+git clone https://github.com/kgoedecke/rosco && cd rosco
 bun install
 bun run dev
 ```
 
-Doop builds and installs with [bun](https://bun.sh) (`bun.lock` is the only
+Rosco builds and installs with [bun](https://bun.sh) (`bun.lock` is the only
 lockfile); the server itself runs on Node.
 
 - Web app: **http://localhost:4300**
@@ -105,7 +105,7 @@ so Node must be on your `PATH` as well.
 Everything works with no configuration: data persists to an embedded Postgres (PGlite) in `data/pg`,
 and every optional integration (SMTP, stock photos, object storage, analytics) degrades gracefully
 until its variable in [.env.example](.env.example) is set ([the ones that matter](#environment-variables)).
-The built-in [Doop Agent](#the-doop-agent) runs once a user connects a model account in Settings
+The built-in [Rosco Agent](#the-rosco-agent) runs once a user connects a model account in Settings
 (or on the server's `ANTHROPIC_API_KEY` if you raise `RESIDENT_TASK_LIMIT`) — agents you connect
 yourself over MCP need no key.
 
@@ -118,13 +118,13 @@ BETTER_AUTH_SECRET=$(openssl rand -hex 32) docker compose up -d   # app + Postgr
 Production build without Docker: `bun run build && bun run start` (single server on :4400 serving
 everything). Set `DATABASE_URL` to use a real Postgres — same code path as PGlite.
 
-Prefer not to run anything? **[doop.design](https://doop.design)** is the hosted version.
+Prefer not to run anything? **[rosco.design](https://rosco.design)** is the hosted version.
 
-Once you sign in, Home is where you start: describe what you want and Doop makes a canvas with
-drafts queued for the Doop Agent, or pick up one of your canvases, workspaces and connected agents.
+Once you sign in, Home is where you start: describe what you want and Rosco makes a canvas with
+drafts queued for the Rosco Agent, or pick up one of your canvases, workspaces and connected agents.
 
 <p align="center">
-  <img src=".github/assets/home.png" alt="Doop's home: the agent prompt with suggestion chips over a gradient wave, the canvas grid, and a rail with workspaces and connected agents" width="100%">
+  <img src=".github/assets/home.png" alt="Rosco's home: the agent prompt with suggestion chips over a gradient wave, the canvas grid, and a rail with workspaces and connected agents" width="100%">
 </p>
 
 ## The canvas editor
@@ -173,7 +173,7 @@ layers of that frame, so agents read and edit them like any other markup.
   300%. The zoom menu has 50/100/200% presets and the rulers toggle.
 - **Panels** — the right side panel has **Agents**, **Comments**, **Activity** and **Memory** tabs;
   Layers and the side panel can be resized. Drag the divider between Pages and Layers to change
-  their split; arrow keys move it, Home and End reach its limits, and Doop remembers it per canvas.
+  their split; arrow keys move it, Home and End reach its limits, and Rosco remembers it per canvas.
   Pages starts compact until you resize it. ⌘. hides all UI.
 - **Themes** — Light, Dark or System under Settings → Appearance.
 - **Phones** — the canvas works on a phone: one-finger pan, pinch zoom, tap to comment, and bottom
@@ -202,14 +202,14 @@ frames show where an agent that has picked up a card is about to design.
 
 Comment on any element or anywhere on the canvas. The **Comments** tab lists the page's threads
 (open or resolved) with their replies. `@mention` an agent role in a comment or a reply (for example
-`@doop`) to queue a design card; the agent's answer comes back in the thread. People who miss a
+`@rosco`) to queue a design card; the agent's answer comes back in the thread. People who miss a
 comment get an email digest (opt out under Settings → Account), and canvases opened through a
 view-only or comment-only link show a badge and disable editing.
 
 The import source picker offers **Website** (one page, or discover a whole site and pick its pages),
 **Live app** (the [sync snippet](#design-sync-push-an-apps-live-screens-onto-a-canvas)), and
-**GitHub repo** (through the GitHub App or a fine-grained token: Doop reviews the repo's screens and
-components and queues cards for the Doop Agent to sketch them and extract the design system into a
+**GitHub repo** (through the GitHub App or a fine-grained token: Rosco reviews the repo's screens and
+components and queues cards for the Rosco Agent to sketch them and extract the design system into a
 style guide).
 Right-click a frame and choose **Export…** to download PNG, JPG or a vector PDF (of the frame, or of
 every selected frame as one PDF). **Export** in the top bar binds any frames of the page into one PDF. A progress toast tracks the
@@ -218,25 +218,25 @@ render; the desktop app opens its native save panel. Every frame also has a publ
 `og:image` or in docs.
 
 Figma, Canva and Photoshop (PSD) import and export are currently available in
-[Doop Cloud](https://doop.design) and not part of the open source.
+[Rosco Cloud](https://rosco.design) and not part of the open source.
 
 ## Integrations
 
-**Integrations** in the rail is where an account connects the outside tools Doop works with:
+**Integrations** in the rail is where an account connects the outside tools Rosco works with:
 
-| Integration | What it does                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Linear      | Read issues through MCP, or delegate an issue to Doop: it designs a canvas and reports the result back to Linear ([setup](docs/linear.md)) |
-| Slack       | Mention `@Doop` with a brief; it designs a canvas and posts the result in the thread ([setup](docs/slack.md))                              |
-| Meta Ads    | Pull ad creatives onto a canvas on a schedule with an [automation](#automations)                                                           |
+| Integration | What it does                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linear      | Read issues through MCP, or delegate an issue to Rosco: it designs a canvas and reports the result back to Linear ([setup](docs/linear.md)) |
+| Slack       | Mention `@Rosco` with a brief; it designs a canvas and posts the result in the thread ([setup](docs/slack.md))                              |
+| Meta Ads    | Pull ad creatives onto a canvas on a schedule with an [automation](#automations)                                                            |
 
 The Figma integration (import frames as editable HTML, export frames back to Figma) and the Canva
 integration (import designs as editable frames, send frames back with live text) are currently
-available in [Doop Cloud](https://doop.design) and not part of the open source. A self-hosted
+available in [Rosco Cloud](https://rosco.design) and not part of the open source. A self-hosted
 Integrations page shows Linear, Slack and Meta Ads.
 
 <p align="center">
-  <img src=".github/assets/integrations.png" alt="The Integrations page on Doop Cloud with cards for Figma, Canva, Linear, Slack and Meta Ads" width="100%">
+  <img src=".github/assets/integrations.png" alt="The Integrations page on Rosco Cloud with cards for Figma, Canva, Linear, Slack and Meta Ads" width="100%">
 </p>
 
 **Outbound webhooks** (Settings → Webhooks) POST a signed JSON event to your own URL when a
@@ -269,7 +269,7 @@ Agents can read `approvalStatus` (`draft`, `ready_for_dev`, `needs_review`) and
 `get_canvas({ canvas_id, approval_status: "ready_for_dev" })` to find approved
 screens, then re-read `get_frame` before implementing. Only `ready_for_dev` is
 current sign-off. Approval is set by people in the app, or by an agent when a person asks
-it to: `set_frame_approval({ frame_id, status: "ready_for_dev" | "draft" })` (MCP and the Doop
+it to: `set_frame_approval({ frame_id, status: "ready_for_dev" | "draft" })` (MCP and the Rosco
 Agent) records the approval in that person's name, with the agent shown as "via". An agent
 never approves unasked, and automation runs cannot approve. In **Automations**, choose
 **Designs are approved** to run a workflow when frames on a selected canvas become
@@ -305,17 +305,19 @@ Interactions are plain attributes on the element in the frame HTML, so they sync
 export with the frame, and agents write them with the same tools they design with:
 
 ```html
-<button data-doop-on="click" data-doop-action="navigate:<frameId>" data-doop-transition="push-left">Book stay</button>
+<button data-rosco-on="click" data-rosco-action="navigate:<frameId>" data-rosco-transition="push-left">
+  Book stay
+</button>
 ```
 
 Agents check their wiring with `get_prototype`, which flags links to missing frames, and set
-the start with `set_prototype_start`. Both the MCP server and the built-in Doop Agent have them.
+the start with `set_prototype_start`. Both the MCP server and the built-in Rosco Agent have them.
 The full attribute reference is in [`.context/specs/prototyping.md`](.context/specs/prototyping.md).
 
 ## iPhone and iPad app
 
-The SwiftUI iOS app lives in [`ios/`](ios/README.md). Open `ios/Doop.xcodeproj`
-in Xcode to run it against Doop Cloud or your own HTTPS server. It uses SwiftUI for the app interface and a native canvas that
+The SwiftUI iOS app lives in [`ios/`](ios/README.md). Open `ios/Rosco.xcodeproj`
+in Xcode to run it against Rosco Cloud or your own HTTPS server. It uses SwiftUI for the app interface and a native canvas that
 renders frames with the Blitz HTML/CSS engine (Rust, no WebKit), over the same REST API and WebSocket rooms. The app is in development;
 see the iOS README for validation status and remaining release requirements.
 
@@ -330,14 +332,14 @@ See the Android README for setup, tests and release signing.
 
 ## Connect Claude
 
-Choose **Connect AI → Claude → Add to Claude**. On hosted Doop, this opens Claude's
-connector form with Doop's name and server URL filled in. Confirm it, sign in to
-Doop, then start a new Claude chat and paste the canvas prompt from the dialog.
+Choose **Connect AI → Claude → Add to Claude**. On hosted Rosco, this opens Claude's
+connector form with Rosco's name and server URL filled in. Confirm it, sign in to
+Rosco, then start a new Claude chat and paste the canvas prompt from the dialog.
 No file download, terminal or API key needed.
 
-The updated Doop desktop app also offers **Add to Claude** for local and self-hosted
+The updated Rosco desktop app also offers **Add to Claude** for local and self-hosted
 servers: it opens Claude Desktop's extension installer directly, with your server
-URL filled in. Confirm the installation in Claude and approve the Doop sign-in.
+URL filled in. Confirm the installation in Claude and approve the Rosco sign-in.
 The online connector needs a publicly reachable HTTPS server; localhost connections
 use the desktop app. Manual extension installation remains available as a fallback.
 Build and installation details: [`claude-extension/`](claude-extension/README.md).
@@ -347,7 +349,7 @@ Build and installation details: [`claude-extension/`](claude-extension/README.md
 One command connects Claude Code (or any MCP client) to your canvas:
 
 ```bash
-claude mcp add --transport http doop http://localhost:4300/mcp
+claude mcp add --transport http rosco http://localhost:4300/mcp
 ```
 
 That triggers the standard MCP OAuth flow — a browser window opens, you approve, and from then on
@@ -362,23 +364,23 @@ the frame chip, the working strip, and the task in the Agents panel.
 
 ## Watch an agent design
 
-The first canvas after signup comes with a performance: the Doop Agent streams a welcome
+The first canvas after signup comes with a performance: the Rosco Agent streams a welcome
 design in while you watch — status in the working strip, a task in the panel, a pulsing border on
 the frame it's building.
 
 <p align="center">
-  <img src=".github/assets/agent-live.png" alt="The Doop Agent streaming a design into a frame, live — working status, agent task panel and pulsing frame border" width="100%">
+  <img src=".github/assets/agent-live.png" alt="The Rosco Agent streaming a design into a frame, live — working status, agent task panel and pulsing frame border" width="100%">
 </p>
 
 That welcome performance is **scripted** (`server/demo.ts`) — a pre-authored frame replayed through
-the same machinery real agents use, so it runs with no configuration at all. The Doop Agent proper
+the same machinery real agents use, so it runs with no configuration at all. The Rosco Agent proper
 needs a key.
 
-## The Doop Agent
+## The Rosco Agent
 
-Doop ships a built-in design team that lives in the server and picks work up on its own: queue a
+Rosco ships a built-in design team that lives in the server and picks work up on its own: queue a
 board card, `@mention` a role in a comment, or post task feedback over the API, and it runs
-without a human in the loop. Roles (Doop builds; specialists own one pass each — UX, copy, brand,
+without a human in the loop. Roles (Rosco builds; specialists own one pass each — UX, copy, brand,
 accessibility) are defined in [`shared/agents.ts`](shared/agents.ts), and a card can be routed
 through several in order.
 
@@ -396,7 +398,7 @@ The free tier can run on **Azure OpenAI** instead — useful when your organisat
 compliance rules live there:
 
 ```bash
-DOOP_AGENT_PROVIDER=azure
+ROSCO_AGENT_PROVIDER=azure
 AZURE_OPENAI_ENDPOINT=https://my-resource.openai.azure.com
 AZURE_OPENAI_API_KEY=...
 AZURE_OPENAI_DEPLOYMENT=my-deployment
@@ -407,7 +409,7 @@ The distiller stays on `ANTHROPIC_API_KEY` either way and quietly turns off with
 ### Past the free tasks: connect your own ChatGPT
 
 When a user's `RESIDENT_TASK_LIMIT` free tasks are gone, they don't lose the agent — they connect a
-model account and the Doop Agent keeps running on it. **A connected account takes over immediately**,
+model account and the Rosco Agent keeps running on it. **A connected account takes over immediately**,
 from the very next task: the free tier is a trial that gets people here, not a balance to spend down
 first, and connecting stops costing the server anything from that moment. The connection is
 account-level, so it lives at **/settings** (Home → Settings); the free-tier wall links there rather
@@ -434,12 +436,12 @@ the operator or the desktop app provides them:
 - **Kimi Code plan** — a Kimi membership (Plus and up) through a key from the Kimi Code console,
   billed to the membership rather than per token. Its own endpoint (`KIMI_CODE_CHAT_URL`,
   `api.kimi.ai/coding/v1` overseas) and ids (`k3.1-pro`, `k3.1-pro-highspeed`, `k3`); requests
-  name Doop in their `User-Agent`, as Kimi Code's terms ask of every third-party tool.
+  name Rosco in their `User-Agent`, as Kimi Code's terms ask of every third-party tool.
 - **Gemini cloud pilot** — an operator-managed prototype running the official Gemini CLI in an
   isolated worker using Google sign-in. Disabled by default; see the
   [pilot setup and verification guide](docs/gemini-cloud-pilot.md).
 - **Claude API key** — pay-as-you-go on the user's own Anthropic account.
-- **Claude Plan (desktop app)** — the Doop desktop app runs the Doop Agent through the user's own
+- **Claude Plan (desktop app)** — the Rosco desktop app runs the Rosco Agent through the user's own
   local Claude Code login (`claude -p`), with a per-run scoped MCP token. Once switched on it takes
   precedence over connected accounts while the app is online. Setup: [`desktop/README.md`](desktop/README.md#local-claude-cli).
 
@@ -464,23 +466,23 @@ Either way the user picks their **model tier** in Settings from that provider's 
 OpenAI, `gpt-6.2-astra` (the flagship, priciest; on a ChatGPT subscription it runs on supported
 plans, and Enterprise and Edu admins switch it on), `gpt-6.2-sol` (the default workhorse),
 `gpt-6.1-terra` (fast and efficient) or `gpt-6-luna` (cheapest and fastest). They are paying for it, so the choice is theirs;
-`DOOP_AGENT_OPENAI_MODEL`, `DOOP_AGENT_OPENROUTER_MODEL`, `DOOP_AGENT_GEMINI_MODEL`,
-`DOOP_AGENT_DEEPSEEK_MODEL`, `DOOP_AGENT_KIMI_MODEL` and `DOOP_AGENT_KIMI_CODE_MODEL` only set the default they start on. Note that
+`ROSCO_AGENT_OPENAI_MODEL`, `ROSCO_AGENT_OPENROUTER_MODEL`, `ROSCO_AGENT_GEMINI_MODEL`,
+`ROSCO_AGENT_DEEPSEEK_MODEL`, `ROSCO_AGENT_KIMI_MODEL` and `ROSCO_AGENT_KIMI_CODE_MODEL` only set the default they start on. Note that
 `gpt-5.4` and `gpt-5.4-mini` retire from ChatGPT-authenticated Codex on **31 August 2026**, so
 pinning a 5.4 id via that env var will break the subscription path after that date.
 
 OpenAI registers no redirect URI for a hosted app, so connecting ChatGPT takes one of three shapes
-and Doop picks the cheapest one available:
+and Rosco picks the cheapest one available:
 
-| Where Doop runs                              | Flow                                         | What the user does                                            |
-| -------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------- |
-| Same machine as the browser (dev, self-host) | Loopback catch — Doop holds `127.0.0.1:1455` | Approve in the OpenAI tab. Nothing to copy, no setup          |
-| Hosted (doop.design)                         | Device code (`/api/accounts/deviceauth/*`)   | Type a short code at `auth.openai.com/codex/device`           |
-| Device codes disallowed                      | Browser redirect + paste                     | Paste the dead `localhost:1455` page's address back into Doop |
+| Where Rosco runs                             | Flow                                          | What the user does                                             |
+| -------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------- |
+| Same machine as the browser (dev, self-host) | Loopback catch — Rosco holds `127.0.0.1:1455` | Approve in the OpenAI tab. Nothing to copy, no setup           |
+| Hosted (rosco.design)                        | Device code (`/api/accounts/deviceauth/*`)    | Type a short code at `auth.openai.com/codex/device`            |
+| Device codes disallowed                      | Browser redirect + paste                      | Paste the dead `localhost:1455` page's address back into Rosco |
 
 The device flow needs **device code authorization** switched on in ChatGPT → Settings → Security
 (workspace members need an admin to allow it) — that is why the loopback flow, which needs no
-setting at all, stays the default when Doop is local. All three end at the same server-side PKCE
+setting at all, stays the default when Rosco is local. All three end at the same server-side PKCE
 exchange.
 
 > **Before you turn this on for real users:** driving a ChatGPT subscription from a third-party
@@ -494,37 +496,37 @@ Anthropic-shaped loop and OpenAI's Responses API lives in
 [`server/openaiAgent.ts`](server/openaiAgent.ts); which credential a run gets is decided in
 [`server/agentModel.ts`](server/agentModel.ts).
 
-**With no server key and no connected account** the Doop Agent is off, and it fails quietly by
+**With no server key and no connected account** the Rosco Agent is off, and it fails quietly by
 design — queued cards and `@mentions` simply wait for some agent to claim them. The startup banner
 tells you which state you're in.
 
 **All of this is separate from connecting your own agent.** Claude Code and any other MCP client
 authenticate over OAuth and drive the canvas from outside, on your own subscription — never metered.
-Three paths, same canvas: the Doop Agent on our key (free tier), the Doop Agent on your key, or your
+Three paths, same canvas: the Rosco Agent on our key (free tier), the Rosco Agent on your key, or your
 own agent over MCP.
 
-| Variable                        | Default                    | What it does                                                                         |
-| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------ |
-| `DOOP_AGENT_PROVIDER`           | `anthropic`                | What the free tier runs on: `anthropic` \| `azure`                                   |
-| `ANTHROPIC_API_KEY`             | _unset_                    | Pays for the free Doop Agent tier (default provider) and the distiller               |
-| `AZURE_OPENAI_ENDPOINT`         | _unset_                    | The free tier's Azure OpenAI resource, when `DOOP_AGENT_PROVIDER=azure`              |
-| `AZURE_OPENAI_API_KEY`          | _unset_                    | A key of that resource                                                               |
-| `AZURE_OPENAI_DEPLOYMENT`       | _unset_                    | The deployment the free tier runs on                                                 |
-| `AZURE_OPENAI_API_VERSION`      | _unset_                    | Pins an `api-version` query parameter; the v1 surface needs none                     |
-| `AZURE_OPENAI_REASONING_EFFORT` | _unset_                    | Reasoning effort on Azure runs; unset sends none (non-reasoning-safe)                |
-| `RESIDENT_TASK_LIMIT`           | `0`                        | Free Doop Agent tasks per account; `0` means a connected account from the first task |
-| `DOOP_AGENT_MODEL`              | `claude-opus-5-5`          | Model for the Doop Agent on the server's Anthropic key                               |
-| `DOOP_AGENT_OPENAI_MODEL`       | `gpt-6.2-sol`              | Default tier on a user's account; each user can pick another in Settings             |
-| `DOOP_AGENT_OPENAI_EFFORT`      | `medium`                   | Default reasoning effort on a user's OpenAI account; each user can pick low–xhigh    |
-| `DOOP_AGENT_OPENROUTER_MODEL`   | `moonshotai/kimi-k3.1-pro` | Default model on a connected OpenRouter key                                          |
-| `DOOP_AGENT_GEMINI_MODEL`       | `gemini-4-hydrogen`        | Default model on a connected Gemini key                                              |
-| `DOOP_AGENT_DEEPSEEK_MODEL`     | `deepseek-flash`           | Default model on a connected DeepSeek key                                            |
-| `DOOP_AGENT_KIMI_MODEL`         | `kimi-k3.1-pro`            | Default model on a connected Kimi key                                                |
-| `DOOP_AGENT_KIMI_CODE_MODEL`    | `k3.1-pro`                 | Default model on a connected Kimi Code plan                                          |
-| `CHATGPT_CONNECT_DISABLED`      | _unset_                    | `1` hides the ChatGPT flow, leaving the API-key path                                 |
-| `DOOP_DISTILL_MODEL`            | `claude-haiku-5-5`         | Model for the guideline distiller                                                    |
+| Variable                        | Default                    | What it does                                                                          |
+| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------- |
+| `ROSCO_AGENT_PROVIDER`          | `anthropic`                | What the free tier runs on: `anthropic` \| `azure`                                    |
+| `ANTHROPIC_API_KEY`             | _unset_                    | Pays for the free Rosco Agent tier (default provider) and the distiller               |
+| `AZURE_OPENAI_ENDPOINT`         | _unset_                    | The free tier's Azure OpenAI resource, when `ROSCO_AGENT_PROVIDER=azure`              |
+| `AZURE_OPENAI_API_KEY`          | _unset_                    | A key of that resource                                                                |
+| `AZURE_OPENAI_DEPLOYMENT`       | _unset_                    | The deployment the free tier runs on                                                  |
+| `AZURE_OPENAI_API_VERSION`      | _unset_                    | Pins an `api-version` query parameter; the v1 surface needs none                      |
+| `AZURE_OPENAI_REASONING_EFFORT` | _unset_                    | Reasoning effort on Azure runs; unset sends none (non-reasoning-safe)                 |
+| `RESIDENT_TASK_LIMIT`           | `0`                        | Free Rosco Agent tasks per account; `0` means a connected account from the first task |
+| `ROSCO_AGENT_MODEL`             | `claude-opus-5-5`          | Model for the Rosco Agent on the server's Anthropic key                               |
+| `ROSCO_AGENT_OPENAI_MODEL`      | `gpt-6.2-sol`              | Default tier on a user's account; each user can pick another in Settings              |
+| `ROSCO_AGENT_OPENAI_EFFORT`     | `medium`                   | Default reasoning effort on a user's OpenAI account; each user can pick low–xhigh     |
+| `ROSCO_AGENT_OPENROUTER_MODEL`  | `moonshotai/kimi-k3.1-pro` | Default model on a connected OpenRouter key                                           |
+| `ROSCO_AGENT_GEMINI_MODEL`      | `gemini-4-hydrogen`        | Default model on a connected Gemini key                                               |
+| `ROSCO_AGENT_DEEPSEEK_MODEL`    | `deepseek-flash`           | Default model on a connected DeepSeek key                                             |
+| `ROSCO_AGENT_KIMI_MODEL`        | `kimi-k3.1-pro`            | Default model on a connected Kimi key                                                 |
+| `ROSCO_AGENT_KIMI_CODE_MODEL`   | `k3.1-pro`                 | Default model on a connected Kimi Code plan                                           |
+| `CHATGPT_CONNECT_DISABLED`      | _unset_                    | `1` hides the ChatGPT flow, leaving the API-key path                                  |
+| `ROSCO_DISTILL_MODEL`           | `claude-haiku-5-5`         | Model for the guideline distiller                                                     |
 
-`RESIDENT_TASK_LIMIT` is the free-tier meter. By default it is `0`: the Doop Agent only runs once
+`RESIDENT_TASK_LIMIT` is the free-tier meter. By default it is `0`: the Rosco Agent only runs once
 the user connects a model account (any of the kinds above) — a connected
 account is never metered. Connecting your own MCP agent does not lift the meter: it runs on your
 model when _it_ designs, but resident tasks still bill a credential. Set the limit above 0 to
@@ -538,7 +540,7 @@ The web app requires an account (better-auth, email/password — open signup). Y
 name is your identity everywhere: cursors, presence, the activity feed, and feedback
 attribution are all server-authoritative from the session, and the WebSocket rejects
 unauthenticated joins. **Canvases are private by default**, Figma-style: only the owner
-and people they invite (Share → invite by email, existing doop accounts) can open one.
+and people they invite (Share → invite by email, existing rosco accounts) can open one.
 The Share modal also sets what anyone with the link gets: nothing (invite-only, the
 default), **view**, **comment** or **edit**. From the same modal an owner can file the canvas
 in a workspace or list it in the **Community** gallery (`/community`), where signed-in people
@@ -579,7 +581,7 @@ address), file canvases in it from the Share modal or the canvas menu ("Move to 
 and manage people, roles (owner / admin / member) and billing at `/w/<id>`. Agents see workspace
 canvases in `list_canvases` and can create into one with `create_canvas`'s `workspace_id`.
 
-Workspaces are the paid part of doop on a hosted deployment. Plans (see `shared/billing.ts`):
+Workspaces are the paid part of rosco on a hosted deployment. Plans (see `shared/billing.ts`):
 
 | Plan       | Price                                     | What it is                                                         |
 | ---------- | ----------------------------------------- | ------------------------------------------------------------------ |
@@ -664,7 +666,7 @@ Same shape as Google. Register an OAuth app under
 [GitHub developer settings](https://github.com/settings/developers) with
 `<BETTER_AUTH_URL>/api/auth/callback/github` as the authorization callback URL, generate a
 client secret, and set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` together. It is a
-separate app from the `GITHUB_APP_*` GitHub App that imports repositories. Doop takes the
+separate app from the `GITHUB_APP_*` GitHub App that imports repositories. Rosco takes the
 account's primary GitHub address (the `user:email` scope), not the one shown on the public
 profile, and links to an existing account when GitHub has verified that address. Everything
 else (allowlist, admin promotion) follows the SSO rules above.
@@ -687,7 +689,7 @@ above. Apple's "Hide My Email" addresses are on `privaterelay.appleid.com`, whic
 ## Agent auth (MCP OAuth)
 
 The `/mcp` endpoint requires OAuth. Adding the server in Claude Code / Codex triggers
-the standard MCP OAuth flow: a browser window opens, you sign in to Doop and approve,
+the standard MCP OAuth flow: a browser window opens, you sign in to Rosco and approve,
 and the client stores a bearer token. Every tool call then carries your identity —
 agent tasks show "for ⟨you⟩" in the Agents panel, and presence tooltips name the owner.
 Unauthenticated calls get a 401 whose `WWW-Authenticate` header points at
@@ -699,7 +701,7 @@ agents get a 403 even with a valid one.
 
 The endpoint takes `POST` only and answers with plain JSON rather than an SSE stream, which is what
 ChatGPT needs. Tool results also carry `structuredContent` for an inline frame-preview card
-(`ui://doop/frame-preview-2.html`) in clients that render MCP Apps, such as ChatGPT.
+(`ui://rosco/frame-preview-2.html`) in clients that render MCP Apps, such as ChatGPT.
 
 In production also set `BETTER_AUTH_URL` to the public origin — OAuth URLs are built on it.
 
@@ -713,15 +715,15 @@ Any container host works; Railway/Fly are the least friction:
    the PGlite fallback is embedded/single-process and only suits a single instance with a
    persistent volume mounted at `/app/data`.
 3. Set `BETTER_AUTH_SECRET` (long random string) and `BETTER_AUTH_URL` (the public origin,
-   e.g. `https://doop.example.com`). Extra allowed origins: `TRUSTED_ORIGINS` (comma-separated).
+   e.g. `https://rosco.example.com`). Extra allowed origins: `TRUSTED_ORIGINS` (comma-separated).
 4. Health check: `GET /healthz`. The server trusts one proxy hop (`trust proxy`), so
    TLS termination at the platform edge works out of the box.
 
 Local sanity check of the exact production image:
 
 ```bash
-docker build -t doop .
-docker run -p 4400:4400 -e BETTER_AUTH_URL=http://localhost:4400 -e BETTER_AUTH_SECRET=dev-only doop
+docker build -t rosco .
+docker run -p 4400:4400 -e BETTER_AUTH_URL=http://localhost:4400 -e BETTER_AUTH_SECRET=dev-only rosco
 ```
 
 ### Environment variables
@@ -742,8 +744,8 @@ This is the short list a self-hoster usually touches:
 | Sign-in            | `OIDC_*`, `GOOGLE_*`, `MICROSOFT_*`, `APPLE_*`, `SIGNUP_EMAIL_DOMAINS`, `ADMIN_EMAILS` ([Accounts](#accounts))                                                       | Email/password only, open signup                                                   |
 | Email              | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `EMAIL_FROM`, `REQUIRE_EMAIL_VERIFICATION`                                                        | Emails print to the server log; no verification                                    |
 | Object storage     | `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `ENDPOINT`, `REGION` (any S3-compatible store)                                                                       | Uploaded assets stored under `data/assets`                                         |
-| Doop Agent         | `ANTHROPIC_API_KEY`, `RESIDENT_TASK_LIMIT`, `DOOP_AGENT_*`, `AZURE_OPENAI_*` ([The Doop Agent](#the-doop-agent))                                                     | Runs only on accounts users connect                                                |
-| Image generation   | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ARK_API_KEY` (Seedream), `DOOP_IMAGE_MODEL`                                                                                     | Runs only on accounts users connect; Seedream off                                  |
+| Rosco Agent        | `ANTHROPIC_API_KEY`, `RESIDENT_TASK_LIMIT`, `ROSCO_AGENT_*`, `AZURE_OPENAI_*` ([The Rosco Agent](#the-rosco-agent))                                                  | Runs only on accounts users connect                                                |
+| Image generation   | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ARK_API_KEY` (Seedream), `ROSCO_IMAGE_MODEL`                                                                                    | Runs only on accounts users connect; Seedream off                                  |
 | Agent search tools | `PEXELS_API_KEY` (photos), `BRANDFETCH_CLIENT_ID` (logos), `BACKGROUNDS_ORIGIN`, `CONTEXT_DEV_API_KEY`                                                               | No photo search; open-source and favicon logos; local Chromium                     |
 | Screenshots        | `CHROME_PATH`, `CHROME_NO_SANDBOX` (the Docker image sets both up)                                                                                                   | Auto-detected Chrome/Chromium                                                      |
 | Integrations       | `META_APP_ID`/`_SECRET`, `LINEAR_*` ([setup](docs/linear.md)), `SLACK_*` ([setup](docs/slack.md)), `GITHUB_APP_*`                                                    | That integration is unavailable; GitHub import uses a personal token               |
@@ -751,8 +753,8 @@ This is the short list a self-hoster usually touches:
 | Rate limits        | `MCP_UPLOADS_PER_MIN`, `MCP_SEARCHES_PER_MIN`, `MCP_GENERATIONS_PER_MIN`, `MCP_IMPORTS_PER_MIN`, `SYNC_INGESTS_PER_MIN`, `PREVIEW_RENDERS_PER_MIN`, `SYNC_FREEZE_MS` | Defaults sized for the hosted service; requests over a cap get `429`               |
 | Webhooks           | `WEBHOOK_ALLOW_PRIVATE_URLS` ([webhooks](docs/webhooks.md))                                                                                                          | Webhook URLs on private networks are refused                                       |
 | Analytics          | `VITE_POSTHOG_KEY` (build time: a Docker build `ARG`), `POSTHOG_KEY`, `POSTHOG_*_HOST`                                                                               | No analytics; when set, the browser reports through the same-origin `/relay` proxy |
-| iOS push           | `DOOP_APNS_TEAM_ID`, `DOOP_APNS_KEY_ID`, `DOOP_APNS_PRIVATE_KEY`, `DOOP_APNS_BUNDLE_ID`                                                                              | No Live Activity pushes; the app polls                                             |
-| Gemini cloud pilot | `DOOP_GEMINI_CLOUD_WORKERS` ([pilot guide](docs/gemini-cloud-pilot.md))                                                                                              | Off                                                                                |
+| iOS push           | `ROSCO_APNS_TEAM_ID`, `ROSCO_APNS_KEY_ID`, `ROSCO_APNS_PRIVATE_KEY`, `ROSCO_APNS_BUNDLE_ID`                                                                          | No Live Activity pushes; the app polls                                             |
+| Gemini cloud pilot | `ROSCO_GEMINI_CLOUD_WORKERS` ([pilot guide](docs/gemini-cloud-pilot.md))                                                                                             | Off                                                                                |
 
 ## Connect an AI agent
 
@@ -765,35 +767,35 @@ http://localhost:4300/mcp
 Claude Code:
 
 ```bash
-claude mcp add --transport http doop http://localhost:4300/mcp
+claude mcp add --transport http rosco http://localhost:4300/mcp
 ```
 
 Codex:
 
 ```bash
-codex mcp add doop --url http://localhost:4300/mcp
-codex mcp login doop   # approve in the browser
+codex mcp add rosco --url http://localhost:4300/mcp
+codex mcp login rosco   # approve in the browser
 ```
 
-In the Doop desktop app, **Connect AI → Codex → Add to Codex** writes the entry into
+In the Rosco desktop app, **Connect AI → Codex → Add to Codex** writes the entry into
 `~/.codex/config.toml` for you (CLI and the Codex tab of the ChatGPT desktop app). Connect AI also
-has one-click **Add to Claude** and **Add to Cursor**. ChatGPT needs Doop on a public HTTPS address
+has one-click **Add to Claude** and **Add to Cursor**. ChatGPT needs Rosco on a public HTTPS address
 (or an OpenAI Secure MCP Tunnel); it cannot reach `localhost`.
 
 Generic MCP config:
 
 ```json
-{ "mcpServers": { "doop": { "type": "http", "url": "http://localhost:4300/mcp" } } }
+{ "mcpServers": { "rosco": { "type": "http", "url": "http://localhost:4300/mcp" } } }
 ```
 
-OpenCode takes Doop as a remote MCP server in `opencode.json`. An
+OpenCode takes Rosco as a remote MCP server in `opencode.json`. An
 [agent key](#headless-agents-agent-keys) in the header skips the browser sign-in:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "doop": {
+    "rosco": {
       "type": "remote",
       "url": "http://localhost:4300/mcp",
       "headers": { "Authorization": "Bearer dpk_…" }
@@ -813,7 +815,7 @@ in Settings cuts the agent off immediately.
 ```json
 {
   "mcpServers": {
-    "doop": {
+    "rosco": {
       "type": "http",
       "url": "http://localhost:4300/mcp",
       "headers": { "Authorization": "Bearer dpk_…" }
@@ -833,40 +835,40 @@ Then tell the agent something like:
 Screenshots render in your system Chrome/Chromium via `puppeteer-core` (set `CHROME_PATH` if it isn't
 auto-detected). Humans can hit the same renderer at `GET /api/frames/:id/screenshot.png?scale=2`.
 For website viewing/imports, setting `CONTEXT_DEV_API_KEY` makes Context.dev acquire the rendered
-HTML while Doop still sanitizes it and renders the preview locally; without the key, Doop navigates
+HTML while Rosco still sanitizes it and renders the preview locally; without the key, Rosco navigates
 to the public page directly in Chromium.
 
-### From a shell: the doop CLI
+### From a shell: the rosco CLI
 
 An agent that has a shell (Claude Code, Codex, Cursor) or a CI job can work on a canvas without MCP,
-through the `doop` CLI: frames and components are local files it edits with its own tools, and
+through the `rosco` CLI: frames and components are local files it edits with its own tools, and
 screenshots and exports are written to disk. It is one dependency-free file, on npm as
-`@doop-design/cli`. It signs in through the browser, or with an agent key in CI.
+`@rosco-design/cli`. It signs in through the browser, or with an agent key in CI.
 
 ```bash
-npm install -g @doop-design/cli        # or bun add -g, pnpm add -g; npx @doop-design/cli runs it uninstalled
-export DOOP_SERVER=http://localhost:4300
-doop login                             # approve in the browser; in CI set DOOP_API_KEY to an agent key
+npm install -g @rosco-design/cli        # or bun add -g, pnpm add -g; npx @rosco-design/cli runs it uninstalled
+export ROSCO_SERVER=http://localhost:4300
+rosco login                             # approve in the browser; in CI set ROSCO_API_KEY to an agent key
 
-doop link --create "Onboarding v2"     # or an existing canvas: its id, name or URL
-doop pull                              # frames -> designs/*.html
-doop push                              # changed files -> the canvas, live
-doop screenshot designs/hero.html      # prints the path of a PNG
-doop wait                              # blocks until a person leaves feedback
+rosco link --create "Onboarding v2"     # or an existing canvas: its id, name or URL
+rosco pull                              # frames -> designs/*.html
+rosco push                              # changed files -> the canvas, live
+rosco screenshot designs/hero.html      # prints the path of a PNG
+rosco wait                              # blocks until a person leaves feedback
 ```
 
-A server also serves the CLI it was built with at `/cli/doop.mjs`, for when no registry is reachable.
+A server also serves the CLI it was built with at `/cli/rosco.mjs`, for when no registry is reachable.
 
-`doop init` tells the coding agents in a repository about it. Commands, conflicts, components, CI
+`rosco init` tells the coding agents in a repository about it. Commands, conflicts, components, CI
 use and the HTTP endpoints underneath are in [docs/cli.md](docs/cli.md).
 
 ### Design sync: push an app's live screens onto a canvas
 
-Server-side import can't reach apps behind SSO or a VPN. The **doop-sync snippet** flips the capture
+Server-side import can't reach apps behind SSO or a VPN. The **rosco-sync snippet** flips the capture
 to the user's browser: mint a write-only key under a canvas's **Import → Live app**, drop one tag into the app —
 
 ```html
-<script async src="https://your-doop-origin/doop-sync.js?key=dk_…"></script>
+<script async src="https://your-rosco-origin/rosco-sync.js?key=dk_…"></script>
 ```
 
 — and every distinct screen people visit lands on that canvas as a frame (one row per app), imported
@@ -877,8 +879,8 @@ normalized (`/orders/8231` → `/orders/:id`) so each screen maps to one
 frame; captures are serialized from the CSSOM (so styled-components/emotion output survives), and
 same-origin webfonts and small images are inlined as data: URIs — fonts require CORS inside the
 sandboxed frame, and intranet URLs would never render for viewers outside the network. Scripts are
-stripped client- and server-side, input values are always dropped, and anything marked `data-doop-mask`
-is redacted before upload (`data-doop-sync-ignore` excludes an element entirely). The key is the whole
+stripped client- and server-side, input values are always dropped, and anything marked `data-rosco-mask`
+is redacted before upload (`data-rosco-sync-ignore` excludes an element entirely). The key is the whole
 credential: it can only write frames to its one canvas, so revoking it under Import → Live app cuts the
 app off instantly. Endpoint: `POST /ingest/<key>` (CORS-open, no cookies).
 
@@ -912,9 +914,9 @@ Steering happens at three layers (the same architecture paper.design uses, plus 
    Other results remind an agent to read canvas style guides it hasn't opened, to announce itself
    with `set_status`, and point out HTML that arrived escaped; open human feedback rides along too.
 
-`get_guide` has one topic, `doop-instructions`, covering human feedback, the design brief, images,
+`get_guide` has one topic, `rosco-instructions`, covering human feedback, the design brief, images,
 style guides and memory, redesigns, prototypes and exporting; extensions such as Linear add their
-own lines. The built-in Doop Agent gets the same text in its system prompt and most of the same
+own lines. The built-in Rosco Agent gets the same text in its system prompt and most of the same
 tools; `tests/agentToolParity.test.ts` lists the MCP tools it does not have yet.
 
 ### MCP tools
@@ -927,7 +929,7 @@ read-only / destructive / idempotent annotations; the server registers no MCP pr
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `get_guide`              | The agent playbook — agents are instructed to load this first                                                       |
 | `set_status`             | Broadcast a one-line "what I'm working on" — shown live in the working-now strip, avatar tooltip, and activity feed |
-| `get_profile`            | The Doop account this connection is signed in as                                                                    |
+| `get_profile`            | The Rosco account this connection is signed in as                                                                   |
 | **Canvases**             |                                                                                                                     |
 | `list_canvases`          | List the canvases you can open, including workspace canvases                                                        |
 | `create_canvas`          | Create a canvas (optionally in a workspace), returns its shareable id                                               |
@@ -1010,7 +1012,7 @@ above the composer that queues new cards (with a model and effort picker and ima
 
 In the app, people steer agents with [comments](#comments-imports-and-exports): `@mention` a role
 on the element in question. For scripts and integrations, `POST /api/tasks/:id/feedback` with
-`{ text }` leaves a note on a task (the signed-in user is the author; it counts as one Doop Agent
+`{ text }` leaves a note on a task (the signed-in user is the author; it counts as one Rosco Agent
 task, so it can return `403 resident_limit`).
 
 Each note becomes an **open request on the canvas** — a work item, not mail for the agent whose
@@ -1056,11 +1058,11 @@ edit the brief to choose dimensions, languages and deliverables. Generated desig
 
 - **Pull steps** land designs on a canvas: **Meta ad creatives** (up to 200 ads, each with its image,
   name, copy and CTA; `META_APP_ID`/`_SECRET`, read-only `ads_read` scope).
-- **Agent steps** queue a board card for one Doop Agent role, identical to a card a person writes,
+- **Agent steps** queue a board card for one Rosco Agent role, identical to a card a person writes,
   and billed to the automation's owner. Following steps wait until that card completes.
 - **Create Linear ticket** uses the owner's connected Linear account and selected team.
   The connection needs permission to create issues.
-- **Post to Slack** uses the owner's Slack installation and a channel ID. Invite @Doop
+- **Post to Slack** uses the owner's Slack installation and a channel ID. Invite @Rosco
   to the destination channel. Both handoff actions include source design links and links
   produced by earlier steps.
 
@@ -1096,7 +1098,7 @@ Types live in [`shared/automations.ts`](shared/automations.ts), the runner in
   design to start from), your canvases in a grid or list with sorting and owner filters, a
   self-ticking getting-started checklist, and the ⌘K search palette.
 - **Desktop app** — macOS and Windows ([`desktop/`](desktop/README.md)): canvas tabs, a native View
-  menu, Check for Updates, one-click agent installs and `doop://` links that hand sign-in and
+  menu, Check for Updates, one-click agent installs and `rosco://` links that hand sign-in and
   integration OAuth back from the browser.
 
 ## REST API
@@ -1133,7 +1135,7 @@ server/            Node 26 (runs the TypeScript directly) — one process on :44
   actions.ts       Shared mutations: broadcast + activity log + agent presence + streaming reveal
   mcp.ts           MCP server (@modelcontextprotocol/sdk), stateless streamable HTTP at /mcp
   guide.ts         The agent guide (get_guide) and the shared prototype/design doctrine
-  resident.ts      The built-in Doop Agent; agentModel.ts picks the credential a run uses
+  resident.ts      The built-in Rosco Agent; agentModel.ts picks the credential a run uses
   auth.ts          better-auth: email/password, SSO, Google/Microsoft/Apple, MCP OAuth
   automations.ts   Scheduled and approval-triggered workflows
   extensions.ts    Registry for the Linear and Slack integrations (server/linear, server/slack)
@@ -1146,12 +1148,12 @@ src/               React + Vite + zustand client on :4300
 desktop/           Tauri desktop app (macOS, Windows)
 ios/               SwiftUI iPhone and iPad app
 claude-extension/  Claude Desktop extension (.mcpb); cursor-plugin/ and chatgpt-plugin/ beside it
-public/doop-sync.js  The design-sync snippet
+public/rosco-sync.js  The design-sync snippet
 ```
 
 ### Styling
 
-Doop's look is a component system, not a stylesheet. `src/components/ui/` holds the
+Rosco's look is a component system, not a stylesheet. `src/components/ui/` holds the
 primitives — `Button`, `Input`, `Badge`, `Card`, `Panel`, `Modal`, `Menu`, `Toolbar`,
 `Segmented`, `Dash*` and the rest — each a Tailwind + [CVA](https://cva.style) recipe bound
 to the tokens in `styles.css`. Screens compose those; they don't re-describe borders,
@@ -1191,9 +1193,9 @@ privately.
 
 ## License
 
-Doop is open source under the [GNU AGPL v3](LICENSE). In short: use it, self-host it,
+Rosco is open source under the [GNU AGPL v3](LICENSE). In short: use it, self-host it,
 modify it — but if you offer a modified version as a service, you must publish your
 changes under the same license.
 
-The **doop name and logo are trademarks** and are not covered by the code license —
+The **rosco name and logo are trademarks** and are not covered by the code license —
 please rebrand derived services.

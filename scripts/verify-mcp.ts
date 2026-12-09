@@ -169,11 +169,11 @@ async function main(): Promise<void> {
   const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'sc-mcp-verify-'))
   initializeStarterWorkspace(workspaceRoot)
 
-  // Spawn and immediately reap a short-lived process to obtain a guaranteed dead PID for stale .doop-runtime.json.
+  // Spawn and immediately reap a short-lived process to obtain a guaranteed dead PID for stale .rosco-runtime.json.
   const deadProc = spawnSync(process.execPath, ['-e', 'process.exit(0)'])
   const deadPid = deadProc.pid && deadProc.pid > 0 ? deadProc.pid : 999999
   writeFileSync(
-    path.join(workspaceRoot, '.doop-runtime.json'),
+    path.join(workspaceRoot, '.rosco-runtime.json'),
     JSON.stringify(
       {
         workspaceRoot,
@@ -241,7 +241,7 @@ async function main(): Promise<void> {
     assert.ok(rulesData.content.includes('Pure HTML5'), 'DESIGN.md content should be returned')
     assert.ok(rulesCall.durationMs < 15, `get_design_rules took ${rulesCall.durationMs.toFixed(2)}ms (>= 15ms)`)
 
-    // 4. query_tokens (proves stale .doop-runtime.json does not trigger 400ms HTTP timeout)
+    // 4. query_tokens (proves stale .rosco-runtime.json does not trigger 400ms HTTP timeout)
     const queryCall = await callTool('query_tokens', { type: 'color' })
     assert.notEqual(queryCall.envelope.isError, true, 'query_tokens returned error')
     const queryData = parseToolJson<{
@@ -249,12 +249,12 @@ async function main(): Promise<void> {
       count: number
       tokens: Array<{ name: string; value: string; type: string }>
     }>(queryCall.envelope)
-    assert.equal(queryData.mode, 'headless', 'Expected stale .doop-runtime.json to fall back to headless mode')
+    assert.equal(queryData.mode, 'headless', 'Expected stale .rosco-runtime.json to fall back to headless mode')
     assert.ok(queryData.count > 0 && queryData.tokens.length > 0, 'Expected color tokens from tokens.css')
     const firstColorToken = queryData.tokens[0]!.name
     const secondColorToken = (queryData.tokens[1] ?? queryData.tokens[0])!.name
 
-    // Wait past DISCOVERY_TTL_MS (500ms) so discoverRuntime() runs fresh against stale .doop-runtime.json.
+    // Wait past DISCOVERY_TTL_MS (500ms) so discoverRuntime() runs fresh against stale .rosco-runtime.json.
     await new Promise((resolve) => setTimeout(resolve, 550))
     const steadyDurations: number[] = []
     for (let i = 0; i < 5; i += 1) {
@@ -265,7 +265,7 @@ async function main(): Promise<void> {
     const maxSteadyMs = Math.max(...steadyDurations)
     assert.ok(
       maxSteadyMs < 5,
-      `Expected steady-state query_tokens with stale .doop-runtime.json < 5ms, got max=${maxSteadyMs.toFixed(2)}ms`,
+      `Expected steady-state query_tokens with stale .rosco-runtime.json < 5ms, got max=${maxSteadyMs.toFixed(2)}ms`,
     )
 
     const allTokensCall = await callTool('query_tokens', {}, 'query_tokens (all)')
@@ -385,10 +385,10 @@ async function main(): Promise<void> {
     </style>
   </head>
   <body>
-    <main class="card" data-doop-id="mvmain">
-      <h1 data-doop-id="mvtitle" data-field="plans.pro.title">Starter</h1>
-      <p data-doop-id="mvprice" data-field="plans.pro.price">$0/mo</p>
-      <div data-doop-id="mvwrap"><span>Wrapper child</span></div>
+    <main class="card" data-rosco-id="mvmain">
+      <h1 data-rosco-id="mvtitle" data-field="plans.pro.title">Starter</h1>
+      <p data-rosco-id="mvprice" data-field="plans.pro.price">$0/mo</p>
+      <div data-rosco-id="mvwrap"><span>Wrapper child</span></div>
     </main>
   </body>
 </html>

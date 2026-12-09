@@ -26,7 +26,7 @@ describe.skipIf(!findBrowserPath())('prompting with a frame selection', () => {
     server = await startServer({
       NODE_ENV: 'production',
       BETTER_AUTH_SECRET: 'only-for-the-local-browser-test',
-      DOOP_AGENT_PROVIDER: 'anthropic',
+      ROSCO_AGENT_PROVIDER: 'anthropic',
       RESIDENT_TASK_LIMIT: '5',
       ANTHROPIC_API_KEY: 'local-test',
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}`,
@@ -62,7 +62,7 @@ describe.skipIf(!findBrowserPath())('prompting with a frame selection', () => {
     for (const id of selected.slice(1)) await page.click(row(id))
     await page.keyboard.up('Meta')
     await page.keyboard.press('/')
-    const composer = 'textarea[aria-label="Ask the Doop Agent"]'
+    const composer = 'textarea[aria-label="Ask the Rosco Agent"]'
     await page.waitForSelector(composer, { visible: true })
     await page.click(composer)
     await page.type(composer, 'Redesign these screens')

@@ -25,7 +25,7 @@ import type { Actor } from '../shared/types.ts'
  */
 const actor = { name: 'Tester', kind: 'agent', color: '#000', clientId: 'x' } as unknown as Actor
 
-/** The key on the element whose `label` (a `<doop-use>`) or text is `label`. */
+/** The key on the element whose `label` (a `<rosco-use>`) or text is `label`. */
 function keyOf(template: string, label: string): string | undefined {
   const tag = new RegExp(`<[^>]*\\blabel="${label}"[^>]*>|<[^>]*>${label}<`).exec(template)?.[0] ?? ''
   return new RegExp(`${PART_ATTR}="([a-z]+)"`).exec(tag)?.[1]
@@ -35,12 +35,12 @@ function footer() {
   const canvas = store.createCanvas('parts', 'owner-parts')
   createComponentFromHtml(
     canvas.id,
-    { name: 'Button', html: '<button class="b"><span data-doop-prop="label">Go</span></button>' },
+    { name: 'Button', html: '<button class="b"><span data-rosco-prop="label">Go</span></button>' },
     actor,
   )
   const def = createComponentFromHtml(
     canvas.id,
-    { name: 'Step Footer', html: '<div class="f"><doop-use component="Button" label="Skip"></doop-use></div>' },
+    { name: 'Step Footer', html: '<div class="f"><rosco-use component="Button" label="Skip"></rosco-use></div>' },
     actor,
   ).component
   return { canvas, def }
@@ -50,7 +50,10 @@ describe('a nested instance added to a main', () => {
   it('in front of a keyed one leaves that one its key', () => {
     const { canvas, def } = footer()
     const skip = keyOf(def.template, 'Skip')!
-    const sent = def.template.replace('<doop-use', '<doop-use component="Button" label="Previous"></doop-use><doop-use')
+    const sent = def.template.replace(
+      '<rosco-use',
+      '<rosco-use component="Button" label="Previous"></rosco-use><rosco-use',
+    )
     const after = updateComponent(canvas.id, 'Step Footer', { html: sent }, actor).component
     expect(keyOf(after.template, 'Skip')).toBe(skip)
     expect(keyOf(after.template, 'Previous')).toBeDefined()
@@ -61,7 +64,7 @@ describe('a nested instance added to a main', () => {
     const { canvas, def } = footer()
     const sent = def.template.replace(
       '</div>',
-      '<doop-use component="Button" label="Next"></doop-use><doop-use component="Button" label="Done"></doop-use></div>',
+      '<rosco-use component="Button" label="Next"></rosco-use><rosco-use component="Button" label="Done"></rosco-use></div>',
     )
     const after = updateComponent(canvas.id, 'Step Footer', { html: sent }, actor).component
     const keys = ['Skip', 'Next', 'Done'].map((label) => keyOf(after.template, label))
@@ -121,7 +124,7 @@ describe('a main read back in short form and saved', () => {
     const main = store.getFrame(def.mainFrameId!)!
     const ids = () =>
       [...store.getFrame(main.id)!.html.matchAll(new RegExp(`<button[^>]*${INSTANCE_ATTR}[^>]*>`, 'g'))].map(
-        ([tag]) => /data-doop-id="([^"]+)"/.exec(tag)?.[1],
+        ([tag]) => /data-rosco-id="([^"]+)"/.exec(tag)?.[1],
       )
     const before = ids()
     expect(before[0]).toBeDefined()

@@ -8,7 +8,7 @@ import { pagePerTest } from './browser.ts'
 /*
  * The preview card an embedding MCP client (Claude, ChatGPT) shows beside a tool
  * result, run in Chromium on ChatGPT's dialect: the result on `window.openai.toolOutput`,
- * links opened through `openExternal`, which the test records. "Open in Doop" used to
+ * links opened through `openExternal`, which the test records. "Open in Rosco" used to
  * open the bare canvas even when the card showed one frame.
  */
 

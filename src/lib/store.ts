@@ -251,7 +251,7 @@ export interface State {
   setComponentLocal(id: string, component: import('../../shared/components').WireComponentDef | null): void
   /** replace the open canvas's design tokens and themes (the room sends the whole list) */
   setTokensLocal(tokens: DesignToken[], themes: string[]): void
-  /** the canvas's Doop Agent team changed (a room `team` message) */
+  /** the canvas's Rosco Agent team changed (a room `team` message) */
   setTeamLocal(team: AgentRole[]): void
   /** pin (reference set) or unpin (null) a Memory reference on the open canvas */
   setReferenceLocal(id: string, reference: MemoryReference | null): void
@@ -374,9 +374,9 @@ export interface State {
   setStream(frameId: string, actor: StreamActor | null): void
 }
 
-const LAYERS_OPEN_KEY = 'doop:layers-open'
-const ELEMENT_PANEL_CLOSED_KEY = 'doop:element-panel-closed'
-const RULERS_KEY = 'doop:rulers'
+const LAYERS_OPEN_KEY = 'rosco:layers-open'
+const ELEMENT_PANEL_CLOSED_KEY = 'rosco:element-panel-closed'
+const RULERS_KEY = 'rosco:rulers'
 /* longer than the slowest real export (Canva: render + verify, ~3 min) */
 const BUSY_NOTICE_MAX_MS = 5 * 60_000
 

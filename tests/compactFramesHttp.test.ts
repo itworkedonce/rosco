@@ -22,11 +22,11 @@ import { Client, startServer, type Server } from './harness.ts'
 const BLUE = 'rgb(0, 0, 255)'
 const GREEN = 'rgb(0, 255, 0)'
 const badge = (colour: string) =>
-  `<span class="badge" style="display:block;height:40px;background:${colour}"><b data-doop-prop="label">Hi</b></span>`
+  `<span class="badge" style="display:block;height:40px;background:${colour}"><b data-rosco-prop="label">Hi</b></span>`
 const page = (label: string) =>
-  `<!doctype html><html><head><style>body{margin:0}</style></head><body><doop-use component="Badge" label="${label}"></doop-use><p>below</p></body></html>`
+  `<!doctype html><html><head><style>body{margin:0}</style></head><body><rosco-use component="Badge" label="${label}"></rosco-use><p>below</p></body></html>`
 
-const LOST_USE_ATTR = 'data-doop-lost-use'
+const LOST_USE_ATTR = 'data-rosco-lost-use'
 
 type Statement = [sql: string, params?: unknown[]]
 
@@ -64,7 +64,7 @@ interface Rows {
 
 describe.each([
   ['compact storage (the default)', {}, true],
-  ['DOOP_COMPACT_FRAME_STORAGE=false', { DOOP_COMPACT_FRAME_STORAGE: 'false' }, false],
+  ['ROSCO_COMPACT_FRAME_STORAGE=false', { ROSCO_COMPACT_FRAME_STORAGE: 'false' }, false],
 ] as const)('%s', (_name, env, compact) => {
   let server: Server
   let owner: Client
@@ -216,7 +216,7 @@ describe.each([
       const row = rows.frames.get(open.id)!.html
       if (compact) {
         expect(row).not.toContain(INSTANCE_ATTR)
-        expect(row).toMatch(new RegExp(`<doop-use component="${badgeId}" id="[a-z0-9]{6}" label="Open"></doop-use>`))
+        expect(row).toMatch(new RegExp(`<rosco-use component="${badgeId}" id="[a-z0-9]{6}" label="Open"></rosco-use>`))
         expect(row.length).toBeLessThan(before.get(open.id)!.html.length)
       } else {
         expect(row).toBe(before.get(open.id)!.html)
@@ -237,10 +237,10 @@ describe.each([
     const edited = await patchFrame(open.id, { html: before.html.replace('>Open</b>', '>Edited</b>') })
     expect(edited.html).toContain('>Edited</b>')
     const rows = await restart()
-    if (compact) expect(rows.frames.get(open.id)!.html).toContain('label="Edited"></doop-use>')
+    if (compact) expect(rows.frames.get(open.id)!.html).toContain('label="Edited"></rosco-use>')
     const after = (await framesOf()).get(open.id)!
     expect(after.html).toBe(edited.html)
-    expect(after.html).toContain('data-doop-props="{&quot;label&quot;:&quot;Edited&quot;}"')
+    expect(after.html).toContain('data-rosco-props="{&quot;label&quot;:&quot;Edited&quot;}"')
     open = after
   }, 60_000)
 
@@ -256,13 +256,13 @@ describe.each([
     })
     const rows = await restart()
     const row = rows.versions.find((version) => version.frameId === versioned.id)!
-    if (compact) expect(row.html).toContain(`<doop-use component="${badgeId}"`)
+    if (compact) expect(row.html).toContain(`<rosco-use component="${badgeId}"`)
     else expect(row.html).toContain(`${INSTANCE_ATTR}="${badgeId}"`)
 
     const preview = await json<{ html: string }>(composing(`/api/frames/${versioned.id}/versions/${versions[0]!.id}`))
     expect(preview.html).toContain(`${INSTANCE_ATTR}="${badgeId}"`)
     expect(preview.html).toContain('>Versioned</b>')
-    expect(preview.html).not.toContain('<doop-use')
+    expect(preview.html).not.toContain('<rosco-use')
 
     const restored = await json<{ frame: Frame }>(
       composing(`/api/frames/${versioned.id}/versions/${versions[0]!.id}/restore`, { method: 'POST' }),
@@ -389,7 +389,7 @@ describe.each([
       ])
       const lostRow = rowsBroken.edited[0]![0]!
       const reference = rowsBroken.frames.get(before.id)!.html
-      expect(reference).toContain(`<doop-use component="${badgeId}"`)
+      expect(reference).toContain(`<rosco-use component="${badgeId}"`)
 
       const broken = (await framesOf(copy.id)).get(before.id)!
       expect(broken.html).toContain(LOST_USE_ATTR)
@@ -424,7 +424,7 @@ describe('a database holding both forms', () => {
   afterAll(() => server?.stop())
 
   it('reads frames stored either way under either setting, and stores each as the setting says on its next write', async () => {
-    server = await startServer({ DOOP_COMPACT_FRAME_STORAGE: 'false' })
+    server = await startServer({ ROSCO_COMPACT_FRAME_STORAGE: 'false' })
     const owner = await new Client(server).signUp('mixed@test.dev', 'Owner')
     const composing = (pathname: string, init: RequestInit = {}) =>
       owner.req(pathname, { ...init, headers: { [COMPOSES_HEADER]: '1', ...init.headers } })
@@ -469,8 +469,8 @@ describe('a database holding both forms', () => {
     })
     expect(renamed.status).toBe(200)
 
-    const mixed = await reboot({ DOOP_COMPACT_FRAME_STORAGE: 'false' })
-    expect(mixed.get(one.id)).toContain('<doop-use')
+    const mixed = await reboot({ ROSCO_COMPACT_FRAME_STORAGE: 'false' })
+    expect(mixed.get(one.id)).toContain('<rosco-use')
     expect(mixed.get(one.id)).not.toContain(INSTANCE_ATTR)
     expect(mixed.get(two.id)).toContain(INSTANCE_ATTR)
     /* switched off again (a rollback of the setting): both read the same, and a write stores written out */

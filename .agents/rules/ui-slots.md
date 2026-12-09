@@ -1,11 +1,11 @@
 # Studio UI Customization Slots & Tokens (`.canvas/ui-theme.css`)
 
-Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom properties across the native Doop Studio shell so users and local AI agents can restyle the studio chrome safely without touching React source files.
+Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom properties across the native Rosco Studio shell so users and local AI agents can restyle the studio chrome safely without touching React source files.
 
 ## 1. Live-Reloading Override Stylesheet
 
 - **Workspace file:** `.canvas/ui-theme.css` (created only on explicit write; never created passively on startup or `GET /api/ui-theme`).
-- **Live reload:** Edits saved to `.canvas/ui-theme.css` (via the Appearance settings editor, external editor, MCP `update_ui_theme`, or `POST /api/ui-theme`) are watched by `UiThemeWatcher` and broadcast over WebSocket (`ui-theme:updated`) to inject/update `<style id="doop-ui-theme">` in `<head>` with zero page reload, preserving selection and stage pan/zoom.
+- **Live reload:** Edits saved to `.canvas/ui-theme.css` (via the Appearance settings editor, external editor, MCP `update_ui_theme`, or `POST /api/ui-theme`) are watched by `UiThemeWatcher` and broadcast over WebSocket (`ui-theme:updated`) to inject/update `<style id="rosco-ui-theme">` in `<head>` with zero page reload, preserving selection and stage pan/zoom.
 - **Emergency bypass:** Append `?reset-ui` (e.g. `http://127.0.0.1:4499/?reset-ui`) to bypass `.canvas/ui-theme.css` in the current browser tab without deleting the file.
 - **REST routes:**
   - `GET /api/ui-theme` -> `{ exists, css, path, updatedAt }`
@@ -21,14 +21,15 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 | ------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `[data-slot="app-shell"]`       | Root studio container (`CanvasPage`)                                  | Sets `--chrome-top`, `--rail-left`, `--chrome-left`, `--chrome-right`.       |
 | `[data-slot="side-rail"]`       | Right-side icon islands (`SideRail`)                                  | Applied to both floating `<Toolbar>` islands and the docked wrapper `<div>`. |
-| `[data-slot="brand-logo"]`      | Studio brand logo (`Logo` & top-bar `DoopMark`)                       | Inline agent marks inside chat/toasts stay unaffected when hidden.           |
+| `[data-slot="brand-logo"]`      | Studio brand logo (`Logo` & top-bar `RoscoMark`)                      | Inline agent marks inside chat/toasts stay unaffected when hidden.           |
 | `[data-slot="panel-icon"]`      | Panel tab icons & rail button icon wrappers                           | Wraps icons in `PanelIconTab`, `SideRail`, and `LayersRailToggle`.           |
 | `[data-slot="header-controls"]` | Top bar controls cluster (`SessionHeaderControls`)                    | Holds token diff badge, Compare, Share, Plugins, Settings button.            |
 | `[data-slot="layers-panel"]`    | Left Layers/Components/Tokens drawer (`LayersPanel`)                  | Also carries `data-panel-root=""`.                                           |
 | `[data-slot="tokens-panel"]`    | Tokens section container (`TokensSection`)                            | Wraps theme picker and grouped token rows.                                   |
 | `[data-slot="inspector"]`       | Right-hand property drawer (`Inspector`, `ElementPanel`, `PagePanel`) | Also carries `data-panel-root=""`.                                           |
 | `[data-slot="activity-panel"]`  | Right-hand Agents/Activity/Memory drawer (`ActivityPanel`)            | Also carries `data-panel-root=""`.                                           |
-| `[data-slot="prompt-bar"]`      | Copilot prompt composer (`PromptBar`)                                 | Docked at the foot of the Agents tab.                                        |
+| `[data-slot="prompt-bar"]`      | Unified prompt & copilot composer (`PromptBar`)                       | Docked at the foot of the Agents tab (`@canvas` & `@copilot` routing).       |
+| `[data-slot="copilot-overlay"]` | Transient `@copilot` floating overlay (`CopilotOverlay`)              | Anchored to `prompt-bar` and portaled directly to `document.body`.           |
 
 ### Helpful Sub-Slots
 
@@ -63,7 +64,7 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 ### Frosted Glass (with Reduced-Transparency Fallback)
 
 ```css
-/* doop:ui-theme preset:frosted-glass */
+/* rosco:ui-theme preset:frosted-glass */
 :root {
   --ui-surface-bg: rgba(255, 255, 255, 0.74);
   --ui-surface-elevated: rgba(255, 255, 255, 0.82);
@@ -128,7 +129,7 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 ### Hide Brand Logo
 
 ```css
-/* doop:ui-theme */
+/* rosco:ui-theme */
 [data-slot='brand-logo'] {
   display: none;
 }
@@ -137,7 +138,7 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 ### Compact Studio
 
 ```css
-/* doop:ui-theme preset:compact-studio */
+/* rosco:ui-theme preset:compact-studio */
 :root {
   --ui-panel-padding: 8px;
   --ui-rail-width: 34px;
@@ -156,7 +157,7 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 ### Custom Accent Color
 
 ```css
-/* doop:ui-theme */
+/* rosco:ui-theme */
 :root {
   --ui-accent: #7c3aed;
 }
@@ -169,7 +170,7 @@ Semantic Canvas exposes stable `data-slot` hooks and `--ui-*` CSS custom propert
 ### Panel Icon Overrides
 
 ```css
-/* doop:ui-theme */
+/* rosco:ui-theme */
 [data-slot='panel-icon'] svg {
   stroke-width: 1.5;
   color: var(--ui-accent);

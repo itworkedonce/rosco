@@ -25,7 +25,7 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
   beforeEach(async () => {
     page = await pages.open()
     await page.goto(fixtureUrl('frameReplay.html'))
-    await page.waitForFunction(() => window.testReady && window.messages.some((m) => m.type === 'doop:frame-ready'), {
+    await page.waitForFunction(() => window.testReady && window.messages.some((m) => m.type === 'rosco:frame-ready'), {
       timeout: 60_000,
     })
   }, 60_000)
@@ -37,7 +37,7 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
   async function render(html: string, index = 0) {
     await page.evaluate(
       (html, index) => {
-        document.querySelectorAll('iframe')[index]!.contentWindow!.postMessage({ type: 'doop:html', html }, '*')
+        document.querySelectorAll('iframe')[index]!.contentWindow!.postMessage({ type: 'rosco:html', html }, '*')
       },
       html,
       index,
@@ -80,26 +80,26 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
     // the same attribute must survive and retain its normal execution behavior.
     await child.evaluate(() => {
       const content = document.createElement('div')
-      content.setAttribute('data-doop-replay', '')
+      content.setAttribute('data-rosco-replay', '')
       content.textContent = 'Preserve design content'
       document.body.appendChild(content)
       const script = document.createElement('script')
-      script.setAttribute('data-doop-replay', '')
+      script.setAttribute('data-rosco-replay', '')
       script.textContent = 'window.designScriptRan = true'
       document.body.appendChild(script)
     })
     await page.evaluate(() => {
       const target = document.querySelector('iframe')!.contentWindow!
-      target.postMessage({ type: 'doop:edit', on: true }, '*')
-      target.postMessage({ type: 'doop:edit', on: false }, '*')
+      target.postMessage({ type: 'rosco:edit', on: true }, '*')
+      target.postMessage({ type: 'rosco:edit', on: false }, '*')
     })
-    await page.waitForFunction(() => window.messages.some((m) => m.type === 'doop:edited'))
-    const saved = await page.evaluate(() => window.messages.find((m) => m.type === 'doop:edited')!.html)
-    expect(saved).toContain('<div data-doop-replay="">Preserve design content</div>')
-    expect(saved).toContain('<script data-doop-replay="">window.designScriptRan = true</script>')
+    await page.waitForFunction(() => window.messages.some((m) => m.type === 'rosco:edited'))
+    const saved = await page.evaluate(() => window.messages.find((m) => m.type === 'rosco:edited')!.html)
+    expect(saved).toContain('<div data-rosco-replay="">Preserve design content</div>')
+    expect(saved).toContain('<script data-rosco-replay="">window.designScriptRan = true</script>')
     expect(saved).not.toContain(new URL(request.url()).pathname)
     await page.evaluate(() => {
-      window.messages = window.messages.filter((m) => m.type !== 'doop:edited')
+      window.messages = window.messages.filter((m) => m.type !== 'rosco:edited')
     })
     await request.continue()
     await captured('Initial design while loading')
@@ -129,7 +129,7 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
     await replay.waitForFunction(() => {
       const outer = document.querySelector('iframe')?.contentDocument
       return outer
-        ?.querySelector<HTMLIFrameElement>('iframe[data-doop-frame]')
+        ?.querySelector<HTMLIFrameElement>('iframe[data-rosco-frame]')
         ?.contentDocument?.body.textContent?.includes('Streamed design')
     })
   })
@@ -138,13 +138,13 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
     await recordDesign()
     await page.evaluate(() => {
       const target = document.querySelector('iframe')!.contentWindow!
-      target.postMessage({ type: 'doop:edit', on: true }, '*')
-      target.postMessage({ type: 'doop:edit', on: false }, '*')
+      target.postMessage({ type: 'rosco:edit', on: true }, '*')
+      target.postMessage({ type: 'rosco:edit', on: false }, '*')
     })
-    await page.waitForFunction(() => window.messages.some((m) => m.type === 'doop:edited'))
-    const html = await page.evaluate(() => window.messages.find((m) => m.type === 'doop:edited')!.html)
+    await page.waitForFunction(() => window.messages.some((m) => m.type === 'rosco:edited'))
+    const html = await page.evaluate(() => window.messages.find((m) => m.type === 'rosco:edited')!.html)
     expect(html).toContain('Streamed design')
-    expect(html).not.toContain('data-doop-replay')
+    expect(html).not.toContain('data-rosco-replay')
     expect(html).not.toContain('data-v-boot')
     expect(html).not.toContain('__PosthogExtensions__')
   })
@@ -157,19 +157,19 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
     })
     await captured('Streamed design')
     await page.evaluate(() => window.addFrame())
-    await page.waitForFunction(() => window.messages.filter((m) => m.type === 'doop:frame-ready').length === 2)
+    await page.waitForFunction(() => window.messages.filter((m) => m.type === 'rosco:frame-ready').length === 2)
     await render('<h1>Presentation frame</h1>', 1)
     await captured('Presentation frame')
   })
 
   it('records prototype player screens', async () => {
     await recordDesign()
-    await page.evaluate(() => window.addFrame('data-doop-proto-frame'))
-    await page.waitForFunction(() => window.messages.filter((m) => m.type === 'doop:frame-ready').length === 2)
+    await page.evaluate(() => window.addFrame('data-rosco-proto-frame'))
+    await page.waitForFunction(() => window.messages.filter((m) => m.type === 'rosco:frame-ready').length === 2)
     await render('<h1>Prototype screen</h1>', 1)
     await captured('Prototype screen')
     const frame = await page.evaluate(
-      () => JSON.stringify(window.events).match(/"data-doop-proto-frame":""[^}]*}/)?.[0],
+      () => JSON.stringify(window.events).match(/"data-rosco-proto-frame":""[^}]*}/)?.[0],
     )
     expect(frame).toContain('"sandbox":"allow-same-origin"')
     expect(frame).not.toContain('srcdoc')
@@ -240,7 +240,7 @@ describe.skipIf(!findBrowserPath())('sandboxed frame replay', () => {
       })
       await vi.waitFor(() => expect(attempts).toBe(4))
       await child.waitForFunction(
-        () => !document.querySelector('script[data-doop-replay]') && window.heldTimers.size === 1,
+        () => !document.querySelector('script[data-rosco-replay]') && window.heldTimers.size === 1,
       )
       await page.evaluate(() => window.stopReplay())
       await child.waitForFunction(() => window.heldTimers.size === 0)

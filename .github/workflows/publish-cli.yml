@@ -1,4 +1,4 @@
-# Publishes the doop CLI to npm as @doop-design/cli (scripts/pack-doop-cli.mjs).
+# Publishes the rosco CLI to npm as @rosco-design/cli (scripts/pack-rosco-cli.mjs).
 #
 # Push the tag `cli-v<version>`, where <version> is the one in cli/package.json (the CLI's own,
 # bumped when the CLI changes), once a server the CLI needs is deployed. A manual run packs the
@@ -41,10 +41,10 @@ jobs:
             exit 1
           fi
       - name: Run the packed CLI
-        run: node cli/dist/doop.mjs --version
+        run: node cli/dist/rosco.mjs --version
       - uses: actions/upload-artifact@v4
         with:
-          name: doop-cli
+          name: rosco-cli
           path: cli/dist
       - name: Publish to npm
         if: github.event_name == 'push'

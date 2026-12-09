@@ -1,7 +1,7 @@
-# doop for iOS
+# rosco for iOS
 
 A native SwiftUI iPhone/iPad app, targeting iOS 16+. The app does **not** load the
-Doop website for its main interface, and it does **not** use WebKit to draw frames:
+Rosco website for its main interface, and it does **not** use WebKit to draw frames:
 every frame is rendered by [Blitz](https://github.com/DioxusLabs/blitz), a Rust
 HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static library.
 
@@ -12,7 +12,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   workspace filtering, canvas creation/rename/duplicate/delete, navigation,
   account/server settings, frame list and properties, HTML editing, frame and
   element comments, agent tasks, sharing, and PNG/HTML export.
-- **Swift networking**: `DoopClient` talks to the existing REST API using session
+- **Swift networking**: `RoscoClient` talks to the existing REST API using session
   cookies. `CanvasModel` owns the canvas state and its authenticated WebSocket room,
   including reconnection, frame updates, agent tasks, comments and presence.
   The page picker keeps each page's frames, comments, and collaborator cursors
@@ -24,7 +24,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   Messages may be up to 64 MiB; larger messages and invalid payloads report a specific
   error instead of retrying forever. Backgrounding cancels the current connection,
   and callbacks from that connection cannot change a later foreground session.
-- **Analytics** (`Doop/Analytics.swift`, posthog-ios pinned in the Xcode project): the
+- **Analytics** (`Rosco/Analytics.swift`, posthog-ios pinned in the Xcode project): the
   server decides. It hands out its public PostHog token on `/api/analytics-config` and
   the SDK posts through that server's `/relay`, so a self-hosted server without a token
   gets no events. The person is identified by user id like the web client, and reset on
@@ -32,7 +32,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   `ios_app: true`, plus app lifecycle events and named `$screen`s (Sign in, Library,
   Agents, Canvas with `canvas_id`, Settings). No session replay, feature flags or PostHog
   push hooks (the app owns its APNs token). `PrivacyInfo.xcprivacy` declares it.
-- **Native canvas** (`Doop/Blitz/BlitzCanvasView.swift`): a UIKit view with one
+- **Native canvas** (`Rosco/Blitz/BlitzCanvasView.swift`): a UIKit view with one
   Core Animation layer per frame. Zoom works as in Maps: pinch; double tap to zoom
   in 2x about the finger; two-finger tap to zoom out 2x; double tap and keep the
   finger down, then drag down to zoom in or up to zoom out (200 pt per doubling,
@@ -41,7 +41,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   board. Pan, tap to select and dismiss the keyboard, drag a frame by its title.
   Open comment threads show as pins, as on the web: a disc with the author's
   initials whose bottom-left corner is the spot (a canvas point, a point on a frame,
-  or an element found by its `data-doop-id` in the frame's Blitz document, at the
+  or an element found by its `data-rosco-id` in the frame's Blitz document, at the
   point tapped while the element has not moved, else its top-left), with a count
   when the thread has replies, in the author's colour (the web's `colorFor`).
   Tapping a pin opens a card with that thread and a reply field. Press and hold
@@ -68,7 +68,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   ten minutes, then a card nobody picked up is no longer shown). With a side rail (iPad, the
   unfolded Duo) the first agent, and how many more, sit in the bar beside the canvas name. Tap
   for Agent tasks. Debug builds take `-fakeWorking 1` (or `2` for a second agent) to show them.
-- **Blitz engine** (`Doop/Blitz/BlitzDocument.swift` over `BlitzKit/`): each frame's
+- **Blitz engine** (`Rosco/Blitz/BlitzDocument.swift` over `BlitzKit/`): each frame's
   HTML is parsed once into a Blitz document. The canvas asks for a bitmap at the
   density the current zoom needs (up to 3 bitmap pixels per CSS pixel, 4096 px max
   side, about two screens of pixels per frame), re-renders when fonts and images
@@ -116,7 +116,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   through the font's `avar` table (upstream interpolated below-default weights from the
   wrong end, so Fraunces 300 drew heavy and 700 hairline); `opsz` follows the font size
   as browsers' `font-optical-sizing: auto` does. Empty inputs paint their `placeholder`
-  in the `::placeholder` style. `doopblitz_doc_loading` stays true while a fetched
+  in the `::placeholder` style. `roscoblitz_doc_loading` stays true while a fetched
   resource waits to be applied, since applying a stylesheet starts its font and image
   fetches. Symbols a page writes as text (★ ✓ → ⌘) fall back to the system's symbol
   families (System Font, Apple Symbols, Hiragino Sans, Menlo, Zapf Dingbats), appended to
@@ -133,9 +133,9 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   borders of a half-pixel box differ by at most one device pixel and that hairline
   borders come out the same thickness wherever they sit.
 - **CSS animations**: a frame whose document reports running animations or
-  transitions (`doopblitz_doc_is_animating`) is played by a `CADisplayLink` while
+  transitions (`roscoblitz_doc_is_animating`) is played by a `CADisplayLink` while
   it is on screen: each step paints only the on-screen part of the frame as a tile
-  (`doopblitz_doc_render_region_at`) at screen density, within a budget of one
+  (`roscoblitz_doc_render_region_at`) at screen density, within a budget of one
   screen of device pixels per step (about 15 ms on an iPhone 15 Pro Max). While a
   frame plays, its tile is the playback tile alone: a static tile at another density
   and an older pose between steps made it jump, and only a playback step decides
@@ -147,7 +147,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   Blitz DOM automatically, without a separate mode. A compact, icon-only glass action bar
   above the prompt offers Copy, Paste, Duplicate, Delete, Comment and Export for
   the current element or frame. Copies use the system clipboard; element markup
-  is also available as HTML/text in other apps. Paste accepts Doop copies and can
+  is also available as HTML/text in other apps. Paste accepts Rosco copies and can
   place a frame on another canvas/page or an element after the selected element
   (inside the body when only a frame is selected). Saved edits participate in Undo.
   Element edits use an isolated WebKit DOMParser with network requests blocked;
@@ -162,10 +162,10 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   queued with that `scope` so the agent edits it in place; the chip's × asks about
   the whole canvas instead until something else is selected.
 - **Task composer**: a rounded glass panel puts removable context chips above
-  the prompt. The @ button opens an Agents section with Doop brand marks, plus
+  the prompt. The @ button opens an Agents section with Rosco brand marks, plus
   people currently on the canvas and frames. Typing a trailing `@` query filters
   the same picker. A specialist becomes a removable assignment chip; the default
-  is Doop. People/frame references are appended to the task text with names and
+  is Rosco. People/frame references are appended to the task text with names and
   IDs; people are not notified. Frame/element selection remains the edit scope.
   The separate model control beside Send uses the ChatGPT mark (Claude for a
   Claude account), reads the provider menu from `GET /api/model-account`, and
@@ -178,7 +178,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   mode so frame edges, labels and cursors stay readable.
 
 The main app uses the existing backend APIs. Live Activity background updates require
-the server additions and Apple push configuration described below. Use Doop Cloud or an
+the server additions and Apple push configuration described below. Use Rosco Cloud or an
 HTTPS self-hosted origin. Native session cookies persist; the client can also import
 an existing WKWebView login for the selected host. Passwords are never saved by the app.
 Cookies follow normal domain/path scoping, not port isolation.
@@ -186,18 +186,18 @@ Cookies follow normal domain/path scoping, not port isolation.
 Google, Microsoft and SSO sign-in reuse the desktop app's browser handoff
 (`src/lib/desktopAuth.ts`): the app opens `/desktop/signin` in an
 `ASWebAuthenticationSession`, the provider round trip runs there, and the handoff page
-returns a one-time token over `doop://auth`, which the app redeems for its session cookie
-only when the link's challenge matches the attempt it started (`Doop/Core/ProviderSignIn.swift`).
+returns a one-time token over `rosco://auth`, which the app redeems for its session cookie
+only when the link's challenge matches the attempt it started (`Rosco/Core/ProviderSignIn.swift`).
 Accounts without a password delete themselves on a fresh session instead of a password.
 Sign in with Apple is native (`SignInWithAppleButton`, entitlement
 `com.apple.developer.applesignin`): the app hashes a fresh nonce into the request and posts the
 resulting identity token, the raw nonce and, on a first sign-in, the name Apple hands over to
 `/api/auth/sign-in/social`; the server needs `APPLE_APP_BUNDLE_IDENTIFIER` set to the app's
-bundle id to verify the token (`Doop/Core/AppleSignIn.swift`).
+bundle id to verify the token (`Rosco/Core/AppleSignIn.swift`).
 
 ### BlitzKit (the Rust side)
 
-`BlitzKit/rust` is a small crate exposing a C ABI (`BlitzKit/include/doopblitz.h`):
+`BlitzKit/rust` is a small crate exposing a C ABI (`BlitzKit/include/roscoblitz.h`):
 create a document from HTML at a frame size and scale, render to RGBA, hit test a
 point, query a selector, read a node's rect and inspector info. Blitz is pinned to a
 commit in `Cargo.toml`. The Xcode target runs `BlitzKit/build.sh $PLATFORM_NAME` as
@@ -227,10 +227,10 @@ shot -- <html> <w> <h> <scale> [out.ppm]` paints one frame the way the app does,
 `cargo run --release --example memory -- <dir> <copies> <scale>` reports resident
 memory for a board of documents.
 
-Blitz comes from the `doop` branch of [kgoedecke/blitz](https://github.com/kgoedecke/blitz/tree/doop):
+Blitz comes from the `rosco` branch of [kgoedecke/blitz](https://github.com/kgoedecke/blitz/tree/rosco):
 the upstream commit we pin, plus our rendering fixes as commits on top, each also sent
 upstream as its own PR. anyrender (the paint backends) comes the same way from the
-`doop` branch of [kgoedecke/anyrender](https://github.com/kgoedecke/anyrender/tree/doop),
+`rosco` branch of [kgoedecke/anyrender](https://github.com/kgoedecke/anyrender/tree/rosco),
 through `[patch.crates-io]`. To change the engine, commit to the fork branch and bump the
 rev in `rust/Cargo.toml`; to follow upstream, rebase the branch and drop commits that have
 landed. The fixes, in `blitz-paint` first: CSS filter lengths
@@ -275,7 +275,7 @@ A third engine gap is worked around in the bridge rather than in the fork: Blitz
 its style device when the scale changes but does not recascade, and Stylo snaps border
 and outline widths to whole device pixels at cascade time. A frame first styled at a
 fitted board's tiny scale therefore kept hairlines that had snapped up to one device
-pixel (about 11 CSS px) and showed thick borders once zoomed in. `doopblitz_doc_set_viewport`
+pixel (about 11 CSS px) and showed thick borders once zoomed in. `roscoblitz_doc_set_viewport`
 now requests a recascade on every scale change; `rescaling_restyles_device_pixel_snapped_borders`
 in `rust/tests/abi.rs` guards it. Both engine issues are worth sending upstream. Known engine gaps on both backends: `text-shadow`, 3D transforms,
 `mix-blend-mode`, CSS counters, `writing-mode`, multi-column, `<select>`, emoji
@@ -283,26 +283,26 @@ fallback and inline SVG `<pattern>` fills.
 
 ## Run
 
-1. Open `ios/Doop.xcodeproj` in Xcode.
-2. Select **Doop** and an iPhone or iPad simulator, then Run. The first build compiles
+1. Open `ios/Rosco.xcodeproj` in Xcode.
+2. Select **Rosco** and an iPhone or iPad simulator, then Run. The first build compiles
    the Rust library (a few minutes); later builds are incremental.
-3. Sign in with your Doop email and password, or choose another server in Settings.
+3. Sign in with your Rosco email and password, or choose another server in Settings.
 4. For a physical device, set your development team and registered bundle identifier
    under Signing & Capabilities.
 
 For a local simulator test server with a trusted HTTPS certificate, launch with:
 
 ```sh
-xcrun simctl launch booted design.doop.ios -serverOrigin https://localhost:18443
+xcrun simctl launch booted design.rosco.ios -serverOrigin https://localhost:18443
 ```
 
 ## Validation
 
 ```sh
-swift run --package-path ios DoopCoreChecks
+swift run --package-path ios RoscoCoreChecks
 bash ios/ConnectionTests/run.sh # local TLS WebSocket fixture; requires Bun and OpenSSL
 (cd ios/BlitzKit/rust && cargo test --release)
-xcodebuild -project ios/Doop.xcodeproj -scheme Doop \
+xcodebuild -project ios/Rosco.xcodeproj -scheme Rosco \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO build
 ```
@@ -328,21 +328,21 @@ a claim of complete feature parity or App Store readiness.
 The app only accepts HTTPS origins, so a local server is fronted by a TLS proxy whose
 CA the simulator trusts. Debug builds accept launch arguments that sign in with test
 credentials on a `localhost` origin, open a canvas and run a scripted camera that logs
-per-phase frame times (`subsystem design.doop.ios`, category `canvas.perf`):
+per-phase frame times (`subsystem design.rosco.ios`, category `canvas.perf`):
 
 ```sh
-bun run dev                                               # doop on http://localhost:4400
-openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=doop local test CA"
+bun run dev                                               # rosco on http://localhost:4400
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=rosco local test CA"
 openssl req -newkey rsa:2048 -nodes -keyout localhost.key -out localhost.csr -subj "/CN=localhost"
 printf "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n" > ext.cnf
 openssl x509 -req -in localhost.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out localhost.pem -days 30 -extfile ext.cnf
 node ios/scripts/local-https.mjs localhost.pem localhost.key 18443 &
 xcrun simctl boot "iPhone 18 Pro" && xcrun simctl keychain booted add-root-cert ca.pem
 node ios/scripts/stress-seed.mjs <dir-of-frames-with-manifest.json> 60   # prints the canvas id
-xcrun simctl install booted ios/DerivedData/Build/Products/Debug-iphonesimulator/Doop.app
-xcrun simctl launch booted design.doop.ios -serverOrigin https://localhost:18443 \
+xcrun simctl install booted ios/DerivedData/Build/Products/Debug-iphonesimulator/Rosco.app
+xcrun simctl launch booted design.rosco.ios -serverOrigin https://localhost:18443 \
   -testEmail <seed email> -testPassword <seed password> -openCanvas <id> -stressTest 1
-xcrun simctl spawn booted log show --last 2m --info --predicate 'subsystem == "design.doop.ios"' --style compact
+xcrun simctl spawn booted log show --last 2m --info --predicate 'subsystem == "design.rosco.ios"' --style compact
 ```
 
 `-holdCamera "x,y,zoom"` parks the camera for screenshots (prefix a negative x with
@@ -357,7 +357,7 @@ exists only on the local dev database.
 
 - Native SSO needs a browser authentication session plus a secure server callback /
   single-use session exchange. Email/password is the implemented sign-in path.
-- Model-account setup currently opens Doop's account settings in the system browser.
+- Model-account setup currently opens Rosco's account settings in the system browser.
 - Comment threads can be replied to natively; resolving still happens on the web.
 - Frames that depend on scripts render as static HTML. A per-frame WebKit fallback
   for those is the next tier, not built yet.
@@ -383,7 +383,7 @@ What the project carries for review, and what still happens outside the repo:
   hook (`server/accountDeletion.ts`) deletes canvases only that user could reach,
   removes them from shared canvases and workspaces, and drops their push tokens.
 - Settings links to `/privacy` and `/terms` on the configured server (the
-  server proxies both from the marketing site) and to support@doop.design as
+  server proxies both from the marketing site) and to support@rosco.design as
   the channel for support requests and for reporting a canvas.
 - `.github/workflows/ios-release.yml` archives a Release build with Xcode-managed
   signing and uploads it to App Store Connect on an `ios-v*` tag (secrets listed
@@ -395,11 +395,11 @@ first TestFlight build goes out.
 
 ## Brand typography
 
-The wordmark matches `src/components/ui/wordmark.tsx`: “Doop” in Inter ExtraBold
+The wordmark matches `src/components/ui/wordmark.tsx`: “Rosco” in Inter ExtraBold
 with -0.01em tracking. Sign-in headlines use Inter Medium; the home greeting
 uses Hanken Grotesk Light, matching the web's `HomeHero`. Custom text scales
 with Dynamic Type. The original variable fonts and SIL Open Font Licenses are
-bundled under `Doop/Fonts`, registered through `Doop/Info.plist`, and work offline.
+bundled under `Rosco/Fonts`, registered through `Rosco/Info.plist`, and work offline.
 Sources: [Inter](https://github.com/google/fonts/tree/main/ofl/inter) and
 [Hanken Grotesk](https://github.com/google/fonts/tree/main/ofl/hankengrotesk).
 
@@ -433,10 +433,10 @@ backgrounded, run the updated server (including migration `0025_live_activities`
 and configure these server-only environment variables:
 
 ```sh
-DOOP_APNS_TEAM_ID=your_apple_team_id
-DOOP_APNS_KEY_ID=your_apns_key_id
-DOOP_APNS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
-DOOP_APNS_BUNDLE_ID=design.doop.ios
+ROSCO_APNS_TEAM_ID=your_apple_team_id
+ROSCO_APNS_KEY_ID=your_apns_key_id
+ROSCO_APNS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+ROSCO_APNS_BUNDLE_ID=design.rosco.ios
 ```
 
 On iOS 17.2+ the app also registers a push-to-start token (`PUT
@@ -450,7 +450,7 @@ paths race. Sign-out retires the token.
 Use your Apple APNs signing key; keep it out of source control. Enable Push
 Notifications for the app's registered identifier and sign both app and widget
 extension with your team. If changing the app bundle ID, update the extension ID
-and `DOOP_APNS_BUNDLE_ID` too. The app reports `sandbox` or `production` from the
+and `ROSCO_APNS_BUNDLE_ID` too. The app reports `sandbox` or `production` from the
 `aps-environment` entitlement in its embedded provisioning profile (development-signed
 builds from Xcode get sandbox tokens whatever the build configuration; TestFlight and
 App Store builds get production tokens). The server checks durable canvas membership on registration and every
@@ -459,9 +459,9 @@ access after revocation. Share-link-only visitors cannot register background upd
 
 Without push configuration, starting an activity requires opening the canvas in the
 foreground (push-to-start needs the APNs key), and the last local status becomes
-stale after two minutes and asks the user to reopen Doop. Sign-out/server changes
+stale after two minutes and asks the user to reopen Rosco. Sign-out/server changes
 end local activities. Apple controls delivery timing and activity availability.
-APNs delivery was verified on a physical iPhone against doop.design on 2026-10-08.
+APNs delivery was verified on a physical iPhone against rosco.design on 2026-10-08.
 
 Server checks: `bunx vitest run tests/liveActivities.test.ts tests/liveActivityDelivery.test.ts`.
 

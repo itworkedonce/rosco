@@ -102,7 +102,7 @@ const sectionBtn = 'size-5 rounded-[5px] text-ink-faint hover:bg-paper-deep hove
 const editorChip =
   'inline-flex h-4 flex-none items-center gap-[3px] rounded-full px-1.5 text-[10px] font-medium leading-none text-white'
 
-const EXPANDED_STORAGE_PREFIX = 'doop:layers-expanded:'
+const EXPANDED_STORAGE_PREFIX = 'rosco:layers-expanded:'
 
 function readExpandedKeys(canvasId: string): Set<string> {
   try {

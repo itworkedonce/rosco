@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=390, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 390px;
+        height: 844px;
+        overflow: hidden;
+        background: var(--apple80s-color-platinum, #efece6);
+        color: var(--apple80s-color-charcoal, #1d1d1f);
+        font-family:
+          'Inter',
+          -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 28px 24px;
+      }
+      .rainbow-bar {
+        display: flex;
+        height: 4px;
+        width: 100%;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 18px;
+      }
+      .rainbow-bar span {
+        flex: 1;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--apple80s-color-border, #d6d2c9);
+      }
+      .brand {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        color: var(--apple80s-color-charcoal, #1d1d1f);
+      }
+      .badge {
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--apple80s-color-bezel, #e6e3da);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        color: var(--apple80s-color-muted, #6e6e73);
+      }
+      .main {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        flex: 1;
+        justify-content: center;
+      }
+      .eyebrow {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--apple80s-color-muted, #6e6e73);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-family: var(--apple80s-font-serif, 'Newsreader', Georgia, serif);
+        font-size: 40px;
+        font-weight: 400;
+        line-height: 1.06;
+        letter-spacing: -0.025em;
+        color: var(--apple80s-color-charcoal, #1d1d1f);
+        margin-bottom: 14px;
+      }
+      .lead {
+        font-size: 14px;
+        line-height: 1.55;
+        color: #4a4a48;
+        margin-bottom: 20px;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+      }
+      .btn {
+        flex: 1;
+        text-align: center;
+        padding: 12px 16px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 500;
+        border: 1px solid transparent;
+      }
+      .btn-primary {
+        background: var(--apple80s-color-charcoal, #1d1d1f);
+        color: var(--apple80s-color-surface, #f7f6f2);
+      }
+      .btn-secondary {
+        background: transparent;
+        color: var(--apple80s-color-charcoal, #1d1d1f);
+        border-color: var(--apple80s-color-border, #d6d2c9);
+      }
+      .hardware-card {
+        background: var(--apple80s-color-surface, #f7f6f2);
+        border: 1px solid var(--apple80s-color-border, #d6d2c9);
+        border-radius: var(--apple80s-radius-card, 20px);
+        padding: 18px;
+        box-shadow: 0 10px 24px rgba(29, 29, 31, 0.05);
+      }
+      .bezel {
+        background: var(--apple80s-color-bezel, #e6e3da);
+        border: 1px solid var(--apple80s-color-border, #d6d2c9);
+        border-radius: var(--apple80s-radius-bezel, 12px);
+        padding: 14px;
+        margin-bottom: 14px;
+      }
+      .screen {
+        background: var(--apple80s-color-charcoal, #1d1d1f);
+        color: var(--apple80s-color-surface, #f7f6f2);
+        border-radius: var(--apple80s-radius-screen, 8px);
+        padding: 16px;
+        font-family: 'JetBrains Mono', monospace;
+      }
+      .screen-title {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        color: #a1a1a6;
+        margin-bottom: 8px;
+      }
+      .screen-body {
+        font-size: 16px;
+        line-height: 1.4;
+        color: var(--apple80s-color-surface, #f7f6f2);
+      }
+      .card-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        color: var(--apple80s-color-muted, #6e6e73);
+      }
+      .vent-lines {
+        display: flex;
+        gap: 4px;
+      }
+      .vent-lines span {
+        width: 12px;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--apple80s-color-border, #d6d2c9);
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 14px;
+        border-top: 1px solid var(--apple80s-color-border, #d6d2c9);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        color: var(--apple80s-color-muted, #6e6e73);
+      }
+    </style>
+  </head>
+  <body>
+    <div data-rosco-id="gkswze">
+      <div class="rainbow-bar" data-rosco-id="bc4qpt">
+        <span style="background: var(--apple80s-color-rainbow-green, #61bb46)" data-rosco-id="s8bnbi"></span>
+        <span style="background: var(--apple80s-color-rainbow-yellow, #fdb827)" data-rosco-id="rxhczd"></span>
+        <span style="background: var(--apple80s-color-rainbow-orange, #f5821f)" data-rosco-id="hv2ut7"></span>
+        <span style="background: var(--apple80s-color-rainbow-red, #e03a3e)" data-rosco-id="bpo0vh"></span>
+        <span style="background: var(--apple80s-color-rainbow-purple, #963d97)" data-rosco-id="qg7dvk"></span>
+        <span style="background: var(--apple80s-color-rainbow-blue, #009ddc)" data-rosco-id="0g595z"></span>
+      </div>
+      <header class="topbar" data-rosco-id="ngzyw5">
+        <div class="brand" data-rosco-id="yxqqae">CUPERTINO · 1984</div>
+        <div class="badge" data-rosco-id="b222av">PROPOSAL 03</div>
+      </header>
+    </div>
+
+    <main class="main" data-rosco-id="vecm71">
+      <section data-rosco-id="wzpeus">
+        <div class="eyebrow" data-rosco-id="da8uzj">Snow White · Minimalist</div>
+        <h1 data-rosco-id="p0bgx4" style="font-size: 57px">Think simple, built to last.</h1>
+        <p class="lead" data-rosco-id="7u82q3">
+          Warm platinum surfaces, crisp editorial serif, and a subtle six-color nod to classic personal computing.
+        </p>
+        <div class="actions" data-rosco-id="1n814h">
+          <div class="btn btn-primary" data-rosco-id="3hws2v">Approve</div>
+          <div class="btn btn-secondary" data-rosco-id="d0jsyq">Specs</div>
+        </div>
+      </section>
+
+      <section class="hardware-card" data-rosco-id="45obwk">
+        <div class="bezel" data-rosco-id="nye5ki">
+          <div class="screen" data-rosco-id="fxfhaq">
+            <div class="screen-title" data-rosco-id="tzzym6">SYSTEM // 1984-ORIGINAL</div>
+            <div class="screen-body" data-rosco-id="h4ym6d">
+              Hello, world.<br data-rosco-id="3dgpo1" />Ready for input_
+            </div>
+          </div>
+        </div>
+        <div class="card-footer" data-rosco-id="niwbz4">
+          <span data-rosco-id="ykmw29">PLATINUM #EFECE6</span>
+          <div class="vent-lines" data-rosco-id="tfa02w">
+            <span data-rosco-id="tbwjax"></span><span data-rosco-id="1ibxc6"></span><span data-rosco-id="e5eag9"></span
+            ><span data-rosco-id="a3rxor"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer" data-rosco-id="3yszai">
+      <span data-rosco-id="tf4onc">APPLE MINIMALIST × ORIGINAL</span>
+      <span data-rosco-id="vmorqa">390 × 844</span>
+    </footer>
+  </body>
+</html>

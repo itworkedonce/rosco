@@ -53,9 +53,9 @@ function frameWith(id: string, createdAt: number, html = page('<p>x</p>')): Fram
   }
 }
 
-const shape = page('<div data-doop-drawing="rect" style="position:absolute">x</div>').replace(
+const shape = page('<div data-rosco-drawing="rect" style="position:absolute">x</div>').replace(
   '<body>',
-  '<body data-doop-canvas-element="true">',
+  '<body data-rosco-canvas-element="true">',
 )
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -155,7 +155,7 @@ describe('LayersPanel stacking', () => {
 
   it('keeps a shape locked on its own layer when ⌫ deletes the selection', () => {
     deleteFrame.mockClear()
-    const lockedShape = shape.replace('data-doop-drawing="rect"', 'data-doop-drawing="rect" data-doop-locked=""')
+    const lockedShape = shape.replace('data-rosco-drawing="rect"', 'data-rosco-drawing="rect" data-rosco-locked=""')
     act(() => useStore.getState().patchFrameLocal('s1', { html: lockedShape }))
     act(() => useStore.getState().selectMany(['f1', 's1']))
     const tree = container.querySelector<HTMLElement>('[role="tree"]')!
@@ -228,7 +228,7 @@ describe('LayersPanel stacking', () => {
   it('leaves a locked frame or shape where it is', () => {
     act(() => useStore.getState().patchFrameLocal('f1', { locked: true }))
     dragRow('f1', 's1', 2)
-    const lockedShape = shape.replace('data-doop-drawing="rect"', 'data-doop-drawing="rect" data-doop-locked=""')
+    const lockedShape = shape.replace('data-rosco-drawing="rect"', 'data-rosco-drawing="rect" data-rosco-locked=""')
     act(() => useStore.getState().patchFrameLocal('s1', { html: lockedShape }))
     act(() => useStore.getState().select('s1'))
     const tree = container.querySelector<HTMLElement>('[role="tree"]')!

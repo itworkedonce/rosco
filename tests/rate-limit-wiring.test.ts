@@ -35,7 +35,7 @@ async function connect() {
      must actually own a canvas for the call to reach the limiter */
   const canvas = store.createCanvas('rate limits', OWNER_ID)
   const server = buildMcpServer('Test Owner', OWNER_ID)
-  const client = new Client({ name: 'doop-rate-limit-test', version: '1.0.0' })
+  const client = new Client({ name: 'rosco-rate-limit-test', version: '1.0.0' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport)
   await client.connect(clientTransport)

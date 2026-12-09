@@ -297,7 +297,7 @@ function useThrottledValue<T>(value: T, ms: number): T {
 
 interface ProbeHit {
   selector: string
-  /** the `data-doop-id` the element already wears, if something stamped one */
+  /** the `data-rosco-id` the element already wears, if something stamped one */
   elementId?: string
   /** where the click landed, in design px, when the hit came from one */
   point?: { x: number; y: number }
@@ -352,7 +352,7 @@ function frameCommentHit(x: number, y: number): ProbeHit {
    top-left corner, under the name it was made from */
 const FRAME_NAME_COMMENT_AT = 12
 
-/* `doop:locate` request ids for the outlines of a multi-element pick */
+/* `rosco:locate` request ids for the outlines of a multi-element pick */
 const PICK_REQ = '__pick__:'
 
 type DragRect = { id: string; x: number; y: number; width: number; height: number; rotation?: number }
@@ -408,7 +408,7 @@ export const FrameView = memo(function FrameView({
     const cursor = getComputedStyle(surface).cursor || 'default'
     if (cursor === sentCursor.current) return
     sentCursor.current = cursor
-    win.postMessage({ type: 'doop:cursor', cursor }, '*')
+    win.postMessage({ type: 'rosco:cursor', cursor }, '*')
   }
   const elementMove = useElementMove(frame, layoutZoom)
   const labelLayer = useContext(FrameLabelLayer)
@@ -786,7 +786,7 @@ export const FrameView = memo(function FrameView({
           /* a drawn shape's transform-aware geometry comes from its document,
              so it keeps its rotation and scale inside the frame; a lifted
              element has none and is placed by its box */
-          void requestFrame(frame.id, 'doop:drawing-hit', {
+          void requestFrame(frame.id, 'rosco:drawing-hit', {
             /* probed at its centre: a rotated shape leaves its corners empty */
             x: current.width / 2,
             y: current.height / 2,
@@ -1073,7 +1073,7 @@ export const FrameView = memo(function FrameView({
     }
     function onMsg(ev: MessageEvent) {
       const win = iframeRef.current?.contentWindow
-      if (ev.data?.type === 'doop:frame-ready' && win && ev.source === win) {
+      if (ev.data?.type === 'rosco:frame-ready' && win && ev.source === win) {
         /* a fresh document wears no canvas cursor yet: forget what the last
            one was sent, and send it once the first render has settled (the
            effect below sends it too on the first boot; the second is a no-op) */
@@ -1088,11 +1088,11 @@ export const FrameView = memo(function FrameView({
           const channel = new MessageChannel()
           channel.port1.onmessage = onRuntimeMessage
           runtimePort.current = channel.port1
-          win.postMessage({ type: 'doop:runtime-port' }, '*', [channel.port2])
+          win.postMessage({ type: 'rosco:runtime-port' }, '*', [channel.port2])
         }
         setRuntimeReady(true)
       }
-      if (ev.data?.type === 'doop:bleed-want' && win && ev.source === win) {
+      if (ev.data?.type === 'rosco:bleed-want' && win && ev.source === win) {
         const px = Number((ev.data as { px?: unknown }).px)
         setBleed(Number.isFinite(px) ? Math.min(1024, Math.max(0, px)) : 0)
       }
@@ -1106,7 +1106,7 @@ export const FrameView = memo(function FrameView({
   }, [])
   /* the runtime insets its body by the margin once the iframe has grown by it */
   useLayoutEffect(() => {
-    if (runtimeReady) iframeRef.current?.contentWindow?.postMessage({ type: 'doop:bleed', px: bleed }, '*')
+    if (runtimeReady) iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:bleed', px: bleed }, '*')
   }, [runtimeReady, bleed])
   /* once the runtime answers, the element panel may talk to this document */
   useEffect(() => {
@@ -1162,7 +1162,7 @@ export const FrameView = memo(function FrameView({
         /* fallback to composed HTML when preview server is unreachable (e.g. unit tests) */
       }
       if (cancelled || request !== htmlRequest.current) return
-      const reply = await requestFrame(frame.id, 'doop:html', { html: targetHtml, basis })
+      const reply = await requestFrame(frame.id, 'rosco:html', { html: targetHtml, basis })
       /* outdated: the runtime has edited since; that edit's save comes back instead */
       if (!reply || reply.outdated || request !== htmlRequest.current) return
       /* the runtime shows it whether or not this effect is still current */
@@ -1212,7 +1212,7 @@ export const FrameView = memo(function FrameView({
     const now = useStore.getState()
     const picks = now.selectedElement?.frameId === frame.id ? pickedSelectors(now) : []
     const selected = picks.length > 1 ? picks : []
-    void requestFrame(frame.id, 'doop:context-hit', { x: menuProbe.x, y: menuProbe.y, selected }).then((reply) => {
+    void requestFrame(frame.id, 'rosco:context-hit', { x: menuProbe.x, y: menuProbe.y, selected }).then((reply) => {
       const store = useStore.getState()
       const live = store.canvas?.frames.find((f) => f.id === frame.id)
       if (cancelled || menuProbe.request !== menuRequest.current || store.ctxMenu?.frameId !== frame.id) return
@@ -1305,7 +1305,7 @@ export const FrameView = memo(function FrameView({
     hoverReq.current += 1
     hoverAsked.current = { x, y }
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'doop:hover', reqId: hoverReq.current, x, y, selected: pickedHere() },
+      { type: 'rosco:hover', reqId: hoverReq.current, x, y, selected: pickedHere() },
       '*',
     )
   }
@@ -1350,7 +1350,7 @@ export const FrameView = memo(function FrameView({
 
   /* a Layers row under the pointer outlines its element here, the same as a
      hover over the frame: ask the runtime where the element is, and draw the
-     answer (the `doop:located` reply below) as the hover outline. A string
+     answer (the `rosco:located` reply below) as the hover outline. A string
      selector keeps the selection identity-stable, so memo holds. */
   const layerHover = useStore((s) => (s.hoveredLayer?.frameId === frame.id ? s.hoveredLayer.selector : null))
   const [seenLayerHover, setSeenLayerHover] = useState(layerHover)
@@ -1417,7 +1417,7 @@ export const FrameView = memo(function FrameView({
         probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
         /* a click picks a group as a whole; the Comment tool pins to what is under it */
         iframeRef.current?.contentWindow?.postMessage(
-          { type: 'doop:probe', reqId: probeReq.current, x, y, grouped: intent !== 'comment', selected: pickedHere() },
+          { type: 'rosco:probe', reqId: probeReq.current, x, y, grouped: intent !== 'comment', selected: pickedHere() },
           '*',
         )
       },
@@ -1433,7 +1433,7 @@ export const FrameView = memo(function FrameView({
     for (const c of comments) {
       if (!isElementComment(c)) continue
       iframeRef.current?.contentWindow?.postMessage(
-        { type: 'doop:locate', reqId: c.id, selector: elementIdSelector(c.elementId) },
+        { type: 'rosco:locate', reqId: c.id, selector: elementIdSelector(c.elementId) },
         '*',
       )
     }
@@ -1444,12 +1444,12 @@ export const FrameView = memo(function FrameView({
   const probeSel = probe?.selector ?? null
   useEffect(() => {
     if (!runtimeReady || !probeSel || probeSel === FRAME_COMMENT_SELECTOR) return
-    iframeRef.current?.contentWindow?.postMessage({ type: 'doop:locate', reqId: '__probe__', selector: probeSel }, '*')
+    iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:locate', reqId: '__probe__', selector: probeSel }, '*')
   }, [runtimeReady, html, runtimeDocument, probeSel])
   useEffect(() => {
     if (!runtimeReady || !layerHover) return
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'doop:locate', reqId: '__layer-hover__', selector: layerHover },
+      { type: 'rosco:locate', reqId: '__layer-hover__', selector: layerHover },
       '*',
     )
   }, [runtimeReady, html, layerHover])
@@ -1584,7 +1584,7 @@ export const FrameView = memo(function FrameView({
     if (!runtimeReady) return
     for (const selector of JSON.parse(pickedKey) as string[]) {
       iframeRef.current?.contentWindow?.postMessage(
-        { type: 'doop:locate', reqId: `${PICK_REQ}${selector}`, selector },
+        { type: 'rosco:locate', reqId: `${PICK_REQ}${selector}`, selector },
         '*',
       )
     }
@@ -1612,7 +1612,7 @@ export const FrameView = memo(function FrameView({
     cancelProbe()
     selectSel.current = wantedSel
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'doop:select', reqId: selectReq.current, selector: wantedSel },
+      { type: 'rosco:select', reqId: selectReq.current, selector: wantedSel },
       '*',
     )
   }, [runtimeReady, wantedSel, probeSel, frame.id, html, frame.html])
@@ -1620,7 +1620,7 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     function onMsg(ev: MessageEvent) {
       if (ev.source !== iframeRef.current?.contentWindow) return
-      if (ev.data?.type === 'doop:probe-result' && ev.data.reqId === probeReq.current) {
+      if (ev.data?.type === 'rosco:probe-result' && ev.data.reqId === probeReq.current) {
         const probed = (ev.data.hit ?? null) as ProbeHit | null
         /* the Comment tool on the frame's own background comments on the frame */
         const at = probePoint.current
@@ -1643,7 +1643,7 @@ export const FrameView = memo(function FrameView({
           setComposing(true)
         }
       }
-      if (ev.data?.type === 'doop:select-result' && ev.data.reqId === selectReq.current) {
+      if (ev.data?.type === 'rosco:select-result' && ev.data.reqId === selectReq.current) {
         /* the answer is only acted on while the asked-for element is still
            the live selection — a surface click in the meantime has moved on */
         const live = useStore.getState().selectedElement
@@ -1665,7 +1665,7 @@ export const FrameView = memo(function FrameView({
           s.pushNotice(translate('stage.elementGone'))
         }
       }
-      if (ev.data?.type === 'doop:hover-result' && ev.data.reqId === hoverReq.current) {
+      if (ev.data?.type === 'rosco:hover-result' && ev.data.reqId === hoverReq.current) {
         const hit = (ev.data.hit ?? null) as HoverHit | null
         hoverAnswered.current = hoverAsked.current
         /* only re-render when the outlined element actually changes */
@@ -1675,8 +1675,8 @@ export const FrameView = memo(function FrameView({
           setHover(hit)
         }
       }
-      if (ev.data?.type === 'doop:text-state') setTextFormat(ev.data.state ?? {})
-      if (ev.data?.type === 'doop:active') {
+      if (ev.data?.type === 'rosco:text-state') setTextFormat(ev.data.state ?? {})
+      if (ev.data?.type === 'rosco:active') {
         const hit = (ev.data.hit ?? null) as ProbeHit | null
         /* rect refreshes for the same element keep the composer open;
            switching elements (or deselecting) closes it */
@@ -1695,7 +1695,7 @@ export const FrameView = memo(function FrameView({
         if (hit && moved) setProbe(hit)
         else if (hit) setProbeState((p) => (p?.selector === hit.selector ? hit : p))
       }
-      if (ev.data?.type === 'doop:located' && typeof ev.data.reqId === 'string') {
+      if (ev.data?.type === 'rosco:located' && typeof ev.data.reqId === 'string') {
         if (ev.data.reqId === '__layer-hover__') {
           /* the pointer may have left the row while the runtime looked: a late
              reply must not paint an outline nobody is hovering */
@@ -1765,7 +1765,7 @@ export const FrameView = memo(function FrameView({
   async function enterGroup(at: { x: number; y: number }): Promise<boolean> {
     const selected = pickedHere()
     if (!selected.length) return false
-    const reply = await requestFrame(frame.id, 'doop:enter-group', { ...at, selected })
+    const reply = await requestFrame(frame.id, 'rosco:enter-group', { ...at, selected })
     const hit = reply?.hit as ProbeHit | null | undefined
     if (!hit || typeof hit.selector !== 'string') return false
     /* the pending single-click probe would put the group back */
@@ -1825,14 +1825,14 @@ export const FrameView = memo(function FrameView({
       probeIntent.current = 'pick'
       probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
       iframeRef.current?.contentWindow?.postMessage(
-        { type: 'doop:probe', reqId: probeReq.current, x: at.x, y: at.y, grouped: true, selected: pickedHere() },
+        { type: 'rosco:probe', reqId: probeReq.current, x: at.x, y: at.y, grouped: true, selected: pickedHere() },
         '*',
       )
     }
     setEditing(true)
     /* the point goes along so the runtime edits the text under it straight
        away, all of it selected, as a double-click does in Figma */
-    iframeRef.current?.contentWindow?.postMessage({ type: 'doop:edit', on: true, x: at?.x, y: at?.y }, '*')
+    iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:edit', on: true, x: at?.x, y: at?.y }, '*')
   }
   /* focus held by the frame's document (a text edit) comes back to the page,
      so the canvas's keyboard shortcuts hear the next key */
@@ -1841,7 +1841,7 @@ export const FrameView = memo(function FrameView({
     if (iframe && document.activeElement === iframe) iframe.blur()
   }
   function exitEdit() {
-    iframeRef.current?.contentWindow?.postMessage({ type: 'doop:edit', on: false }, '*')
+    iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:edit', on: false }, '*')
     reclaimFocus()
     setEditing(false)
     setActiveHit(null)
@@ -1889,7 +1889,7 @@ export const FrameView = memo(function FrameView({
     saveEditedRef.current = saveEdited
     function onMsg(ev: MessageEvent) {
       if (ev.source !== iframeRef.current?.contentWindow) return
-      if (ev.data?.type === 'doop:edit-esc') {
+      if (ev.data?.type === 'rosco:edit-esc') {
         setEditing(false)
         /* the keyboard was in the frame's document while the text was being
            edited; it stays there after Escape unless the frame lets go, and
@@ -1899,7 +1899,7 @@ export const FrameView = memo(function FrameView({
         setSuspendPost(true)
         window.setTimeout(() => setSuspendPost(false), 500)
       }
-      if (ev.data?.type === 'doop:context-menu') {
+      if (ev.data?.type === 'rosco:context-menu') {
         const { x, y } = ev.data as { x: number; y: number }
         // Let the final text save and edit-mode exit render before opening.
         window.requestAnimationFrame(() => {
@@ -1958,7 +1958,7 @@ export const FrameView = memo(function FrameView({
     const canvas = useStore.getState().canvas
     const target = canvas ? resolveFrameLink(canvas, href) : null
     if (target?.kind === 'anchor') {
-      iframeRef.current?.contentWindow?.postMessage({ type: 'doop:anchor', id: target.id }, '*')
+      iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:anchor', id: target.id }, '*')
       return
     }
     onFollowLink?.(frame, href)
@@ -2269,7 +2269,7 @@ export const FrameView = memo(function FrameView({
                 followLink(hover.href)
                 return
               }
-              void requestFrame(frame.id, 'doop:link-hit', at).then((reply) => {
+              void requestFrame(frame.id, 'rosco:link-hit', at).then((reply) => {
                 if (linkPress.current !== press) return
                 linkPress.current = null
                 if (typeof reply?.href === 'string') followLink(reply.href)
@@ -2320,7 +2320,7 @@ export const FrameView = memo(function FrameView({
                 className="relative block border-none bg-transparent"
                 data-bleed={bleed || undefined}
                 title={frame.name}
-                data-doop-frame=""
+                data-rosco-frame=""
                 sandbox="allow-scripts allow-same-origin"
                 src={`/_preview/${encodeURIComponent(frame.id)}`}
                 /* The world is laid out at CSS zoom k (Stage), which an iframe
@@ -2608,7 +2608,7 @@ export const FrameView = memo(function FrameView({
                               state={textFormat}
                               onFormat={(command) => {
                                 iframeRef.current?.contentWindow?.postMessage(
-                                  { type: 'doop:text-format', command },
+                                  { type: 'rosco:text-format', command },
                                   '*',
                                 )
                               }}

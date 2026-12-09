@@ -8,10 +8,10 @@ import type {
   TokenGardenReport,
   TokenUsageEntry,
 } from '../../../shared/types.ts'
-import { indexElementsByDoopId } from './renderer.ts'
+import { indexElementsByRoscoId } from './renderer.ts'
 import { isElementNode, isTextNode } from './sync.ts'
 
-const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-doop-tokens\b[^>]*>[\s\S]*?<\/style>/gi
+const TOKEN_STYLE_BLOCK_RE = /<style\b[^>]*\bdata-rosco-tokens\b[^>]*>[\s\S]*?<\/style>/gi
 const VAR_REF_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*(?:,[^)]*)?\)/g
 const LOCAL_PROP_DECL_RE = /(?:^|[;{\s])(--[a-zA-Z0-9_-]+)\s*:/g
 const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/g
@@ -118,7 +118,7 @@ export class TokenUsageIndex {
     }
 
     const doc = parse5.parse(html)
-    const idMap = indexElementsByDoopId(doc)
+    const idMap = indexElementsByRoscoId(doc)
     const bodyEls: IndexedBodyElement[] = []
     for (const [nodeId, el] of idMap) {
       const tag = el.tagName.toLowerCase()
@@ -132,7 +132,7 @@ export class TokenUsageIndex {
           addTarget(tokenName, {
             artifactId,
             nodeId,
-            selector: `[data-doop-id="${nodeId}"]`,
+            selector: `[data-rosco-id="${nodeId}"]`,
           })
         }
       }
@@ -143,7 +143,7 @@ export class TokenUsageIndex {
       for (const child of parent.childNodes) {
         if (!isElementNode(child)) continue
         if (child.tagName.toLowerCase() === 'style') {
-          if (getElementAttr(child, 'data-doop-tokens') !== null) continue
+          if (getElementAttr(child, 'data-rosco-tokens') !== null) continue
           let cssText = ''
           for (const inner of child.childNodes) {
             if (isTextNode(inner)) cssText += inner.value

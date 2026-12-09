@@ -44,7 +44,7 @@ const def = (over: Partial<ComponentDef> = {}): ComponentDef => ({
   id: 'cbutton',
   name: 'Button',
   description: '',
-  template: '<button data-doop-part="r"><span data-doop-part="l" data-doop-prop="label">Buy</span></button>',
+  template: '<button data-rosco-part="r"><span data-rosco-part="l" data-rosco-prop="label">Buy</span></button>',
   css: '',
   rawCss: '',
   head: [],
@@ -63,14 +63,14 @@ const frame = {
   id: 'frame1',
   canvasId: 'canvas1',
   name: 'Page',
-  html: '<!doctype html><html><head></head><body><button data-doop-part="r" data-doop-instance="cbutton" data-doop-rev="1" data-doop-id="inst01"><span data-doop-part="l">Buy</span></button></body></html>',
+  html: '<!doctype html><html><head></head><body><button data-rosco-part="r" data-rosco-instance="cbutton" data-rosco-rev="1" data-rosco-id="inst01"><span data-rosco-part="l">Buy</span></button></body></html>',
 } as unknown as Frame
 
 const button = (label: string) =>
   Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
 
 function render() {
-  act(() => root.render(<ComponentSection frame={frame} selector="[data-doop-id='inst01']" />))
+  act(() => root.render(<ComponentSection frame={frame} selector="[data-rosco-id='inst01']" />))
 }
 
 beforeEach(() => {

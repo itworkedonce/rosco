@@ -7,7 +7,7 @@ import {
   parseCliConnectQuery,
 } from '../shared/cliConnect.ts'
 
-/* The link rules of the doop CLI's browser sign-in (shared/cliConnect.ts). */
+/* The link rules of the rosco CLI's browser sign-in (shared/cliConnect.ts). */
 
 const STATE = '0123456789abcdef0123456789abcdef'
 const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
@@ -42,8 +42,8 @@ describe('parseCliConnect', () => {
 
   it('reads the page’s query the way the CLI wrote it', () => {
     const request = { state: STATE, challenge: CHALLENGE, name: 'Kevin’s MacBook', port: 40123 }
-    const url = new URL(cliConnectURL('https://doop.design', request))
-    expect(url.origin + url.pathname).toBe('https://doop.design/cli/connect')
+    const url = new URL(cliConnectURL('https://rosco.design', request))
+    expect(url.origin + url.pathname).toBe('https://rosco.design/cli/connect')
     expect(parseCliConnectQuery(url.search)).toEqual(request)
   })
 })

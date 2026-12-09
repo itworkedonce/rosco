@@ -215,7 +215,7 @@ export async function placeComponent(def: WireComponentDef) {
     const created = await api.createFrame(s.canvas.id, {
       name: def.name,
       ...(s.activePageId ? { pageId: s.activePageId } : {}),
-      html: `<!doctype html><html><head></head><body style="margin:0"><doop-use component="${def.id}"></doop-use></body></html>`,
+      html: `<!doctype html><html><head></head><body style="margin:0"><rosco-use component="${def.id}"></rosco-use></body></html>`,
     })
     useStore.getState().upsertFrame(created)
     recordCreate(created)
@@ -226,7 +226,7 @@ export async function placeComponent(def: WireComponentDef) {
 }
 
 /** The drag payload a component card carries; the canvas drop reads the component id from it. */
-export const COMPONENT_DRAG_TYPE = 'application/x-doop-component'
+export const COMPONENT_DRAG_TYPE = 'application/x-rosco-component'
 
 type ClientPoint = { x: number; y: number }
 
@@ -256,7 +256,7 @@ export async function dropComponent(componentId: string, client: ClientPoint) {
       x: Math.round(point.x),
       y: Math.round(point.y),
       ...(main ? { width: main.width, height: main.height } : {}),
-      html: `<!doctype html><html><head></head><body style="margin:0"><doop-use component="${def.id}"></doop-use></body></html>`,
+      html: `<!doctype html><html><head></head><body style="margin:0"><rosco-use component="${def.id}"></rosco-use></body></html>`,
     })
     useStore.getState().upsertFrame(created)
     recordCreate(created)

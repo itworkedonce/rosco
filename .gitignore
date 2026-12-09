@@ -27,7 +27,7 @@ storybook-static/
 # Playwright MCP snapshots, logs and screenshots
 .playwright-mcp/
 .plans/
-.doop-runtime.json
+.rosco-runtime.json
 .env
 *:Zone.Identifier
 

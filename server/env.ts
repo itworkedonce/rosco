@@ -8,6 +8,7 @@ function loadEnv() {
     WORKSPACE_ROOT: str({ default: process.cwd() }),
     WORKSPACE_REGISTRY_PATH: str({ default: '' }),
     PLUGINS_HOME_DIR: str({ default: '' }),
+    PATH: str({ default: '' }),
   })
 }
 

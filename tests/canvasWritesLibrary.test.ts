@@ -64,7 +64,7 @@ const { DEFAULT_ROLE_ID, roleName } = await import('../shared/agents.ts')
 
 const OWNER = 'owner-1'
 const user: Actor = { name: 'Ada', kind: 'user', color: '#2743ee' }
-const agent: Actor = { name: 'Doop', kind: 'agent', color: '#000' }
+const agent: Actor = { name: 'Rosco', kind: 'agent', color: '#000' }
 const chip = { name: 'Chip', html: '<span class="chip">Chip</span>', css: '.chip { color: var(--brand) }' }
 let sent: ServerMessage[]
 let workspaces = 0
@@ -126,7 +126,11 @@ const refuseTokens = () =>
 describe('before the entry is wired', () => {
   it('still carries the tokens of a component a frame write took up, saying it bypassed the entry', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    actions.createFrame(consumerId, { name: 'Hero', html: '<main><doop-use component="Chip"></doop-use></main>' }, user)
+    actions.createFrame(
+      consumerId,
+      { name: 'Hero', html: '<main><rosco-use component="Chip"></rosco-use></main>' },
+      user,
+    )
     expect(componentsOn(consumerId)).toEqual(['Chip'])
     expect(tokensOn(consumerId)).toEqual(['--brand'])
     expect(String(logged.mock.calls[0]?.[0])).toContain('outside the canvas write entry')
@@ -198,7 +202,7 @@ describe('the workspace library through the canvas write entry', () => {
   it('carries the tokens of a component a frame write took up, through the entry, once the write lands', async () => {
     const frame = actions.createFrame(
       consumerId,
-      { name: 'Hero', html: '<main><doop-use component="Chip"></doop-use></main>' },
+      { name: 'Hero', html: '<main><rosco-use component="Chip"></rosco-use></main>' },
       user,
     )!
     expect(componentsOn(consumerId)).toEqual(['Chip'])
@@ -210,13 +214,13 @@ describe('the workspace library through the canvas write entry', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const second = actions.createFrame(
       other,
-      { name: 'Hero', html: '<main><doop-use component="Chip"></doop-use></main>' },
+      { name: 'Hero', html: '<main><rosco-use component="Chip"></rosco-use></main>' },
       user,
     )!
     await Promise.resolve()
     refused.mockRestore()
     expect(String(logged.mock.calls[0]?.[0])).toContain('could not carry the tokens')
-    expect(store.getFrame(second.id)?.html).toContain('data-doop-instance')
+    expect(store.getFrame(second.id)?.html).toContain('data-rosco-instance')
     expect(tokensOn(other)).toEqual([])
     expect(store.getFrame(frame.id)).toBeDefined()
 

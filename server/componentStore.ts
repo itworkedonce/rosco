@@ -28,7 +28,7 @@ import {
 } from '../shared/components.ts'
 import type { Frame } from '../shared/types.ts'
 
-const META_PREFIX = 'doop:component:'
+const META_PREFIX = 'rosco:component:'
 
 interface ComponentFileMeta {
   id?: string
@@ -387,21 +387,21 @@ export function resolveElementInDoc(
   const clean = selector.trim()
   if (!clean) return null
 
-  if (clean.startsWith('doop:')) {
+  if (clean.startsWith('rosco:')) {
     const id = clean.slice(5)
     let hit: DefaultTreeAdapterTypes.Element | null = null
     walkElements(doc, (el) => {
-      if (!hit && getAttr(el, 'data-doop-id') === id) hit = el
+      if (!hit && getAttr(el, 'data-rosco-id') === id) hit = el
     })
     return hit
   }
 
-  const doopIdMatch = /^\[data-doop-id=["']?([^"'\]]+)["']?\]$/i.exec(clean)
-  if (doopIdMatch?.[1]) {
-    const targetId = doopIdMatch[1]
+  const roscoIdMatch = /^\[data-rosco-id=["']?([^"'\]]+)["']?\]$/i.exec(clean)
+  if (roscoIdMatch?.[1]) {
+    const targetId = roscoIdMatch[1]
     let hit: DefaultTreeAdapterTypes.Element | null = null
     walkElements(doc, (el) => {
-      if (!hit && getAttr(el, 'data-doop-id') === targetId) hit = el
+      if (!hit && getAttr(el, 'data-rosco-id') === targetId) hit = el
     })
     return hit
   }
@@ -500,13 +500,13 @@ export function extractComponentFromFrameHtml(params: {
     throw new Error(`Element "${params.selector}" not found in frame "${params.frameId}".`)
   }
 
-  const scopeCls = `doop-cmp-${params.slug}`
+  const scopeCls = `rosco-cmp-${params.slug}`
   const existingClass = getAttr(el, 'class') ?? ''
   const classes = existingClass.split(/\s+/).filter(Boolean)
   if (!classes.includes(scopeCls)) classes.push(scopeCls)
   setAttr(el, 'class', classes.join(' '))
 
-  // Stamp data-doop-part on template children for override support
+  // Stamp data-rosco-part on template children for override support
   let partCounter = 0
   setAttr(el, PART_ATTR, 'root')
   walkElements(el, (child) => {
@@ -521,11 +521,11 @@ export function extractComponentFromFrameHtml(params: {
   const templateRoot = cloneDoc.childNodes.find((n): n is DefaultTreeAdapterTypes.Element => isElementNode(n))!
   removeAttr(templateRoot, COMPONENT_ATTR)
   removeAttr(templateRoot, INSTANCE_ATTR)
-  removeAttr(templateRoot, 'data-doop-id')
+  removeAttr(templateRoot, 'data-rosco-id')
   let hasSlot = false
   walkElements(templateRoot, (child) => {
     if (child.tagName.toLowerCase() === 'slot' || getAttr(child, SLOT_ATTR) !== null) hasSlot = true
-    removeAttr(child, 'data-doop-id')
+    removeAttr(child, 'data-rosco-id')
   })
   if (!hasSlot && templateRoot.childNodes.length === 0) {
     const slotEl: DefaultTreeAdapterTypes.Element = {
@@ -609,13 +609,13 @@ export function buildExpandedInstanceFragment(
   props: Record<string, string> = {},
   instanceId = `inst-${nanoid(6)}`,
 ): { rootEl: DefaultTreeAdapterTypes.Element; instanceId: string } {
-  const frag = parse5.parseFragment(def.template || `<div class="doop-cmp-${def.id}"><slot></slot></div>`)
+  const frag = parse5.parseFragment(def.template || `<div class="rosco-cmp-${def.id}"><slot></slot></div>`)
   const rootEl = frag.childNodes.find((n): n is DefaultTreeAdapterTypes.Element => isElementNode(n))
   if (!rootEl) {
     throw new Error(`Component "${def.id}" has an empty template.`)
   }
   setAttr(rootEl, INSTANCE_ATTR, def.id)
-  setAttr(rootEl, 'data-doop-id', instanceId)
+  setAttr(rootEl, 'data-rosco-id', instanceId)
   setAttr(rootEl, REV_ATTR, String(def.rev))
   if (Object.keys(props).length > 0) {
     setAttr(rootEl, PROPS_ATTR, JSON.stringify(props))
@@ -686,11 +686,11 @@ export function insertComponentInstanceInHtml(params: {
   return { updatedFrameHtml: parse5.serialize(doc), instanceId }
 }
 
-export function expandDoopUseTagsInHtml(
+export function expandRoscoUseTagsInHtml(
   frameHtml: string,
   defs: readonly ComponentDef[],
 ): { html: string; changed: boolean } {
-  if (!frameHtml.includes('<doop-use')) return { html: frameHtml, changed: false }
+  if (!frameHtml.includes('<rosco-use')) return { html: frameHtml, changed: false }
   const doc = parse5.parse(frameHtml)
   const compMap = new Map<string, string>()
   const revs = new Map<string, number>()
@@ -720,7 +720,7 @@ export function changeComponentInstancesInHtml(params: {
   for (const change of params.changes) {
     let instanceEl: DefaultTreeAdapterTypes.Element | null = null
     walkElements(doc, (el) => {
-      if (!instanceEl && getAttr(el, INSTANCE_ATTR) !== null && getAttr(el, 'data-doop-id') === change.instanceId) {
+      if (!instanceEl && getAttr(el, INSTANCE_ATTR) !== null && getAttr(el, 'data-rosco-id') === change.instanceId) {
         instanceEl = el
       }
     })

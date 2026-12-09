@@ -23,7 +23,7 @@ describe('component routes', () => {
     const frame = (await (
       await owner.post(`/api/canvases/${canvasId}/frames`, {
         name: 'Tags',
-        html: doc('<span class="tag" data-doop-id="tagone">One</span><span class="tag">Two</span>'),
+        html: doc('<span class="tag" data-rosco-id="tagone">One</span><span class="tag">Two</span>'),
       })
     ).json()) as { id: string }
     frameId = frame.id
@@ -43,12 +43,12 @@ describe('component routes', () => {
     expect(body).not.toHaveProperty('converted')
     expect(body.frames.map((f) => f.id)).toEqual([frameId])
     const made = body.frames[0]!.html
-    expect(made).toContain(`data-doop-component="${componentId}"`)
+    expect(made).toContain(`data-rosco-component="${componentId}"`)
     /* the other copy stays plain markup until it is written as an instance */
-    expect(made).not.toContain('data-doop-instance')
+    expect(made).not.toContain('data-rosco-instance')
     const prop = body.component.props[0]!.name
     const linked = await owner.patch(`/api/frames/${frameId}`, {
-      html: made.replace('<span class="tag">Two</span>', `<doop-use component="Tag" ${prop}="Two"></doop-use>`),
+      html: made.replace('<span class="tag">Two</span>', `<rosco-use component="Tag" ${prop}="Two"></rosco-use>`),
     })
     expect(linked.status).toBe(200)
     const frame = (await (await owner.get(`/api/canvases/${canvasId}`)).json()) as {
@@ -56,7 +56,7 @@ describe('component routes', () => {
       frames: { id: string; html: string }[]
     }
     expect(frame.components.map((def) => def.id)).toEqual([componentId])
-    expect(frame.frames.find((f) => f.id === frameId)!.html).toContain(`data-doop-instance="${componentId}"`)
+    expect(frame.frames.find((f) => f.id === frameId)!.html).toContain(`data-rosco-instance="${componentId}"`)
   })
 
   it('reports errors as messages, not crashes', async () => {

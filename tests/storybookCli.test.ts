@@ -55,15 +55,15 @@ describe.skipIf(!findBrowserPath())('the Storybook CLI', () => {
 
   it('lists a local Storybook and pushes it onto a canvas', async () => {
     const env = { ...process.env, CHROME_PATH: process.env.CHROME_PATH ?? findBrowserPath() ?? '' }
-    const listed = await run('node', ['public/cli/doop-storybook.mjs', 'list', storybookUrl], { env })
+    const listed = await run('node', ['public/cli/rosco-storybook.mjs', 'list', storybookUrl], { env })
     expect(listed.stdout).toContain('UI/Button\t1 stories\tsrc/ui/Button.tsx')
 
     const canvas: Canvas = await (await owner.post('/api/canvases', { name: 'From the CLI' })).json()
     const { secret } = (await (await owner.post('/api/agent-keys', { name: 'CLI' })).json()) as { secret: string }
     const pushed = await run(
       'node',
-      ['public/cli/doop-storybook.mjs', 'push', storybookUrl, '--canvas', canvas.id, '--server', server.base],
-      { env: { ...env, DOOP_KEY: secret }, timeout: 120_000 },
+      ['public/cli/rosco-storybook.mjs', 'push', storybookUrl, '--canvas', canvas.id, '--server', server.base],
+      { env: { ...env, ROSCO_KEY: secret }, timeout: 120_000 },
     )
     expect(pushed.stdout).toContain('rendered Button')
     expect(pushed.stdout).toMatch(/created\s+Button · \d+% match/)
@@ -74,7 +74,7 @@ describe.skipIf(!findBrowserPath())('the Storybook CLI', () => {
     expect(sources[0]).toMatchObject({ url: storybookUrl, components: [{ title: 'UI/Button' }] })
     const result = sources[0]!.lastResult!.components[0]!
     expect(result.outcome).toBe('created')
-    /* captured on this machine and drawn by Doop's renderer: the same button */
+    /* captured on this machine and drawn by Rosco's renderer: the same button */
     expect(result.fidelity).toBeGreaterThan(0.9)
   }, 180_000)
 })

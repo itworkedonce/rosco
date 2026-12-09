@@ -10,7 +10,7 @@ import { canHideUi, hideUiHinted } from '../lib/hideUi'
 import { connect, disconnect, sendWs } from '../lib/ws'
 import { api } from '../lib/api'
 import { navigate } from '../App'
-import { DoopMark } from '../components/Logo'
+import { Logo, RoscoMark } from '../components/Logo'
 import { BarPill, TopBar, TopBarTitle, barIconBtn, barPillBtn, barPillIconBtn } from '../components/TopBar'
 import { LivePresence } from '../components/LivePresence'
 import { ensureTab, openExternal } from '../lib/desktop'
@@ -124,7 +124,7 @@ const FLOAT_GAP = 10
 /* the narrowest stage docked panels squeeze it to, while their minimums allow */
 const DOCKED_STAGE_MIN = 320
 const AGENTS_W = 280
-const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
+const PANEL_WIDTH_KEY = 'rosco:canvas-panel-widths'
 
 function readPanelWidths(): { layers: number; agents: number } {
   try {
@@ -241,8 +241,8 @@ export function CanvasPage({
       })
     }
     syncMetrics()
-    window.addEventListener('doop:ui-theme-changed', syncMetrics)
-    return () => window.removeEventListener('doop:ui-theme-changed', syncMetrics)
+    window.addEventListener('rosco:ui-theme-changed', syncMetrics)
+    return () => window.removeEventListener('rosco:ui-theme-changed', syncMetrics)
   }, [])
   useEffect(() => {
     try {
@@ -798,7 +798,7 @@ export function CanvasPage({
                 } catch {
                   info = null
                 }
-                const nodeId = info?.doopId ?? (selector.startsWith('doop:') ? selector.slice(5) : undefined)
+                const nodeId = info?.roscoId ?? (selector.startsWith('rosco:') ? selector.slice(5) : undefined)
                 return {
                   frameId: targetFrameId,
                   selector,
@@ -911,7 +911,7 @@ export function CanvasPage({
                   title={t('actions.mainMenu')}
                 >
                   <span data-slot="brand-logo" className="inline-flex items-center">
-                    <DoopMark size={14} />
+                    <Logo className="size-[18px]" />
                   </span>
                 </Button>
               }
@@ -1066,7 +1066,7 @@ export function CanvasPage({
                       setShowActivity(true)
                     }}
                   >
-                    <DoopMark size={12} /> {t('canvas.memorySuggestionReview')}
+                    <RoscoMark size={12} /> {t('canvas.memorySuggestionReview')}
                   </Button>
                   <Button
                     variant="bare"

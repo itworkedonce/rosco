@@ -1,4 +1,4 @@
-/* Doop in the desktop shell (desktop/src-tauri). */
+/* Rosco in the desktop shell (desktop/src-tauri). */
 
 import { create } from 'zustand'
 import { navigate } from '../App'
@@ -12,7 +12,7 @@ import { type Chord, matchesChord } from './actions/chords'
 export type CanvasTab = { id: string; name: string }
 
 type ShellWindow = Window & {
-  __DOOP_OPEN_EXTERNAL__?: boolean
+  __ROSCO_OPEN_EXTERNAL__?: boolean
   __TAURI__?: {
     core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> }
     opener?: { openUrl?: (url: string) => Promise<void> }
@@ -26,7 +26,7 @@ const shellWindow = window as ShellWindow
 let userId: string | null = 'local'
 
 function storageKey(id: string) {
-  return `doop-open-tabs:${id}`
+  return `rosco-open-tabs:${id}`
 }
 
 function load(id: string): CanvasTab[] {
@@ -164,7 +164,7 @@ export function closeActiveTab() {
 function browserOpener(): ((url: string) => Promise<unknown>) | null {
   const tauri = shellWindow.__TAURI__
   const invoke = tauri?.core?.invoke
-  if (shellWindow.__DOOP_OPEN_EXTERNAL__ === true && typeof invoke === 'function') {
+  if (shellWindow.__ROSCO_OPEN_EXTERNAL__ === true && typeof invoke === 'function') {
     return (url) => invoke('open_external', { url })
   }
   const openUrl = tauri?.opener?.openUrl

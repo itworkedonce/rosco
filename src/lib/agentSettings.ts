@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { setCopilotSettings } from './copilotSettings'
 
-export type AgentProviderId = 'ollama' | 'lmstudio' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom'
+export type AgentProviderId =
+  'agy' | 'ollama' | 'lmstudio' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom'
 
 export interface AgentProviderProfile {
   endpoint: string
@@ -13,6 +14,8 @@ export interface AgentProviderMeta {
   id: AgentProviderId
   label: string
   description: string
+  kind?: 'endpoint' | 'cli'
+  cliHarness?: 'agy'
   loopback: boolean
   requiresKey: boolean
   defaultEndpoint: string
@@ -21,6 +24,25 @@ export interface AgentProviderMeta {
 }
 
 export const AGENT_PROVIDERS: readonly AgentProviderMeta[] = [
+  {
+    id: 'agy',
+    label: 'Antigravity CLI (agy)',
+    description: 'Seamless local CLI harness using your installed agy binary — no API key or endpoint URL needed.',
+    kind: 'cli',
+    cliHarness: 'agy',
+    loopback: true,
+    requiresKey: false,
+    defaultEndpoint: 'cli://agy',
+    defaultModel: 'gemini-4-hydrogen-low',
+    presets: [
+      'gemini-4-hydrogen-low',
+      'gemini-4-hydrogen-medium',
+      'gemini-4-hydrogen-high',
+      'gemini-4-carbon-medium',
+      'gemini-4-neon-medium',
+      'claude-sonnet-5-5-medium',
+    ],
+  },
   {
     id: 'ollama',
     label: 'Ollama (Local)',
@@ -98,7 +120,7 @@ export interface AgentSettingsState {
   providers: Record<AgentProviderId, AgentProviderProfile>
 }
 
-export const AGENT_SETTINGS_STORAGE_KEY = 'doop:agent-settings'
+export const AGENT_SETTINGS_STORAGE_KEY = 'rosco:agent-settings'
 
 function buildDefaultProviders(): Record<AgentProviderId, AgentProviderProfile> {
   const out = {} as Record<AgentProviderId, AgentProviderProfile>

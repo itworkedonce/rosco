@@ -54,7 +54,7 @@ const { DEFAULT_ROLE_ID, roleName } = await import('../shared/agents.ts')
 wireCanvasWrites()
 
 const user: Actor = { name: 'Ada', kind: 'user', color: '#2743ee' }
-const agent: Actor = { name: 'Doop', kind: 'agent', color: '#000' }
+const agent: Actor = { name: 'Rosco', kind: 'agent', color: '#000' }
 let sent: ServerMessage[]
 let canvasId: string
 
@@ -526,7 +526,7 @@ describe('streams through the canvas write entry', () => {
     const main = actions.createFrame(canvasId, { name: 'Pill main', html: '' }, user)!
     actions.updateFrame(main.id, { html: doc(`<div class="pill" ${COMPONENT_ATTR}="${def.id}">Old</div>`) }, user)
     const refusedFrame = actions.createFrame(canvasId, { name: 'Too heavy' }, agent)!
-    actions.appendFrameHtml(refusedFrame.id, doc(`<doop-use component="${def.id}"></doop-use>`), agent, {
+    actions.appendFrameHtml(refusedFrame.id, doc(`<rosco-use component="${def.id}"></rosco-use>`), agent, {
       start: true,
     })
     updateComponent(canvasId, def.id, { html: `<div class="pill">Fresh</div>` }, user)
@@ -555,7 +555,7 @@ describe('settling idle streams', () => {
     const main = actions.createFrame(canvasId, { name: `${name} main`, html: '' }, user)!
     actions.updateFrame(main.id, { html: doc(`<div class="pill" ${COMPONENT_ATTR}="${def.id}">Old</div>`) }, user)
     const frame = actions.createFrame(canvasId, { name: `${name} page` }, agent)!
-    actions.appendFrameHtml(frame.id, doc(`<doop-use component="${def.id}"></doop-use>`), agent, { start: true })
+    actions.appendFrameHtml(frame.id, doc(`<rosco-use component="${def.id}"></rosco-use>`), agent, { start: true })
     updateComponent(canvasId, def.id, { html: `<div class="pill">Fresh</div>` }, user)
     return frame
   }
@@ -871,7 +871,7 @@ describe('component definitions through the canvas write entry', () => {
       type: 'create-components',
       entries: [
         { name: 'Badge', html: '<b class="badge">New</b>' },
-        { name: 'Card', html: '<div class="card"><doop-use component="Nowhere"></doop-use></div>' },
+        { name: 'Card', html: '<div class="card"><rosco-use component="Nowhere"></rosco-use></div>' },
       ],
       actor: user,
     })
@@ -1020,7 +1020,7 @@ describe('instances through the canvas write entry', () => {
       actor: user,
     })
     expect(placed.instanceId).not.toBe('')
-    expect(placed.frame.html).toContain('data-doop-instance=')
+    expect(placed.frame.html).toContain('data-rosco-instance=')
     const changed = await runCanvasWrite(canvasId, {
       type: 'change-instances',
       frameId: page.id,
@@ -1212,7 +1212,7 @@ describe('the background queue through the canvas write entry', () => {
     await propagation.whenIdle()
     restore()
     logged.mockRestore()
-    const kept = pages.filter((page) => holdsChip(page.id, 'data-doop-instance='))
+    const kept = pages.filter((page) => holdsChip(page.id, 'data-rosco-instance='))
     expect(kept).toHaveLength(1)
     expect(updatedFrames()).not.toContain(kept[0]!.id)
     expect(updatedFrames()).toHaveLength(2)
@@ -1305,7 +1305,7 @@ describe('the background queue through the canvas write entry', () => {
     request.rollback()
     await propagation.whenIdle()
     expect(propagation.pendingFrames(canvasId)).toBe(0)
-    for (const page of pages) expect(holdsChip(page.id, 'data-doop-instance=')).toBe(true)
+    for (const page of pages) expect(holdsChip(page.id, 'data-rosco-instance=')).toBe(true)
     expect(sent).toEqual([])
   })
 })

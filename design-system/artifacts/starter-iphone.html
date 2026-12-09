@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Starter — Phone</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 390px;
+        min-height: 844px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+        background: var(--color-klein-dark, #001b6b);
+        color: var(--color-text-primary, #f6f7fb);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 24px 20px 32px;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 16px;
+        border-bottom: 1px solid rgba(246, 247, 251, 0.14);
+      }
+      .brand {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .badge {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(255, 90, 31, 0.18);
+        color: var(--color-accent-orange-soft, #ff7a45);
+        border: 1px solid rgba(255, 90, 31, 0.35);
+      }
+      .hero {
+        margin: 28px 0;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--color-accent-orange-soft, #ff7a45);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-size: 32px;
+        line-height: 1.12;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        margin-bottom: 14px;
+      }
+      .lead {
+        font-size: 15px;
+        line-height: 1.5;
+        color: rgba(246, 247, 251, 0.78);
+        margin-bottom: 24px;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .btn {
+        width: 100%;
+        padding: 14px 18px;
+        border-radius: 12px;
+        font-size: 15px;
+        font-weight: 600;
+        text-align: center;
+        cursor: pointer;
+      }
+      .btn-primary {
+        background: var(--color-accent-orange, #ff5a1f);
+        color: #ffffff;
+      }
+      .btn-secondary {
+        background: rgba(246, 247, 251, 0.08);
+        color: var(--color-text-primary, #f6f7fb);
+        border: 1px solid rgba(246, 247, 251, 0.18);
+      }
+      .card {
+        background: var(--color-klein-blue, #002fa7);
+        border: 1px solid rgba(246, 247, 251, 0.16);
+        border-radius: 16px;
+        padding: 18px;
+        margin-top: 8px;
+      }
+      .card-title {
+        font-size: 14px;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .card-body {
+        font-size: 13px;
+        line-height: 1.45;
+        color: rgba(246, 247, 251, 0.75);
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        color: rgba(246, 247, 251, 0.55);
+        padding-top: 20px;
+        border-top: 1px solid rgba(246, 247, 251, 0.12);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">Starter</div>
+      <div class="badge">Mobile</div>
+    </header>
+    <main class="hero">
+      <div class="eyebrow">Phone Edition</div>
+      <h1>Build fast, ship anywhere.</h1>
+      <p class="lead">
+        A clean, mobile-first starter layout sized for 390×844 viewports with your active design tokens.
+      </p>
+      <div class="actions">
+        <div class="btn btn-primary">Get Started</div>
+        <div class="btn btn-secondary">Learn More</div>
+      </div>
+      <section class="card">
+        <div class="card-title">Ready for customization</div>
+        <div class="card-body">Edit copy, swap tokens, or add components directly on the canvas.</div>
+      </section>
+    </main>
+    <footer class="footer">
+      <span>390 × 844</span>
+      <span>Starter Kit</span>
+    </footer>
+  </body>
+</html>

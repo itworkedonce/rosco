@@ -26,7 +26,8 @@ import { DotMatrix } from './ui/dot-matrix'
 import { Dot } from './ui/dot'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
 import { AgentChat } from './AgentChat'
-import { LocalCopilotThread } from './LocalCopilotThread'
+import { CopilotBubble } from './CopilotOverlay'
+import { useLocalCopilot } from '../lib/localCopilot'
 import { isChatCard } from '../lib/agentChat'
 import { clampRecentHeight, MIN_CHAT_PX, MIN_RECENT_PX, readRecentHeight, writeRecentHeight } from '../lib/agentsSplit'
 import { taskFrameId } from '../lib/taskFrame'
@@ -82,7 +83,19 @@ export function ActivityPanel({
   const taskCount = useStore((s) => s.tasks.length)
   const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
   const hasChat = useStore((s) => s.tasks.some(isChatCard))
+  const allCopilotMessages = useLocalCopilot((s) => s.messages)
+  const copilotMessages = useMemo(
+    () => allCopilotMessages.filter((m) => m.canvasId === canvasId),
+    [allCopilotMessages, canvasId],
+  )
+  const copilotScrollRef = useRef<HTMLDivElement>(null)
   const t = useT()
+
+  useEffect(() => {
+    const el = copilotScrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [copilotMessages.length])
 
   /* refresh relative timestamps and running durations only while tasks exist */
   useEffect(() => {
@@ -158,7 +171,35 @@ export function ActivityPanel({
           ) : (
             <div className={cn('flex min-h-0 flex-1 flex-col', SCOPE_ROW_CLEARANCE)}>
               <RecentTasks />
-              <LocalCopilotThread canvasId={canvasId} />
+              {copilotMessages.length > 0 ? (
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">
+                    <span className="text-[11px] font-medium text-ink-faint">Conversation</span>
+                    <button
+                      type="button"
+                      className="text-[11px] text-ink-faint transition-colors hover:text-ink"
+                      onClick={() => useLocalCopilot.getState().clearMessages(canvasId)}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div
+                    ref={copilotScrollRef}
+                    className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 py-2.5"
+                  >
+                    {copilotMessages.map((msg) => (
+                      <CopilotBubble key={msg.id} message={msg} />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                taskCount === 0 && (
+                  <p className="mt-auto px-4 py-4 text-center text-caption text-ink-faint">
+                    Use <code className="font-mono">@canvas</code> for atomic canvas &amp; token edits, or{' '}
+                    <code className="font-mono">@copilot</code> for local AI chat &amp; proposals.
+                  </p>
+                )
+              )}
             </div>
           )}
           {/* the composer briefs agents to change frames: editors only */}
@@ -390,7 +431,7 @@ function RecentTaskRow({ task }: { task: AgentTask }) {
   const agentLabel =
     task.agentName ||
     (!task.payload?.outside
-      ? t('panels.activityDoopAgent')
+      ? t('panels.activityRoscoAgent')
       : task.queuedByUserId === userId
         ? t('panels.activityYourAgent')
         : t('panels.activityAgentOf', { name: task.queuedBy ?? '' }))

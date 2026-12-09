@@ -71,44 +71,44 @@
 
 ## Domain 3 — Component Slot & Scope Resilience (`componentStore.ts`, `renderer.ts`, `store.ts`)
 
-### F3.1 `[P0]` `expandDoopUseTagsInHtml` drops slot overrides and skips nested `<doop-use>` tags
+### F3.1 `[P0]` `expandRoscoUseTagsInHtml` drops slot overrides and skips nested `<rosco-use>` tags
 
 - **Location:** `server/componentStore.ts:690-725`
-- **Root Cause:** `expandDoopUseTagsInHtml()` collects `<doop-use>` nodes in a single non-recursive pass and calls `buildExpandedInstanceFragment(def, props)`, completely discarding `useEl.childNodes` (default slot and `slot="..."` named slot overrides) and failing to recursively expand nested `<doop-use>` tags inside component templates or slot content (and failing to hoist nested component `@scope` CSS).
-- **Reproduction:** Render HTML with `<doop-use component="outer-card"><span slot="badge">PRO</span><doop-use component="inner-pill" label="Active"></doop-use></doop-use>`. `outer-card` renders with empty `<slot>` placeholders (losing `"PRO"` and `<doop-use component="inner-pill">`), and `inner-pill` is never expanded or styled.
-- **Planned Fix:** Extract a shared AST expansion helper handling `<slot>`, `<slot name="...">`, `[data-doop-slot]`, `data-doop-prop` bindings, host attribute merging, and recursive nested expansion up to `MAX_COMPONENT_DEPTH`, hoisting `@scope` CSS for every component in the expansion closure.
+- **Root Cause:** `expandRoscoUseTagsInHtml()` collects `<rosco-use>` nodes in a single non-recursive pass and calls `buildExpandedInstanceFragment(def, props)`, completely discarding `useEl.childNodes` (default slot and `slot="..."` named slot overrides) and failing to recursively expand nested `<rosco-use>` tags inside component templates or slot content (and failing to hoist nested component `@scope` CSS).
+- **Reproduction:** Render HTML with `<rosco-use component="outer-card"><span slot="badge">PRO</span><rosco-use component="inner-pill" label="Active"></rosco-use></rosco-use>`. `outer-card` renders with empty `<slot>` placeholders (losing `"PRO"` and `<rosco-use component="inner-pill">`), and `inner-pill` is never expanded or styled.
+- **Planned Fix:** Extract a shared AST expansion helper handling `<slot>`, `<slot name="...">`, `[data-rosco-slot]`, `data-rosco-prop` bindings, host attribute merging, and recursive nested expansion up to `MAX_COMPONENT_DEPTH`, hoisting `@scope` CSS for every component in the expansion closure.
 
-### F3.2 `[P0]` `expandFlatComponents` does not expand `<doop-use component="...">` tags
+### F3.2 `[P0]` `expandFlatComponents` does not expand `<rosco-use component="...">` tags
 
 - **Location:** `packages/design-engine/src/renderer.ts:266-363`
-- **Root Cause:** `expandFlatComponents()` only matches custom tag names (`<ds-card>`) via `getComponentHtml(components, tag)` and ignores `<doop-use component="...">`, leaving `<doop-use>` unexpanded in `renderPreviewDocument()` and `renderComponentPreviewHtml()` and omitting their `@scope` CSS blocks from `<head>`.
-- **Reproduction:** Put `<doop-use component="ds-card"><p>Custom body</p></doop-use>` into an artifact and call `renderPreviewDocument()`. The output contains raw `<doop-use>` markup with no component template or `@scope` CSS.
-- **Planned Fix:** Extend `expandFlatComponents()` to resolve `<doop-use component="<slug>">` (applying prop attributes to `data-doop-prop` bindings, projecting named/default `<slot>` and `data-doop-slot` overrides, merging `class`/`style`, and recursing on nested `<doop-use>` and custom tags with `@scope` CSS hoisting).
+- **Root Cause:** `expandFlatComponents()` only matches custom tag names (`<ds-card>`) via `getComponentHtml(components, tag)` and ignores `<rosco-use component="...">`, leaving `<rosco-use>` unexpanded in `renderPreviewDocument()` and `renderComponentPreviewHtml()` and omitting their `@scope` CSS blocks from `<head>`.
+- **Reproduction:** Put `<rosco-use component="ds-card"><p>Custom body</p></rosco-use>` into an artifact and call `renderPreviewDocument()`. The output contains raw `<rosco-use>` markup with no component template or `@scope` CSS.
+- **Planned Fix:** Extend `expandFlatComponents()` to resolve `<rosco-use component="<slug>">` (applying prop attributes to `data-rosco-prop` bindings, projecting named/default `<slot>` and `data-rosco-slot` overrides, merging `class`/`style`, and recursing on nested `<rosco-use>` and custom tags with `@scope` CSS hoisting).
 
-### F3.3 `[P1]` `DesignEngine` component file watcher misses artifacts using `<doop-use component="...">` or transitive nested components
+### F3.3 `[P1]` `DesignEngine` component file watcher misses artifacts using `<rosco-use component="...">` or transitive nested components
 
 - **Location:** `packages/design-engine/src/store.ts:1005-1024`
-- **Root Cause:** When `design-system/components/<tag>.html` changes on disk, the watcher only checks `entry.html.toLowerCase().includes(\`<\${tag}\`)`. Artifacts using `<doop-use component="${tag}">`, `data-doop-instance="${tag}"`, or an outer component that embeds `<doop-use component="${tag}">`do not emit`artifact:upserted` reload events.
-- **Reproduction:** Modify `design-system/components/inner-pill.html` on disk while an artifact uses `<doop-use component="outer-card">` (which contains `<doop-use component="inner-pill">`). No `artifact:upserted` event fires for the artifact.
-- **Planned Fix:** Compute the reverse dependency closure of component tags referencing `tag` and match `<${dep}`, `component="${dep}"`, `component='${dep}'`, and `data-doop-instance="${dep}"`.
+- **Root Cause:** When `design-system/components/<tag>.html` changes on disk, the watcher only checks `entry.html.toLowerCase().includes(\`<\${tag}\`)`. Artifacts using `<rosco-use component="${tag}">`, `data-rosco-instance="${tag}"`, or an outer component that embeds `<rosco-use component="${tag}">`do not emit`artifact:upserted` reload events.
+- **Reproduction:** Modify `design-system/components/inner-pill.html` on disk while an artifact uses `<rosco-use component="outer-card">` (which contains `<rosco-use component="inner-pill">`). No `artifact:upserted` event fires for the artifact.
+- **Planned Fix:** Compute the reverse dependency closure of component tags referencing `tag` and match `<${dep}`, `component="${dep}"`, `component='${dep}'`, and `data-rosco-instance="${dep}"`.
 
 ---
 
 ## Domain 4 — Standalone Export Integrity (`frameExport.ts`, `frameCompose.ts`, `server/index.ts`)
 
-### F4.1 `[P0]` Standalone HTML export leaves `<doop-use>` tags unexpanded
+### F4.1 `[P0]` Standalone HTML export leaves `<rosco-use>` tags unexpanded
 
 - **Location:** `src/lib/frameExport.ts:308-311`, `shared/frameCompose.ts:55-85, 179-190`
-- **Root Cause:** `downloadFrameHtml()` calls `composeFrame(html)`, which only scans for `data-doop-instance="..."` and performs no `<doop-use>` template expansion or slot projection.
-- **Reproduction:** Export an HTML frame containing `<doop-use component="ds-card"><span slot="title">Hi</span></doop-use>`. Opening the exported `.html` file outside Doop displays unstyled `<doop-use>` elements.
-- **Planned Fix:** Expand `<doop-use>` (and nested components/slots/@scope CSS) during standalone HTML export via shared expansion logic (`server` endpoint + browser helper).
+- **Root Cause:** `downloadFrameHtml()` calls `composeFrame(html)`, which only scans for `data-rosco-instance="..."` and performs no `<rosco-use>` template expansion or slot projection.
+- **Reproduction:** Export an HTML frame containing `<rosco-use component="ds-card"><span slot="title">Hi</span></rosco-use>`. Opening the exported `.html` file outside Rosco displays unstyled `<rosco-use>` elements.
+- **Planned Fix:** Expand `<rosco-use>` (and nested components/slots/@scope CSS) during standalone HTML export via shared expansion logic (`server` endpoint + browser helper).
 
-### F4.2 `[P0]` Standalone HTML export drops `tokens.css` variables & `@doop-fonts` block while keeping broken `../tokens.css` links
+### F4.2 `[P0]` Standalone HTML export drops `tokens.css` variables & `@rosco-fonts` block while keeping broken `../tokens.css` links
 
 - **Location:** `src/lib/frameExport.ts:308-311`, `shared/frameCompose.ts:186-188`
-- **Root Cause:** Exported HTML retains `<link rel="stylesheet" href="../tokens.css" />` (which fails outside the dev server) and `composeFrame()` only emits a filtered subset of JS-object tokens via `tokensUsedBy()`, completely omitting the `/* @doop-fonts:start */ ... /* @doop-fonts:end */` block and any CSS rules/aliases from `tokens.css`.
+- **Root Cause:** Exported HTML retains `<link rel="stylesheet" href="../tokens.css" />` (which fails outside the dev server) and `composeFrame()` only emits a filtered subset of JS-object tokens via `tokensUsedBy()`, completely omitting the `/* @rosco-fonts:start */ ... /* @rosco-fonts:end */` block and any CSS rules/aliases from `tokens.css`.
 - **Reproduction:** Add Google Fonts or custom `@font-face` rules via Fonts Manager (stored in `tokens.css` header block), export `starter.html` via `downloadFrameHtml`, and open the file offline. `../tokens.css` fails to load and custom `@font-face` / `@import` rules are missing.
-- **Planned Fix:** Inline the full active `tokens.css` (including the `/* @doop-fonts:start */ ... /* @doop-fonts:end */` block) into `<style id="doop-tokens" data-doop-tokens>` and remove broken relative `tokens.css` `<link>` tags in standalone exports.
+- **Planned Fix:** Inline the full active `tokens.css` (including the `/* @rosco-fonts:start */ ... /* @rosco-fonts:end */` block) into `<style id="rosco-tokens" data-rosco-tokens>` and remove broken relative `tokens.css` `<link>` tags in standalone exports.
 
 ### F4.3 `[P0]` Standalone HTML export leaves `/assets/*`, `./assets/*`, `../assets/*`, `/assets/fonts/*`, `/_preview/assets/*`, and `/a/:id` unresolved
 
@@ -182,8 +182,8 @@ All 13 `P0` and 6 `P1` findings across Domains 1–6 have been remediated and ve
 
 - **Domain 1 (Undo Coalescing & WS Concurrency):** `AiUndoRingBuffer.push()` coalesces rapid UI edits within an `800 ms` window (`coalesceKey`), `uiEditFrame` / `uiEditToken` record coalesced pre-burst snapshots, `actor.clientId` is propagated as `exceptClientId`, and `ws.ts` + `store.ts` enforce self-echo suppression and monotonic `updatedAt` guards.
 - **Domain 2 (Box-Model-Aware Stage Manipulation):** `placeInFlow()` (`src/lib/layers.ts`), `layerPlacement()` (`src/frame-runtime/drop.ts`), and `reorder_node` (`packages/design-engine/src/patcher.ts`) strip stale `position: absolute`/`fixed` and offset properties (`left`, `top`, `right`, `bottom`, `inset`, `translate`, `float`, `z-index`) when placing or reordering into Flex/Grid parents.
-- **Domain 3 (Component Slot & Scope Resilience):** `expandFlatComponents()` (`packages/design-engine/src/renderer.ts`) and `expandDoopUseTagsInHtml()` (`server/componentStore.ts`) recursively expand nested `<doop-use>` tags with named/default `<slot>` and `data-doop-slot` projection, anchor prelude-less `@scope` CSS rules onto `.doop-comp-<tag>`, and `DesignEngine` (`packages/design-engine/src/store.ts`) computes the reverse dependency closure for component file-watcher reloads.
-- **Domain 4 (Standalone Export Integrity):** `renderStandaloneDocument()` + `GET/POST /api/frames/:id/export.html` + `downloadFrameHtml()` expand all `<doop-use>` and nested components/slots/`@scope` CSS, strip broken relative `tokens.css` links, inline full `tokens.css` (preserving `/* @doop-fonts:start */ ... /* @doop-fonts:end */`), and resolve `/assets/*`, `/assets/fonts/*`, and `/a/:id` into self-contained `data:` URIs.
+- **Domain 3 (Component Slot & Scope Resilience):** `expandFlatComponents()` (`packages/design-engine/src/renderer.ts`) and `expandRoscoUseTagsInHtml()` (`server/componentStore.ts`) recursively expand nested `<rosco-use>` tags with named/default `<slot>` and `data-rosco-slot` projection, anchor prelude-less `@scope` CSS rules onto `.rosco-comp-<tag>`, and `DesignEngine` (`packages/design-engine/src/store.ts`) computes the reverse dependency closure for component file-watcher reloads.
+- **Domain 4 (Standalone Export Integrity):** `renderStandaloneDocument()` + `GET/POST /api/frames/:id/export.html` + `downloadFrameHtml()` expand all `<rosco-use>` and nested components/slots/`@scope` CSS, strip broken relative `tokens.css` links, inline full `tokens.css` (preserving `/* @rosco-fonts:start */ ... /* @rosco-fonts:end */`), and resolve `/assets/*`, `/assets/fonts/*`, and `/a/:id` into self-contained `data:` URIs.
 - **Domain 5 (Sandbox Hardening & Asset CORS):** `/assets/*`, `/_preview/assets/*`, `/assets/fonts/*`, and `/a/:id` serve `Access-Control-Allow-Origin: *`, `Cross-Origin-Resource-Policy: cross-origin`, and `OPTIONS` `204` preflights; `PluginDock.tsx` validates `ev.source === expectedWin` and `ev.origin`, applies `PluginBridgeRateLimiter` (`src/lib/pluginMessageGate.ts`), and installs global `error` and `unhandledrejection` handlers in `buildSandboxSrcDoc`.
 - **Domain 6 (Runtime Fault Recovery):** `shared/uiThemeSanitize.ts` strips `</style>` breakouts, auto-closes unclosed comments/strings/braces, and protects `html`/`body`/`#root`/dialogs/toasts from CSS lockout while preserving `?reset-ui`; `localCopilot.ts`, `PromptBar.tsx`, and `server/index.ts` wire `AbortController` cancellation (`cancelLocalCopilotPrompt`), `res.on('close')` upstream abort, and structured `400`/`502`/`504` error handling.
 

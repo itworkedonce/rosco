@@ -65,7 +65,7 @@ rows.atRest = (canvasId, html) => restingHtml(html, store.getComponents(canvasId
 /**
  * Compact frame storage (server/frameRest.ts): what a frame is stored as, and what
  * reading it back gives. In memory a frame holds every instance written out; at rest
- * an instance is a `<doop-use>` reference, rendered from its component when read.
+ * an instance is a `<rosco-use>` reference, rendered from its component when read.
  */
 
 const human: Actor = { name: 'Kevin', kind: 'user', color: '#2743ee' }
@@ -90,9 +90,9 @@ function upToDate(canvas: Canvas, frameId: string, source: string): string {
   return transaction(() => sourceHtml(canvas.id, prepareFrameHtml(canvas, frameId, source, 'Tester', source).html))
 }
 
-const BUTTON = '<button class="btn"><span data-doop-prop="label">Buy</span><i class="ico">→</i></button>'
+const BUTTON = '<button class="btn"><span data-rosco-prop="label">Buy</span><i class="ico">→</i></button>'
 const CARD =
-  '<div class="card"><h2 data-doop-prop="title">Title</h2><div class="body" data-doop-slot="body"><p>Default</p></div><doop-use component="Button" label="Inside"></doop-use></div>'
+  '<div class="card"><h2 data-rosco-prop="title">Title</h2><div class="body" data-rosco-slot="body"><p>Default</p></div><rosco-use component="Button" label="Inside"></rosco-use></div>'
 
 function setup(name = 'at rest') {
   const canvas = store.createCanvas(name, 'kevin')
@@ -106,7 +106,7 @@ function setup(name = 'at rest') {
 const instanceIds = (source: string, componentId: string) =>
   [
     ...source.matchAll(
-      new RegExp(`${INSTANCE_ATTR}="${componentId}" data-doop-rev="\\d+" ${ELEMENT_ID_ATTR}="([^"]+)"`, 'g'),
+      new RegExp(`${INSTANCE_ATTR}="${componentId}" data-rosco-rev="\\d+" ${ELEMENT_ID_ATTR}="([^"]+)"`, 'g'),
     ),
   ].map((match) => match[1]!)
 
@@ -134,13 +134,13 @@ describe('a frame at rest', () => {
     const { canvas, frame } = setup()
     const page = frame(
       [
-        '  <!-- a comment <doop-use component="Button"></doop-use> stays a comment -->',
+        '  <!-- a comment <rosco-use component="Button"></rosco-use> stays a comment -->',
         '  <main  class="wrap">',
-        '    <doop-use component="Button" label="One"></doop-use>',
-        '    <p>between &amp; around</p>   <doop-use component="Button"></doop-use>',
-        '    <doop-use component="Card" title="Hello"><p>Mine</p><doop-use component="Button" label="In slot"></doop-use></doop-use>',
+        '    <rosco-use component="Button" label="One"></rosco-use>',
+        '    <p>between &amp; around</p>   <rosco-use component="Button"></rosco-use>',
+        '    <rosco-use component="Card" title="Hello"><p>Mine</p><rosco-use component="Button" label="In slot"></rosco-use></rosco-use>',
         '  </main>',
-        '  <script>const text = \'<doop-use component="Button"></doop-use>\'</script>',
+        '  <script>const text = \'<rosco-use component="Button"></rosco-use>\'</script>',
       ].join('\n'),
     )
     const stored = expectLossless(page.id)
@@ -149,19 +149,19 @@ describe('a frame at rest', () => {
 
     expect(stored).not.toContain(INSTANCE_ATTR)
     expect(stored.length).toBeLessThan(html(page.id).length / 2)
-    expect(stored).toMatch(new RegExp(`<doop-use component="${button.id}" id="[a-z0-9]+" label="One"></doop-use>`))
-    expect(stored).toContain(`<doop-use component="${card.id}"`)
+    expect(stored).toMatch(new RegExp(`<rosco-use component="${button.id}" id="[a-z0-9]+" label="One"></rosco-use>`))
+    expect(stored).toContain(`<rosco-use component="${card.id}"`)
     /* the rest of the document is the frame's own, byte for byte */
     expect(stored).toContain('<main  class="wrap">')
-    expect(stored).toContain('<p>between &amp; around</p>   <doop-use')
-    expect(stored).toContain('<!-- a comment <doop-use component="Button"></doop-use> stays a comment -->')
-    expect(stored).toContain('<script>const text = \'<doop-use component="Button"></doop-use>\'</script>')
+    expect(stored).toContain('<p>between &amp; around</p>   <rosco-use')
+    expect(stored).toContain('<!-- a comment <rosco-use component="Button"></rosco-use> stays a comment -->')
+    expect(stored).toContain('<script>const text = \'<rosco-use component="Button"></rosco-use>\'</script>')
   })
 
   it('keeps overrides of every kind: a prop, a part’s style and attribute, a hidden part, rewritten children', () => {
     const { canvas, frame } = setup()
     const page = frame(
-      '<doop-use component="Button" label="A"></doop-use><doop-use component="Button"></doop-use><doop-use component="Card"></doop-use>',
+      '<rosco-use component="Button" label="A"></rosco-use><rosco-use component="Button"></rosco-use><rosco-use component="Card"></rosco-use>',
     )
     const button = def(canvas.id, 'Button')
     const [first, second] = instanceIds(html(page.id), button.id)
@@ -175,7 +175,7 @@ describe('a frame at rest', () => {
           instanceId: first!,
           props: { label: 'Changed' },
           overrides: {
-            [rootPart!]: { style: { color: 'red' }, attrs: { title: 'mine', 'data-doop-on': 'click' } },
+            [rootPart!]: { style: { color: 'red' }, attrs: { title: 'mine', 'data-rosco-on': 'click' } },
             [iconPart!]: { hidden: true },
           },
         },
@@ -201,7 +201,7 @@ describe('a frame at rest', () => {
 
   it('keeps slot content, nested instances with their derived ids, and an override inside a nested one', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Card" title="T"><ul><li>one</li></ul></doop-use>')
+    const page = frame('<rosco-use component="Card" title="T"><ul><li>one</li></ul></rosco-use>')
     const button = def(canvas.id, 'Button')
     const nestedId = instanceIds(html(page.id), button.id)[0]!
     changeInstances(canvas.id, page.id, [{ instanceId: nestedId, props: { label: 'Nested changed' } }], human)
@@ -215,13 +215,13 @@ describe('a frame at rest', () => {
 
   it('leaves a reference alone that is text of an attribute: rewritten children holding a nested instance', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Card" title="T"></doop-use>')
+    const page = frame('<rosco-use component="Card" title="T"></rosco-use>')
     /* the Card's children reordered: an `html` override on its root, kept in the marker as
-       markup, with the nested Button in it as <doop-use> */
+       markup, with the nested Button in it as <rosco-use> */
     const reordered = html(page.id).replace(/(<h2[^>]*>T<\/h2>)(<div class="body"[\s\S]*?<\/div>)/, '$2$1')
     actions.updateFrame(page.id, { html: reordered }, human)
     const rendered = html(page.id)
-    expect(rendered).toMatch(new RegExp(`${OVERRIDES_ATTR}="[^"]*<doop-use component=`))
+    expect(rendered).toMatch(new RegExp(`${OVERRIDES_ATTR}="[^"]*<rosco-use component=`))
     /* read as stored written out: nothing in it is a reference to expand */
     expect(awake(canvas.id, rendered)).toBe(rendered)
     expect(upToDate(canvas, page.id, rendered)).toBe(rendered)
@@ -231,7 +231,7 @@ describe('a frame at rest', () => {
 
   it('keeps element ids stamped inside an instance, where comments and links point', async () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="A"></doop-use><doop-use component="Card"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use><rosco-use component="Card"></rosco-use>')
     const inButton = await actions.ensureElementId(page.id, 'body > button > span', 'Kevin')
     const inNested = await actions.ensureElementId(page.id, 'body > div > button > i', 'Kevin')
     expect(inButton && inNested).toBeTruthy()
@@ -257,13 +257,15 @@ describe('a frame at rest', () => {
     /* the main itself is the component: written out. The Button in it is a reference */
     expect(stored).toContain(`${COMPONENT_ATTR}="${card.id}"`)
     expect(stored).toMatch(
-      new RegExp(`<doop-use component="${button.id}" ${PART_ATTR}="[a-z]+" id="${nested}" label="Inside">`),
+      new RegExp(`<rosco-use component="${button.id}" ${PART_ATTR}="[a-z]+" id="${nested}" label="Inside">`),
     )
   })
 
   it('leaves a detached element and its frozen stylesheet as they are', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="Kept"></doop-use><doop-use component="Button"></doop-use>')
+    const page = frame(
+      '<rosco-use component="Button" label="Kept"></rosco-use><rosco-use component="Button"></rosco-use>',
+    )
     const [first] = instanceIds(html(page.id), def(canvas.id, 'Button').id)
     changeInstances(canvas.id, page.id, [{ instanceId: first!, detach: true }], human)
     expect(html(page.id)).toContain(DETACHED_ATTR)
@@ -274,13 +276,13 @@ describe('a frame at rest', () => {
 
   it('reads back at the component’s current markup, as a propagation would have rewritten it', async () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="A"></doop-use><doop-use component="Card"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use><rosco-use component="Card"></rosco-use>')
     const [first] = instanceIds(html(page.id), def(canvas.id, 'Button').id)
     changeInstances(canvas.id, page.id, [{ instanceId: first!, props: { label: 'Mine' } }], human)
     const storedBefore = atRest(page.id)
     const renderedBefore = html(page.id)
 
-    stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
+    stubEnv('ROSCO_DEFER_COMPONENT_PROPAGATION', 'true')
     updateComponent(canvas.id, 'Button', { find: 'class="btn"', replace: 'class="btn big"' }, human)
     await propagation.whenIdle()
     expect(html(page.id)).toBe(renderedBefore)
@@ -294,17 +296,17 @@ describe('a frame at rest', () => {
     expect(awake(canvas.id, renderedBefore)).toBe(expected)
     /* and a document holding both forms */
     const mixed = renderedBefore.replace(/<div class="card"[\s\S]*<\/div>(?=\s*<\/body>)/, () => {
-      const cardReference = /<doop-use component="[^"]+" id="[^"]+"><\/doop-use>(?=\s*<\/body>)/.exec(storedBefore)
+      const cardReference = /<rosco-use component="[^"]+" id="[^"]+"><\/rosco-use>(?=\s*<\/body>)/.exec(storedBefore)
       return cardReference![0]
     })
     expect(mixed).toContain(INSTANCE_ATTR)
-    expect(mixed).toContain('<doop-use')
+    expect(mixed).toContain('<rosco-use')
     expect(awake(canvas.id, mixed)).toBe(expected)
   })
 
   it('takes a frame that needs nothing as it is stored, without parsing it', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button"></doop-use><p>text</p>')
+    const page = frame('<rosco-use component="Button"></rosco-use><p>text</p>')
     const rendered = html(page.id)
     const plain = doc('<p>no components</p>')
     const used = runOperation('read', canvas.id, () => {
@@ -315,11 +317,11 @@ describe('a frame at rest', () => {
     expect(used).toBe(0)
   })
 
-  it('stores instances written out again with DOOP_COMPACT_FRAME_STORAGE=false, and still reads references', () => {
+  it('stores instances written out again with ROSCO_COMPACT_FRAME_STORAGE=false, and still reads references', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="A"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use>')
     const compact = atRest(page.id)
-    stubEnv('DOOP_COMPACT_FRAME_STORAGE', 'false')
+    stubEnv('ROSCO_COMPACT_FRAME_STORAGE', 'false')
     expect(atRest(page.id)).toBe(html(page.id))
     expect(storesCompactly(canvas)).toBe(false)
     expect(awake(canvas.id, compact)).toBe(html(page.id))
@@ -349,12 +351,12 @@ describe('the round trip, for frames made at random through the real write paths
       Array.from({ length: 1 + Math.floor(next() * 6) }, () => {
         const kind = next()
         const label = pick(words).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-        if (kind < 0.4) return `<doop-use component="Button" label="${label}"></doop-use>`
-        if (kind < 0.55) return '<doop-use component="Button" class="wide" style="margin: 4px"></doop-use>'
+        if (kind < 0.4) return `<rosco-use component="Button" label="${label}"></rosco-use>`
+        if (kind < 0.55) return '<rosco-use component="Button" class="wide" style="margin: 4px"></rosco-use>'
         if (kind < 0.8)
-          return `<doop-use component="Card" title="${label}"><p>${label}</p>${next() < 0.5 ? '<doop-use component="Button" label="deep"></doop-use>' : ''}</doop-use>`
+          return `<rosco-use component="Card" title="${label}"><p>${label}</p>${next() < 0.5 ? '<rosco-use component="Button" label="deep"></rosco-use>' : ''}</rosco-use>`
         if (kind < 0.9) return `<section>\n  <h3>${label}</h3>\n</section>`
-        return '<table><tbody><tr><td><doop-use component="Button"></doop-use></td></tr></tbody></table>'
+        return '<table><tbody><tr><td><rosco-use component="Button"></rosco-use></td></tr></tbody></table>'
       }).join(next() < 0.5 ? '\n' : '')
 
     const frames = Array.from({ length: 24 }, () => frame(uses()))
@@ -395,7 +397,7 @@ describe('the round trip, for frames made at random through the real write paths
 
     /* the components move on, and no frame hears of it: what was stored reads back as the
        pipeline would have brought each frame up to date */
-    stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
+    stubEnv('ROSCO_DEFER_COMPONENT_PROPAGATION', 'true')
     updateComponent(canvas.id, 'Button', { find: 'class="ico"', replace: 'class="ico arrow" hidden' }, human)
     updateComponent(canvas.id, 'Card', { find: 'class="card"', replace: 'class="card raised"' }, human)
     await propagation.whenIdle()
@@ -418,7 +420,7 @@ describe('a definition that is damaged or gone', () => {
 
   it('never becomes a reference at rest: unknown, deleted, hollow, not stored yet, or without an element id', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="A"></doop-use><doop-use component="Card"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use><rosco-use component="Card"></rosco-use>')
     const rendered = html(page.id)
     const all = defsOf(canvas.id)
     const button = def(canvas.id, 'Button')
@@ -433,7 +435,7 @@ describe('a definition that is damaged or gone', () => {
     forgetKeptReferences()
     expect(restingHtml(rendered, all, { stored: (each) => each.name !== 'Button' })).toBe(rendered)
     const onlyButton = restingHtml(rendered, all, { stored: (each) => each.name !== 'Card' })
-    expect(onlyButton).toContain(`<doop-use component="${button.id}"`)
+    expect(onlyButton).toContain(`<rosco-use component="${button.id}"`)
     expect(onlyButton).toContain(`${INSTANCE_ATTR}="${def(canvas.id, 'Card').id}"`)
     /* no element id: read back it would get a new one, and whatever named the old one lose it */
     forgetKeptReferences()
@@ -443,17 +445,17 @@ describe('a definition that is damaged or gone', () => {
        from it keeps rendering as it did, so the Card's instance is still a reference */
     deleteComponent(canvas.id, 'Button', human)
     const afterDelete = restingHtml(rendered, defsOf(canvas.id))
-    const buttonInstance = /<button class="btn" data-doop-instance[\s\S]*?<\/button>/.exec(rendered)![0]
+    const buttonInstance = /<button class="btn" data-rosco-instance[\s\S]*?<\/button>/.exec(rendered)![0]
     expect(afterDelete).toContain(buttonInstance)
-    expect(afterDelete).toContain(`<doop-use component="${def(canvas.id, 'Card').id}"`)
+    expect(afterDelete).toContain(`<rosco-use component="${def(canvas.id, 'Card').id}"`)
     expect(awake(canvas.id, afterDelete)).toBe(rendered)
   })
 
   it('keeps a reference it cannot render as a visible placeholder, stores it back as it was, and renders it once repaired', () => {
     const { canvas, frame } = setup()
-    const page = frame('<p>before</p><doop-use component="Button" label="Kept"></doop-use><p>after</p>')
+    const page = frame('<p>before</p><rosco-use component="Button" label="Kept"></rosco-use><p>after</p>')
     const stored = atRest(page.id)
-    const reference = /<doop-use [^>]*><\/doop-use>/.exec(stored)![0]
+    const reference = /<rosco-use [^>]*><\/rosco-use>/.exec(stored)![0]
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const report = { lost: 0, revived: [] as string[] }
@@ -463,15 +465,15 @@ describe('a definition that is damaged or gone', () => {
     expect(broken).toContain(LOST_USE_ATTR)
     expect(broken).toContain('Missing component')
     expect(broken).toContain('<p>before</p>')
-    expect(broken).not.toContain('<doop-use')
+    expect(broken).not.toContain('<rosco-use')
     expect(reviveLostUses(broken)).toBe(stored)
 
     /* saved while broken, by the server or after a browser sent the document back: the row
        holds the reference again, never the placeholder and never nothing */
     expect(restingHtml(broken, without(canvas, 'Button'))).toBe(stored)
-    const roundTripped = broken.replace(`<div ${LOST_USE_ATTR}=`, `<div data-doop-id="abc123" ${LOST_USE_ATTR}=`)
+    const roundTripped = broken.replace(`<div ${LOST_USE_ATTR}=`, `<div data-rosco-id="abc123" ${LOST_USE_ATTR}=`)
     expect(restingHtml(roundTripped, without(canvas, 'Button'))).toContain(reference)
-    stubEnv('DOOP_COMPACT_FRAME_STORAGE', 'false')
+    stubEnv('ROSCO_COMPACT_FRAME_STORAGE', 'false')
     expect(awake(canvas.id, restingHtml(broken, without(canvas, 'Button')))).toBe(html(page.id))
     unstubAllEnvs()
 
@@ -485,7 +487,7 @@ describe('a definition that is damaged or gone', () => {
   it('renders a hollow definition’s references from its newest kept revision, and says so', () => {
     const { canvas, frame } = setup()
     updateComponent(canvas.id, 'Button', { find: 'class="btn"', replace: 'class="btn v2"' }, human)
-    const page = frame('<doop-use component="Button" label="Kept"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="Kept"></rosco-use>')
     const stored = atRest(page.id)
     const button = def(canvas.id, 'Button')
     expect(button.history.length).toBeGreaterThan(0)
@@ -510,7 +512,7 @@ describe('a definition that is damaged or gone', () => {
 
   it('renders a reference to a component deleted since the frame was stored, frozen as it was', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="Kept"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="Kept"></rosco-use>')
     const stored = atRest(page.id)
     const rendered = html(page.id)
     deleteComponent(canvas.id, 'Button', human)
@@ -519,7 +521,7 @@ describe('a definition that is damaged or gone', () => {
 
   it('keeps a reference whole when a component its template is built from is missing', () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Card" title="Outer"><p>slot</p></doop-use>')
+    const page = frame('<rosco-use component="Card" title="Outer"><p>slot</p></rosco-use>')
     const stored = atRest(page.id)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const broken = wakingHtml(stored, without(canvas, 'Button'), 'canvas c frame f')
@@ -530,12 +532,12 @@ describe('a definition that is damaged or gone', () => {
     /* a reference lost inside slot content is kept there, and the instance around it renders */
     const inSlot = stored.replace(
       '<p>slot</p>',
-      `<p>slot</p>${lostUsePlaceholder('<doop-use component="Gone"></doop-use>', 'Gone')}`,
+      `<p>slot</p>${lostUsePlaceholder('<rosco-use component="Gone"></rosco-use>', 'Gone')}`,
     )
     const back = awake(canvas.id, inSlot)
     expect(back).toContain(`${INSTANCE_ATTR}="${def(canvas.id, 'Card').id}"`)
     expect(back).toContain(LOST_USE_ATTR)
-    expect(reviveLostUses(restingHtml(back, defsOf(canvas.id)))).toContain('<doop-use component="Gone"></doop-use>')
+    expect(reviveLostUses(restingHtml(back, defsOf(canvas.id)))).toContain('<rosco-use component="Gone"></rosco-use>')
   })
 })
 
@@ -543,7 +545,7 @@ describe('what reading and storing cost', () => {
   it('parses a template once however many instances are read, and nothing again for an unchanged save', () => {
     const { canvas, frame } = setup()
     const page = frame(
-      Array.from({ length: 200 }, (_, index) => `<doop-use component="Button" label="No ${index}"></doop-use>`).join(
+      Array.from({ length: 200 }, (_, index) => `<rosco-use component="Button" label="No ${index}"></rosco-use>`).join(
         '',
       ),
     )
@@ -569,14 +571,14 @@ describe('what reading and storing cost', () => {
   it('opens the page with placeholders, loudly, for a frame it could not render within its budget', async () => {
     const { canvas, frame } = setup()
     const big = `<p>${'x'.repeat(1_200_000)}</p>`
-    const page = frame(`<doop-use component="Card" title="Big">${big}</doop-use>`)
+    const page = frame(`<rosco-use component="Card" title="Big">${big}</rosco-use>`)
     await propagation.whenIdle()
     const row = rows.frames.get(page.id)!
-    expect(row).toContain('<doop-use')
+    expect(row).toContain('<rosco-use')
     store.evictIdle(0, Date.now() + 1)
     expect(store.isLoaded(canvas.id)).toBe(false)
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     await store.load(canvas.id)
     unstubAllEnvs()
     /* the page is read, the frame's reference kept as a placeholder, and nothing is stored for it */
@@ -596,8 +598,8 @@ describe('a main that changes its markup', () => {
     const { canvas, frame } = setup('two pages')
     const first = canvasPages(canvas)[0]!
     const second = actions.createCanvasPage(canvas.id, 'Second', human)!.page
-    const open = frame('<doop-use component="Button" label="Open"></doop-use><p>open</p>', first.id)
-    const closed = frame('<doop-use component="Button" label="Closed"></doop-use>', second.id)
+    const open = frame('<rosco-use component="Button" label="Open"></rosco-use><p>open</p>', first.id)
+    const closed = frame('<rosco-use component="Button" label="Closed"></rosco-use>', second.id)
     const plain = frame('<p>plain</p>', first.id)
     await propagation.whenIdle()
     /* someone has the first page up: the second leaves memory */
@@ -666,7 +668,7 @@ describe('a main that changes its markup', () => {
 
   it('writes the frame, as before, where what it stores changed too: an instance kept written out', async () => {
     const { canvas, frame } = setup()
-    const page = frame('<doop-use component="Button" label="A"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use>')
     /* without an element id the instance is not a reference at rest */
     const anonymous = html(page.id).replace(new RegExp(` ${ELEMENT_ID_ATTR}="[^"]+"`), '')
     store.updateFrame(page.id, { html: anonymous }, 'Kevin', { annotation: true })
@@ -681,8 +683,8 @@ describe('a main that changes its markup', () => {
     expect(rows.saved).toContain(page.id)
   })
 
-  it('writes every frame with DOOP_COMPACT_FRAME_STORAGE=false, still only the ones in memory', async () => {
-    stubEnv('DOOP_COMPACT_FRAME_STORAGE', 'false')
+  it('writes every frame with ROSCO_COMPACT_FRAME_STORAGE=false, still only the ones in memory', async () => {
+    stubEnv('ROSCO_COMPACT_FRAME_STORAGE', 'false')
     const { canvas, open, closed, second, release } = await twoPages()
     const before = store.getFrame(open.id)!.updatedAt
     rows.saved.length = 0
@@ -714,7 +716,7 @@ describe('a main that changes its markup', () => {
     for (const id of [open.id, closed.id]) {
       expect(html(id)).toContain(DETACHED_ATTR)
       expect(rows.frames.get(id)).toContain(DETACHED_ATTR)
-      expect(rows.frames.get(id)).not.toContain('<doop-use')
+      expect(rows.frames.get(id)).not.toContain('<rosco-use')
     }
     release()
   })
@@ -723,13 +725,13 @@ describe('a main that changes its markup', () => {
 describe('what a review of compact storage found', () => {
   const without = (canvas: Canvas, name: string): ComponentDef[] =>
     (canvas.components ?? []).filter((each) => each.name !== name)
-  const CHIP = '<span class="chip" data-doop-prop="label">Chip</span>'
+  const CHIP = '<span class="chip" data-rosco-prop="label">Chip</span>'
 
   it('keeps an instance written out while a component placed in its slot is not stored yet', () => {
     const { canvas, frame } = setup('slot durability')
     createComponentFromHtml(canvas.id, { name: 'Chip', html: CHIP }, human)
     const page = frame(
-      '<doop-use component="Card"><div slot="body"><doop-use component="Chip" label="New"></doop-use></div></doop-use>',
+      '<rosco-use component="Card"><div slot="body"><rosco-use component="Chip" label="New"></rosco-use></div></rosco-use>',
     )
     const rendered = html(page.id)
     const card = def(canvas.id, 'Card')
@@ -737,11 +739,11 @@ describe('what a review of compact storage found', () => {
     expect(rendered).toContain(`${INSTANCE_ATTR}="${chip.id}"`)
     forgetKeptReferences()
     const waiting = restingHtml(rendered, defsOf(canvas.id), { stored: (each) => each.name !== 'Chip' })
-    expect(waiting).not.toContain(`<doop-use component="${card.id}"`)
+    expect(waiting).not.toContain(`<rosco-use component="${card.id}"`)
     expect(waiting).toBe(rendered)
     forgetKeptReferences()
     expect(restingHtml(rendered, defsOf(canvas.id), { stored: () => true })).toContain(
-      `<doop-use component="${card.id}"`,
+      `<rosco-use component="${card.id}"`,
     )
   })
 
@@ -749,17 +751,17 @@ describe('what a review of compact storage found', () => {
     const { canvas, frame } = setup('deleted frozen')
     createComponentFromHtml(
       canvas.id,
-      { name: 'Tile', html: '<div class="tile"><doop-use component="Button" label="Go"></doop-use></div>' },
+      { name: 'Tile', html: '<div class="tile"><rosco-use component="Button" label="Go"></rosco-use></div>' },
       human,
     )
-    const page = frame('<doop-use component="Tile"></doop-use>')
+    const page = frame('<rosco-use component="Tile"></rosco-use>')
     const tile = def(canvas.id, 'Tile')
-    expect(rows.frames.get(page.id)).toContain(`<doop-use component="${tile.id}"`)
+    expect(rows.frames.get(page.id)).toContain(`<rosco-use component="${tile.id}"`)
     rows.saved.length = 0
     transaction(() => deleteComponent(canvas.id, 'Tile', human))
     expect(rows.saved).toContain(page.id)
     const stored = rows.frames.get(page.id)!
-    expect(stored).not.toContain(`<doop-use component="${tile.id}"`)
+    expect(stored).not.toContain(`<rosco-use component="${tile.id}"`)
     const frozen = html(page.id)
     /* the Button it was built from changes: the deleted Tile's instance does not follow, in
        memory or read back from its row */
@@ -773,20 +775,20 @@ describe('what a review of compact storage found', () => {
     const { canvas, frame } = setup('deleted in a slot')
     createComponentFromHtml(canvas.id, { name: 'Chip', html: CHIP }, human)
     const page = frame(
-      '<doop-use component="Card"><div slot="body"><doop-use component="Chip" label="Old"></doop-use></div></doop-use>',
+      '<rosco-use component="Card"><div slot="body"><rosco-use component="Chip" label="Old"></rosco-use></div></rosco-use>',
     )
     transaction(() => deleteComponent(canvas.id, 'Chip', human))
     const stored = rows.frames.get(page.id)!
-    expect(stored).not.toContain(`<doop-use component="${def(canvas.id, 'Card').id}"`)
+    expect(stored).not.toContain(`<rosco-use component="${def(canvas.id, 'Card').id}"`)
     expect(awake(canvas.id, stored)).toBe(html(page.id))
   })
 
   it('counts a frame’s instances again once its page is read back rendering something else', async () => {
     const { usageOf } = await import('../server/componentUsage.ts')
     const { canvas, frame } = setup('usage after reload')
-    const page = frame('<doop-use component="Button" label="A"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use>')
     const two = frame(
-      '<doop-use component="Button" label="B"></doop-use><doop-use component="Button" label="C"></doop-use>',
+      '<rosco-use component="Button" label="B"></rosco-use><rosco-use component="Button" label="C"></rosco-use>',
     )
     const button = def(canvas.id, 'Button')
     const counted = () => usageOf(canvas, button.id).frames.find((each) => each.id === page.id)?.instances
@@ -802,7 +804,7 @@ describe('what a review of compact storage found', () => {
 
   it('keeps a placeholder through a write while a component its reference nests is still missing', () => {
     const { canvas, frame } = setup('placeholder through a write')
-    const page = frame('<doop-use component="Card" title="Kept"></doop-use>')
+    const page = frame('<rosco-use component="Card" title="Kept"></rosco-use>')
     const whole = html(page.id)
     const all = canvas.components!
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -822,7 +824,7 @@ describe('what a review of compact storage found', () => {
 
   it('brings a re-rendered frame’s asset references up to date, though no row is written', async () => {
     const { canvas, frame } = setup('assets after a re-render')
-    const page = frame('<doop-use component="Button" label="A"></doop-use>')
+    const page = frame('<rosco-use component="Button" label="A"></rosco-use>')
     rows.saved.length = 0
     rows.refreshed.length = 0
     updateComponent(canvas.id, 'Button', { html: BUTTON.replace('→', '<img src="/a/new.png">') }, human)
@@ -833,9 +835,9 @@ describe('what a review of compact storage found', () => {
 
   it('still expands a reference that follows text a stray `<` and an apostrophe make look like an open tag', () => {
     const { frame } = setup('stray tag')
-    const page = frame(`<pre>if (a<b) print('don't')</pre><doop-use component="Button" label="After"></doop-use>`)
+    const page = frame(`<pre>if (a<b) print('don't')</pre><rosco-use component="Button" label="After"></rosco-use>`)
     expect(html(page.id)).toContain(INSTANCE_ATTR)
-    expect(html(page.id)).not.toContain('<doop-use')
+    expect(html(page.id)).not.toContain('<rosco-use')
     expectLossless(page.id)
   })
 })

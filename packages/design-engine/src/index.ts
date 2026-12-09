@@ -20,7 +20,7 @@ export {
   applyDomPatch,
   extractDomTree,
   findElementByCssSelector,
-  stampElementDoopId,
+  stampElementRoscoId,
   type ApplyBatchDomPatchOptions,
   type ApplyDomPatchOptions,
 } from './patcher.ts'
@@ -36,7 +36,7 @@ export {
 } from './tokenAwareness.ts'
 export {
   expandFlatComponents,
-  indexElementsByDoopId,
+  indexElementsByRoscoId,
   renderPreviewDocument,
   renderStandaloneDocument,
   stampDeterministicIds,

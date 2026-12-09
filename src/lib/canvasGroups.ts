@@ -24,7 +24,7 @@ import { isStackLocked, standaloneDocument, standaloneSelector } from './layerEd
 import { carriedCss, newScope, renameInCss, SCOPE_ATTR, scopeMarkup, withCarriedCss } from './styleCarry'
 
 const GROUP = 'group'
-const COMPONENT_MAIN = '[data-doop-component]'
+const COMPONENT_MAIN = '[data-rosco-component]'
 
 interface Box {
   x: number
@@ -141,7 +141,7 @@ export function groupCanvasShapes(shapes: Frame[], name: string): boolean {
     return false
   }
   const group = document.createElement('div')
-  group.setAttribute('data-doop-drawing', GROUP)
+  group.setAttribute('data-rosco-drawing', GROUP)
   group.setAttribute('data-name', name)
   let html = standaloneDocument(group.outerHTML, { measured: false })
   const groupPath = buildLayerTree(html)[0]?.selector
@@ -426,8 +426,8 @@ export function selectedCanvasGroup(): Frame | null {
   const shape = standaloneSelector(frame)
   if (!shape || (picked && picked.selector !== shape)) return null
   const doc = new DOMParser().parseFromString(frame.html, 'text/html')
-  const root = doc.body.querySelector(':scope > [data-doop-drawing]')
-  return root?.getAttribute('data-doop-drawing') === GROUP && root.children.length ? frame : null
+  const root = doc.body.querySelector(':scope > [data-rosco-drawing]')
+  return root?.getAttribute('data-rosco-drawing') === GROUP && root.children.length ? frame : null
 }
 
 /** ⇧⌘G on a canvas group: each of its layers becomes a shape of its own
@@ -448,7 +448,7 @@ async function splitGroup(host: Frame): Promise<boolean> {
   const kept = layers.at(-1)
   if (!kept) return false
   const doc = new DOMParser().parseFromString(host.html, 'text/html')
-  const wrapper = doc.body.querySelector(':scope > [data-doop-drawing]')
+  const wrapper = doc.body.querySelector(':scope > [data-rosco-drawing]')
   if (host.rotation || transformed(wrapper)) {
     notice('A turned or flipped group can’t be ungrouped on the canvas yet')
     return false

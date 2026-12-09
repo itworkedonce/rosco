@@ -34,11 +34,11 @@ jobs:
       - name: Test the Blitz bridge
         run: cargo test --release --manifest-path ios/BlitzKit/rust/Cargo.toml
       - name: Check core contracts
-        run: swift run --package-path ios DoopCoreChecks
+        run: swift run --package-path ios RoscoCoreChecks
       - name: Check canvas connections
         run: bash ios/ConnectionTests/run.sh
       - name: Build iPhone and iPad app
         run: >-
-          xcodebuild -project ios/Doop.xcodeproj -scheme Doop
+          xcodebuild -project ios/Rosco.xcodeproj -scheme Rosco
           -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
           -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO build

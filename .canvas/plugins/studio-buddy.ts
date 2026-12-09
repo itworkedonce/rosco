@@ -64,7 +64,7 @@ const plugin = {
       suggestions.push({
         title: `${ctx.missingTokens.length} unresolved var(--*) token(s)`,
         detail: `First missing: ${ctx.missingTokens[0]?.tokenName ?? ''}`,
-        actionHtml: `<button type="button" class="doop-btn doop-btn-primary doop-btn-sm" data-patch='{"type":"open-missing-token-modal"}'><span class="doop-ico">${ICO_WRENCH}</span>Fix</button>`,
+        actionHtml: `<button type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm" data-patch='{"type":"open-missing-token-modal"}'><span class="rosco-ico">${ICO_WRENCH}</span>Fix</button>`,
       })
     }
 
@@ -72,7 +72,7 @@ const plugin = {
       suggestions.push({
         title: `${offGrid.length} off-grid artboard(s)`,
         detail: offGrid.map((a) => `${a.id}(${a.x},${a.y})`).join(', '),
-        actionHtml: `<button id="sb-fix-grid" type="button" class="doop-btn doop-btn-primary doop-btn-sm"><span class="doop-ico">${ICO_SNAP}</span>Snap 8px</button>`,
+        actionHtml: `<button id="sb-fix-grid" type="button" class="rosco-btn rosco-btn-primary rosco-btn-sm"><span class="rosco-ico">${ICO_SNAP}</span>Snap 8px</button>`,
       })
     }
 
@@ -80,7 +80,7 @@ const plugin = {
       suggestions.push({
         title: `${ctx.tokenDiff.unused.length} unused token(s) in tokens.css`,
         detail: ctx.tokenDiff.unused.slice(0, 4).join(', '),
-        actionHtml: `<button type="button" class="doop-btn doop-btn-sm" data-patch='{"type":"notify","message":"Open Tokens inspector to review unused tokens."}'>Review</button>`,
+        actionHtml: `<button type="button" class="rosco-btn rosco-btn-sm" data-patch='{"type":"notify","message":"Open Tokens inspector to review unused tokens."}'>Review</button>`,
       })
     }
 
@@ -89,26 +89,26 @@ const plugin = {
         ? suggestions
             .map(
               (s) =>
-                `<div class="doop-section" style="gap:6px">` +
-                `<div class="doop-row-between">` +
+                `<div class="rosco-section" style="gap:6px">` +
+                `<div class="rosco-row-between">` +
                 `<div style="min-width:0"><div style="font-weight:600;font-size:11px">${esc(s.title)}</div>` +
-                `<div class="doop-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.detail)}</div></div>` +
+                `<div class="rosco-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.detail)}</div></div>` +
                 s.actionHtml +
                 `</div>` +
                 `</div>`,
             )
             .join('')
-        : `<div class="doop-section"><span class="doop-badge doop-badge-success"><span class="doop-ico">${ICO_CHECK}</span>All artboards aligned on 8px grid &amp; tokens resolved.</span></div>`
+        : `<div class="rosco-section"><span class="rosco-badge rosco-badge-success"><span class="rosco-ico">${ICO_CHECK}</span>All artboards aligned on 8px grid &amp; tokens resolved.</span></div>`
 
     return {
       title: 'Studio Buddy',
       html:
-        `<div class="doop-stack">` +
-        `<div class="doop-section">` +
-        `<div class="doop-row-between"><span class="doop-row" style="gap:5px"><span class="doop-ico">${ICO_BUDDY}</span><span class="doop-section-title">Telemetry</span></span><span class="doop-badge">${
+        `<div class="rosco-stack">` +
+        `<div class="rosco-section">` +
+        `<div class="rosco-row-between"><span class="rosco-row" style="gap:5px"><span class="rosco-ico">${ICO_BUDDY}</span><span class="rosco-section-title">Telemetry</span></span><span class="rosco-badge">${
           duration !== undefined ? `${duration.toFixed(2)}ms` : 'idle'
         }</span></div>` +
-        `<span class="doop-muted">${ctx.lastTelemetry?.lastEditedPath ? esc(ctx.lastTelemetry.lastEditedPath) : 'Waiting for batch_patch telemetry'}</span>` +
+        `<span class="rosco-muted">${ctx.lastTelemetry?.lastEditedPath ? esc(ctx.lastTelemetry.lastEditedPath) : 'Waiting for batch_patch telemetry'}</span>` +
         `</div>` +
         itemsHtml +
         `</div>`,

@@ -27,7 +27,7 @@ let stillHolds = 0
    sits under a shield that takes the pointer, but the browser can still
    show the cursor the document asks for (a link's hand, a design's
    cursor:pointer) instead of the canvas's. So the editor sends the cursor it
-   wants here (doop:cursor) and the document wears it; while text is edited
+   wants here (rosco:cursor) and the document wears it; while text is edited
    the document's own cursors apply. The prototype player never sends one,
    so a played design keeps its cursors. */
 export let vCursorSheet: CSSStyleSheet | null = null
@@ -38,7 +38,7 @@ export function installSheets(): void {
   try {
     vSheet = new CSSStyleSheet()
     vSheet.replaceSync(
-      'html,body{overscroll-behavior-x:none}html:root,html:root>body{scrollbar-width:none!important}html:root::-webkit-scrollbar,html:root>body::-webkit-scrollbar{display:none!important}[data-v-path-hidden]{visibility:hidden!important}svg[data-doop-drawing="path"]{overflow:visible}',
+      'html,body{overscroll-behavior-x:none}html:root,html:root>body{scrollbar-width:none!important}html:root::-webkit-scrollbar,html:root>body::-webkit-scrollbar{display:none!important}[data-v-path-hidden]{visibility:hidden!important}svg[data-rosco-drawing="path"]{overflow:visible}',
     )
     document.adoptedStyleSheets = document.adoptedStyleSheets.concat(vSheet)
   } catch {
@@ -54,7 +54,7 @@ export function installSheets(): void {
   }
   try {
     stillSheet = new CSSStyleSheet()
-    stillSheet.replaceSync('@layer doop-still{*,*::before,*::after{transition:none!important}}')
+    stillSheet.replaceSync('@layer rosco-still{*,*::before,*::after{transition:none!important}}')
   } catch {
     /* transitions run during edits */
   }

@@ -1,4 +1,4 @@
-// Seed a local doop server with a test account and a canvas of many real
+// Seed a local rosco server with a test account and a canvas of many real
 // frames for the iOS stress test. Local development only: the account is a
 // throwaway on the dev server's embedded database.
 //   node ios/scripts/stress-seed.mjs <frames-dir-with-manifest.json> [count] [server]
@@ -15,7 +15,7 @@ const count = Number(countArg || 60)
 const server = serverArg || 'http://localhost:4400'
 // Test-only credentials for the local dev server; the iOS app reads the same
 // values from its -testEmail / -testPassword launch arguments.
-export const TEST_ACCOUNT = { email: 'stress@doop.test', password: 'stress-test-pass-2026', name: 'Stress Tester' }
+export const TEST_ACCOUNT = { email: 'stress@rosco.test', password: 'stress-test-pass-2026', name: 'Stress Tester' }
 
 let cookie = ''
 async function call(path, body, method = body ? 'POST' : 'GET') {

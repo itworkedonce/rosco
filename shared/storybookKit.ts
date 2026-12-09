@@ -6,7 +6,7 @@ import type { ComponentCapture, CapturedProp } from './storybookAcquire.ts'
 import type { StoryCapture } from './storybookCapture.ts'
 
 /**
- * Captures of a Storybook component made into what Doop's component and token tools take.
+ * Captures of a Storybook component made into what Rosco's component and token tools take.
  * Pure: no store, no browser. Spec: .context/specs/storybook-import.md, "Building a component".
  */
 
@@ -37,7 +37,7 @@ export interface Kit {
 
 export const ROOT_CLASS = 'sb-root'
 export const MAX_COMPONENT_CSS = 400_000
-const DARK = '[data-doop-theme="dark"]'
+const DARK = '[data-rosco-theme="dark"]'
 
 /* ------------------------------------------------------------------ */
 /* Markup                                                              */
@@ -209,8 +209,8 @@ const DARK_GROUP = new RegExp(
 const DARK_COMPOUND = new RegExp(String.raw`(^|[\s>+~])(?:html|:root|body)?${DARK_MARKER}\s*([>+~]\s*)?`, 'g')
 const DARK_ANY = new RegExp(DARK_MARKER)
 
-/** A selector conditioned on the app's dark switch, conditioned on Doop's instead:
- *  `.x:is(.dark *)`, `.dark .x`, `html.dark .x` → `[data-doop-theme="dark"] .x`. */
+/** A selector conditioned on the app's dark switch, conditioned on Rosco's instead:
+ *  `.x:is(.dark *)`, `.dark .x`, `html.dark .x` → `[data-rosco-theme="dark"] .x`. */
 export function darkSelector(selector: string): string {
   if (!DARK_ANY.test(selector)) return selector
   let rest = selector.replace(DARK_GROUP, '').replace(DARK_COMPOUND, '$1')
@@ -221,7 +221,7 @@ export function darkSelector(selector: string): string {
 const JUNK =
   /scrollbar-color|::-webkit-search|-webkit-date|calendar-picker|spin-button|::-webkit-scrollbar|#storybook|\.sb-show|\.sb-main/
 
-/** The captured rules as a component's stylesheet: one rule a block, desktop pointer, Doop's
+/** The captured rules as a component's stylesheet: one rule a block, desktop pointer, Rosco's
  *  dark, Tailwind's defaults trimmed, duplicates out. */
 export function cleanRules(rules: string[]): string[] {
   const seen = new Set<string>()
@@ -337,7 +337,7 @@ function planVariants(baseRoot: Element, capture: ComponentCapture): VariantPlan
     if (render !== base && shapeOf(render.elements) !== baseShape) {
       const [prop, value] = Object.entries(render.shows).find(([name, shown]) => shown !== defaults[name]) ?? ['', '']
       notes.push(
-        `${prop}=${value} changes the markup, not only classes: Doop variants are CSS, so only its root's classes were kept`,
+        `${prop}=${value} changes the markup, not only classes: Rosco variants are CSS, so only its root's classes were kept`,
       )
     }
 
@@ -461,7 +461,7 @@ function bindTexts(root: Element, texts: ComponentCapture['texts']): string[] {
     marks.set(found, [...(marks.get(found) ?? []), text.name])
     bound.push(text.name)
   }
-  for (const [el, names] of marks) setAttr(el, 'data-doop-prop', names.join(','))
+  for (const [el, names] of marks) setAttr(el, 'data-rosco-prop', names.join(','))
   return bound
 }
 

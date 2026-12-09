@@ -27,7 +27,7 @@ beforeAll(async () => {
 it('keeps a card’s answer across a reload', async () => {
   const card: AgentTask = {
     id: 'card-1',
-    agentName: 'Doop',
+    agentName: 'Rosco',
     color: '#000',
     status: 'Make the hero calmer',
     startedAt: 1,
@@ -49,12 +49,12 @@ it('a reply saved just before completion leaves the feedback completed', async (
     id: 'fb-1',
     taskId: 'card-1',
     canvasId: CANVAS,
-    agentName: 'Doop',
+    agentName: 'Rosco',
     from: 'Kevin',
     text: 'Now in blue',
     at: 4,
     deliveredAt: 5,
-    claimedBy: 'Doop',
+    claimedBy: 'Rosco',
   }
   persist.saveFeedback(feedback)
   /* what the end of a run does: the reply, then the completion */
@@ -73,7 +73,7 @@ it('deleting a canvas waits for its queued writes, so no row comes back', async 
   const canvasId = 'canvas-gone'
   const card: AgentTask = {
     id: 'card-gone',
-    agentName: 'Doop',
+    agentName: 'Rosco',
     color: '#000',
     status: 'Make it pop',
     startedAt: 1,
@@ -83,7 +83,7 @@ it('deleting a canvas waits for its queued writes, so no row comes back', async 
     id: 'fb-gone',
     taskId: card.id,
     canvasId,
-    agentName: 'Doop',
+    agentName: 'Rosco',
     from: 'Kevin',
     text: 'More pop',
     at: 2,

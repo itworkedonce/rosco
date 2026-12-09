@@ -43,7 +43,7 @@ function setup(pages = 2) {
     mainFrame.id,
     {
       html: doc(
-        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-doop-prop="label">Buy</span></button>`,
+        `<button class="btn" ${COMPONENT_ATTR}="${def.id}"><span data-rosco-prop="label">Buy</span></button>`,
         '.btn { padding: 8px }',
       ),
     },
@@ -51,7 +51,11 @@ function setup(pages = 2) {
   )
   const frames = Array.from({ length: pages }, (_, index) => {
     const frame = actions.createFrame(canvas.id, { name: `Page ${index}`, html: '' }, actor)!
-    actions.updateFrame(frame.id, { html: doc(`<doop-use component="Button" label="Go ${index}"></doop-use>`) }, actor)
+    actions.updateFrame(
+      frame.id,
+      { html: doc(`<rosco-use component="Button" label="Go ${index}"></rosco-use>`) },
+      actor,
+    )
     return frame
   })
   return { canvas, def, mainFrame, frames }
@@ -83,7 +87,7 @@ describe('the work budget', () => {
   })
 
   it('charges each operation on its own, and work outside one is never refused', () => {
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     const big = doc(filler(700 * 1024))
     const once = () => runOperation('one', undefined, () => parse(big) && usage().parsedBytes)
     expect(once()).toBe(big.length)
@@ -96,7 +100,7 @@ describe('the work budget', () => {
 
   it('refuses a request that goes over, naming it and its canvas, and writes nothing', () => {
     const { canvas, def, mainFrame } = setup()
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     const before = snapshot(canvas.id)
     const saves = vi.spyOn(store, 'saveComponent')
     const frameWrites = vi.spyOn(store, 'updateFrame')
@@ -135,7 +139,7 @@ describe('the work budget', () => {
       actor,
     )
     const before = snapshot(canvas.id)
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     expect(() =>
       runOperation('mcp update_component', canvas.id, () =>
         updateComponent(
@@ -156,7 +160,7 @@ describe('the work budget', () => {
     await propagation.whenIdle()
     const before = framed(heavy.id)
     actions.updateFrame(mainFrame.id, { html: framed(mainFrame.id).replace('class="btn"', 'class="btn big"') }, actor)
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await propagation.whenIdle()
@@ -169,7 +173,7 @@ describe('the work budget', () => {
   it('reaches an agent as a tool error it can act on', async () => {
     const { canvas, mainFrame } = setup()
     const before = snapshot(canvas.id)
-    stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
+    stubEnv('ROSCO_WORK_BUDGET_PARSE_MB', '1')
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
     await buildMcpServer('Owner', OWNER).connect(serverSide)
     const client = new Client({ name: 'budget-test', version: '0' })

@@ -86,7 +86,7 @@ afterEach(async () => {
   await close()
 })
 
-describe('an MCP agent and the Doop Agent get the same answer from a shared tool', () => {
+describe('an MCP agent and the Rosco Agent get the same answer from a shared tool', () => {
   it('update_canvas', async () => {
     const { mcp, run } = await both('update_canvas', { name: 'Renamed' })
     expect(mcp).toEqual({ error: false, body: { ok: true, id: canvasId, name: 'Renamed' } })

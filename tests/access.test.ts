@@ -72,9 +72,9 @@ describe('canvas access model', () => {
     const list = await rpc('resources/list')
     expect(list.status).toBe(200)
     expect((await list.json()).result.resources.map((r: { uri: string }) => r.uri)).toContain(
-      'ui://doop/frame-preview-3.html',
+      'ui://rosco/frame-preview-3.html',
     )
-    const read = await rpc('resources/read', { uri: 'ui://doop/frame-preview-3.html' })
+    const read = await rpc('resources/read', { uri: 'ui://rosco/frame-preview-3.html' })
     expect(read.status).toBe(200)
     expect((await read.json()).result.contents[0].text).toContain('<!doctype html>')
     expect((await rpc('tools/list')).status).toBe(401)
@@ -245,7 +245,7 @@ describe('canvas access model', () => {
     expect((await owner.get(`/api/canvases/${canvasId}`)).status).toBe(404)
   })
 
-  /* https://github.com/kgoedecke/doop/issues/73 — joining an id that was never
+  /* https://github.com/kgoedecke/rosco/issues/73 — joining an id that was never
      a canvas (a typo'd URL, or one just deleted above) used to leave the
      socket open with no 'init' and no close, so the client sat on a blank
      canvas UI forever. The server should say clearly that it isn't there. */

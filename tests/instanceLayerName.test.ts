@@ -55,14 +55,14 @@ describe('an instance’s own layer name', () => {
   it('is told from an inherited one on a nested instance', () => {
     const button = component(
       'Button',
-      (id) => `<button class="btn" ${COMPONENT_ATTR}="${id}" data-doop-name="Main name">Buy</button>`,
+      (id) => `<button class="btn" ${COMPONENT_ATTR}="${id}" data-rosco-name="Main name">Buy</button>`,
     )
     const card = component(
       'Card',
-      (id) => `<div class="card" ${COMPONENT_ATTR}="${id}"><doop-use component="${button.id}"></doop-use></div>`,
+      (id) => `<div class="card" ${COMPONENT_ATTR}="${id}"><rosco-use component="${button.id}"></rosco-use></div>`,
     )
     const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
-    actions.updateFrame(page.id, { html: doc(`<doop-use component="${card.id}"></doop-use>`) }, actor)
+    actions.updateFrame(page.id, { html: doc(`<rosco-use component="${card.id}"></rosco-use>`) }, actor)
 
     const nestedTag = (html: string) => new RegExp(`<button[^>]*${INSTANCE_ATTR}="${button.id}"[^>]*>`).exec(html)![0]
     const before = store.getFrame(page.id)!.html
@@ -77,7 +77,7 @@ describe('an instance’s own layer name', () => {
     const tag = nestedTag(before)
     actions.updateFrame(
       page.id,
-      { html: before.replace(tag, tag.replace('data-doop-name="Main name"', 'data-doop-name="Mine"')) },
+      { html: before.replace(tag, tag.replace('data-rosco-name="Main name"', 'data-rosco-name="Mine"')) },
       actor,
     )
     const after = store.getFrame(page.id)!.html

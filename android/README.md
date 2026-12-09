@@ -1,7 +1,7 @@
-# Doop for Android
+# Rosco for Android
 
 A native Kotlin/Jetpack Compose app for ARM64 Android phones and tablets, Android
-8.0 (API 26) or newer. It uses the existing Doop REST and WebSocket APIs. Frames
+8.0 (API 26) or newer. It uses the existing Rosco REST and WebSocket APIs. Frames
 are rendered by the same pinned Rust Blitz/Skia engine as iOS, through a small JNI
 adapter; the main interface and canvas are native Android views.
 
@@ -20,7 +20,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$HOME/.cargo/bin:$PATH"
 cd android
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n design.doop.android/.MainActivity
+adb shell am start -n design.rosco.android/.MainActivity
 ```
 
 Alternatively, open this `android/` directory in Android Studio and run **app**.
@@ -44,7 +44,7 @@ or production signing credentials are part of this project.
 ## Features
 
 - Email sign-in and registration; Google, Microsoft, Apple web sign-in and OIDC
-  through Custom Tabs and the existing challenge-checked `doop://auth` handoff.
+  through Custom Tabs and the existing challenge-checked `rosco://auth` handoff.
 - Encrypted persistent session cookies using Android Keystore, partitioned by
   server. HTTPS self-hosted origins, sign-out, account deletion and account links.
 - Searchable canvas library, workspace filters, creation, rename, duplication,
@@ -95,18 +95,18 @@ tiles), inert element edits, cookie persistence, live page/reconnect behavior,
 version-conflict rejection, layout-preserving undo, model selection,
 and the Compose sign-in/create/edit/undo/comment/prompt flow against an isolated
 local HTTP/WebSocket fixture. These tests do not send prompts or mutate data on
-Doop Cloud.
+Rosco Cloud.
 
 The local build was verified with seven JVM tests and ten instrumentation tests
 on an ARM64 Android 17 / API 37 emulator. Debug APK, minified release APK and
 release AAB builds pass, as does Android lint (no errors). Native ELF segments and
 APK packaging were checked for 16 KB page alignment. A locally signed copy of
-the optimized release also launches successfully and loads the Doop Cloud
+the optimized release also launches successfully and loads the Rosco Cloud
 sign-in screen and configured provider buttons.
 
 ## Android visual identity and zoom rendering
 
-The Android theme follows Doop's neutral white/graphite palette, Disc-D mark,
+The Android theme follows Rosco's neutral white/graphite palette, Disc-D mark,
 variable Inter and Hanken Grotesk fonts, and Lucide icons. Font weights and every
 Material color role are specified so dialogs, sheets, and controls do not fall
 back to the default purple theme. The canvas uses selection blue and the iOS

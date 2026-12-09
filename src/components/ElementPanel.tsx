@@ -115,7 +115,7 @@ import {
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { LayerExportSection } from './LayerExportSection'
 
-const TAB_KEY = 'doop:element-panel-tab'
+const TAB_KEY = 'rosco:element-panel-tab'
 /* Only refreshes wait for streaming chunks to settle; a new selection is
    inspected immediately. */
 const INSPECT_DELAY_MS = 120
@@ -1135,10 +1135,10 @@ function DesignTab({
           ? { position: 'absolute' }
           : { position: null, top: null, left: null, right: null, bottom: null },
       )
-    if (!multiple && info.doopId) {
+    if (!multiple && info.roscoId) {
       void api
         .patchNode(frame.id, {
-          nodeId: info.doopId,
+          nodeId: info.roscoId,
           action: 'set_position_mode',
           payload: { mode },
         })

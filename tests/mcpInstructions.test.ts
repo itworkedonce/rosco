@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it, vi } from 'vitest'
-import { DOOP_GUIDE, GUIDE_TOPICS, guideFor } from '../server/guide.ts'
+import { ROSCO_GUIDE, GUIDE_TOPICS, guideFor } from '../server/guide.ts'
 import { buildMcpServer, INSTRUCTIONS } from '../server/mcp.ts'
 
 vi.mock('../server/db/persist.ts', () => ({ saveCanvas: () => {}, saveFrame: () => {}, saveActivity: () => {} }))
@@ -32,15 +32,15 @@ describe('server instructions', () => {
   })
 
   it('say to load the guide within the first 512 characters', () => {
-    expect(INSTRUCTIONS.slice(0, 512)).toContain('get_guide({ topic: "doop-instructions" })')
+    expect(INSTRUCTIONS.slice(0, 512)).toContain('get_guide({ topic: "rosco-instructions" })')
   })
 })
 
 describe('get_guide', () => {
   it('keeps the main guide within its budget and points at every other topic', () => {
-    expect(DOOP_GUIDE.length).toBeLessThanOrEqual(MAIN_GUIDE_BUDGET)
-    for (const topic of GUIDE_TOPICS.filter((t) => t !== 'doop-instructions')) {
-      expect(DOOP_GUIDE).toContain(`**${topic}**`)
+    expect(ROSCO_GUIDE.length).toBeLessThanOrEqual(MAIN_GUIDE_BUDGET)
+    for (const topic of GUIDE_TOPICS.filter((t) => t !== 'rosco-instructions')) {
+      expect(ROSCO_GUIDE).toContain(`**${topic}**`)
     }
   })
 
@@ -60,8 +60,8 @@ describe('get_guide', () => {
 
   it('adds the server’s integrations to the main guide only', () => {
     const lines = ['- Linear: list_linear_issues discovers open tickets.']
-    expect(guideFor('doop-instructions', lines)).toContain('## Integrations on this server')
-    expect(guideFor('doop-instructions', lines)).toContain(lines[0])
+    expect(guideFor('rosco-instructions', lines)).toContain('## Integrations on this server')
+    expect(guideFor('rosco-instructions', lines)).toContain(lines[0])
     expect(guideFor('images', lines)).not.toContain(lines[0])
   })
 })

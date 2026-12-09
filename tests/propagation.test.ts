@@ -58,7 +58,7 @@ function library(pages: number) {
     buttonMain.id,
     {
       html: doc(
-        `<button class="btn" ${COMPONENT_ATTR}="${button.id}"><span data-doop-prop="label">Buy</span></button>`,
+        `<button class="btn" ${COMPONENT_ATTR}="${button.id}"><span data-rosco-prop="label">Buy</span></button>`,
         '.btn { padding: 8px }',
       ),
     },
@@ -71,7 +71,7 @@ function library(pages: number) {
     cardMain.id,
     {
       html: doc(
-        `<div class="card" ${COMPONENT_ATTR}="${card.id}"><h2 data-doop-prop="title">Title</h2><doop-use component="Button" label="Inside"></doop-use></div>`,
+        `<div class="card" ${COMPONENT_ATTR}="${card.id}"><h2 data-rosco-prop="title">Title</h2><rosco-use component="Button" label="Inside"></rosco-use></div>`,
         '.card { border: 1px solid }',
       ),
     },
@@ -81,9 +81,9 @@ function library(pages: number) {
     const frame = actions.createFrame(canvas.id, { name: `Page ${index}`, html: '' }, actor)!
     const body =
       index % 3 === 0
-        ? `<doop-use component="Card" title="Card ${index}"></doop-use>`
+        ? `<rosco-use component="Card" title="Card ${index}"></rosco-use>`
         : index % 3 === 1
-          ? `<doop-use component="Button" label="Go ${index}"></doop-use><p>text ${index}</p>`
+          ? `<rosco-use component="Button" label="Go ${index}"></rosco-use><p>text ${index}</p>`
           : `<p>plain ${index}</p>`
     actions.updateFrame(frame.id, { html: doc(body) }, actor)
     return frame
@@ -317,7 +317,7 @@ describe('the propagation queue', () => {
   it('still skips propagation on frame writes while the kill switch is on', async () => {
     const { buttonMain, frames } = library(3)
     await propagation.whenIdle()
-    stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
+    stubEnv('ROSCO_DEFER_COMPONENT_PROPAGATION', 'true')
     restyle(buttonMain.id, 'fresh')
     await propagation.whenIdle()
     expect(framed(frames[1]!.id)).not.toContain('btn fresh')
@@ -361,7 +361,7 @@ describe('what a component update reports', () => {
   it('says so when the kill switch leaves the instances behind', async () => {
     const { canvas, frames } = library(3)
     await propagation.whenIdle()
-    stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
+    stubEnv('ROSCO_DEFER_COMPONENT_PROPAGATION', 'true')
     const applied = updateComponent(canvas.id, 'Button', { find: 'class="btn"', replace: 'class="btn big"' }, actor)
     expect(applied.propagation).toEqual({ status: 'deferred', frames: 3 })
     await propagation.whenIdle()

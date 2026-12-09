@@ -52,7 +52,7 @@ export function TopBar({
   )
 }
 
-/** The Doop mark at the left edge: the way back to the level above. */
+/** The Rosco mark at the left edge: the way back to the level above. */
 export function TopBarHome({ label, to }: { label: string; to: string }) {
   return (
     <Tooltip label={label} side="bottom" align="start">
