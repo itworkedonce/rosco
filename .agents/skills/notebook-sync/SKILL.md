@@ -9,7 +9,7 @@ description: Synchronizes repository documentation with the external Google Note
 
 1. Ensure `AGENTS.md`, `.agents/rules/*`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and `docs/plans/*` are current.
 2. Preview the compiled bundles in `.notebook-bundle/` with `bun run notebook:sync -- --dry-run` (or `--dry-run`).
-3. Run `bun run notebook:sync` to generate the 5 compiled Markdown bundles and push them as Google Docs via `rclone` (when configured).
+3. Run `bun run notebook:sync` to generate the 5 compiled Markdown bundles and push them as native `.md` files via `rclone` (when configured).
 
 ## Inbound (NotebookLM -> Repo)
 

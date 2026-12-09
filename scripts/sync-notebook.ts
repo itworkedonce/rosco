@@ -48,7 +48,7 @@ const SETUP_GUIDE = [
   '3-step rclone & NotebookLM setup:',
   '  1. Install rclone (`brew install rclone` or `https://rclone.org/install.sh`)',
   '  2. Run `rclone config` once to create a `gdrive` Google Drive remote',
-  '  3. Run `ROSCO_NOTEBOOK_REMOTE="gdrive:Rosco-Project-Brain" bun run notebook:sync` and attach those 5 Google Docs once inside your existing NotebookLM notebook (*Add source -> Google Drive*).',
+  '  3. Run `ROSCO_NOTEBOOK_REMOTE="gdrive:Rosco-Project-Brain" bun run notebook:sync` and attach those 5 `.md` files once inside your existing NotebookLM notebook (*Add source -> Google Drive*).',
 ].join('\n')
 
 function printHelp(): void {
@@ -459,11 +459,7 @@ function uploadWithRclone(outDir: string, remote: string | undefined, dryRun: bo
   }
 
   console.log(`\nSyncing bundle to ${remote} via rclone...`)
-  const upload = spawnSync(
-    'rclone',
-    ['copy', outDir, remote, '--drive-import-formats', 'md', '--drive-allow-import-name-change'],
-    { stdio: 'inherit' },
-  )
+  const upload = spawnSync('rclone', ['copy', outDir, remote], { stdio: 'inherit' })
 
   if (upload.error || upload.status !== 0) {
     console.error(`rclone failed with exit code ${upload.status ?? 1}.`)
