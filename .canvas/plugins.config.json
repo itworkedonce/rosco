@@ -1,4 +1,4 @@
 {
-  "enabled": ["responsive-viewport", "a11y-layout-lens", "import-studio"],
-  "disabled": ["comments", "webhooks", "git-sync", "studio-buddy"]
+  "enabled": ["responsive-viewport", "comments", "studio-buddy", "import-studio", "git-sync", "a11y-layout-lens"],
+  "disabled": ["webhooks"]
 }

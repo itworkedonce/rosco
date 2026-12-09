@@ -1,0 +1,75 @@
+{
+  "comments": [
+    {
+      "id": "cmt-1mVVl9k7OP",
+      "canvasId": "default",
+      "frameId": "apple-80s-vintage",
+      "elementId": "3yszai",
+      "snippet": "<footer class=\"footer\" data-rosco-id=\"3yszai\">\n    <span data-rosco-id=\"tf4onc\">APPLE MINIMALIST × 80S VINTAGE</span>\n    <span data-rosco-id=\"vmorqa\">960 × 640</span>\n  </footer>",
+      "x": 217.2904328377016,
+      "y": 581.6774036038306,
+      "elementOrigin": {
+        "x": 48,
+        "y": 572.6666870117188
+      },
+      "from": "Cobalt Otter",
+      "text": "change 80s vintage for \"original\" @rosco",
+      "at": 1796407171413,
+      "resolvedAt": 1796407211097,
+      "resolvedBy": "Cobalt Otter"
+    },
+    {
+      "id": "cmt-NrmmRASrc-",
+      "canvasId": "default",
+      "frameId": "apple-80s-vintage",
+      "elementId": "3yszai",
+      "snippet": "<footer class=\"footer\" data-rosco-id=\"3yszai\">\n    <span data-rosco-id=\"tf4onc\">APPLE MINIMALIST × 80S VINTAGE</span>\n    <span data-rosco-id=\"vmorqa\">960 × 640</span>\n  </footer>",
+      "x": 192.59434787651944,
+      "y": 587.8101606765586,
+      "elementOrigin": {
+        "x": 48,
+        "y": 572.6666870117188
+      },
+      "from": "Cobalt Otter",
+      "text": "@rosco",
+      "at": 1796407017776,
+      "parentId": "cmt-SyHhH3V0Uz"
+    },
+    {
+      "id": "cmt-SyHhH3V0Uz",
+      "canvasId": "default",
+      "frameId": "apple-80s-vintage",
+      "elementId": "3yszai",
+      "snippet": "<footer class=\"footer\" data-rosco-id=\"3yszai\">\n    <span data-rosco-id=\"tf4onc\">APPLE MINIMALIST × 80S VINTAGE</span>\n    <span data-rosco-id=\"vmorqa\">960 × 640</span>\n  </footer>",
+      "x": 192.59434787651944,
+      "y": 587.8101606765586,
+      "elementOrigin": {
+        "x": 48,
+        "y": 572.6666870117188
+      },
+      "from": "Cobalt Otter",
+      "text": "change 80s vintage for \"original\"",
+      "at": 1796406962203,
+      "resolvedAt": 1796407136172,
+      "resolvedBy": "Cobalt Otter"
+    },
+    {
+      "id": "cmt-SsD-sk-gUN",
+      "canvasId": "default",
+      "frameId": "nan-fonts",
+      "elementId": "nan-hero-statement",
+      "snippet": "<h1 class=\"hero-statement\" data-rosco-id=\"nan-hero-statement\">\n            NaN library is a beautiful collection of weird typefaces. Not a weird collection of beautiful typefaces.\n          </h1>",
+      "x": 148.22088885161043,
+      "y": 173.46625766871165,
+      "elementOrigin": {
+        "x": 0,
+        "y": 48
+      },
+      "from": "Local Designer",
+      "text": "This is interesting",
+      "at": 1796250061715,
+      "resolvedAt": 1796383761322,
+      "resolvedBy": "Golden Fox"
+    }
+  ]
+}

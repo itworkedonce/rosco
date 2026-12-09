@@ -1,0 +1,22 @@
+{
+  "artifacts/apple-80s-vintage-iphone.html": {
+    "x": 2080,
+    "y": 0,
+    "width": 390,
+    "height": 844
+  },
+  "artifacts/apple-80s-vintage.html": {
+    "x": 1040,
+    "y": 0
+  },
+  "artifacts/starter-iphone.html": {
+    "x": 2556,
+    "y": 0,
+    "width": 390,
+    "height": 844
+  },
+  "artifacts/starter.html": {
+    "x": 0,
+    "y": 0
+  }
+}
