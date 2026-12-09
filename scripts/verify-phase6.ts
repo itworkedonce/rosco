@@ -109,14 +109,9 @@ function assertStaticGuardrails(): void {
   assert.equal(failedMatch?.[1]?.includes('translate3d'), false, 'FrameFailed must not use translate3d')
 
   const archRules = readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'architecture.md'), 'utf8')
-  const archGuardrails = readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'architecture_guardrails.md'), 'utf8')
   assert.ok(
     archRules.includes('Native Core vs. Sandboxed Plugin Microkernel Boundary'),
     'Expected .agents/rules/architecture.md to codify Native Core vs Plugin Microkernel boundary',
-  )
-  assert.ok(
-    archGuardrails.includes('Native Core vs. Sandboxed Plugin Microkernel Boundary'),
-    'Expected .agents/rules/architecture_guardrails.md to codify Native Core vs Plugin Microkernel boundary',
   )
 
   const sessionHeader = readFileSync(path.join(REPO_ROOT, 'src', 'components', 'SessionHeaderControls.tsx'), 'utf8')

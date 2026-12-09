@@ -28,6 +28,7 @@ storybook-static/
 .playwright-mcp/
 .plans/
 .rosco-runtime.json
+.notebook-bundle/
 .env
 *:Zone.Identifier
 
