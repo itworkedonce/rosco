@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     : undefined
   const server = new Server(
     {
-      name: 'semantic-canvas-local-mcp',
+      name: 'rosco-local-mcp',
       version: '0.1.0',
     },
     {

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "semantic-canvas": {
+    "rosco": {
       "command": "bun",
       "args": ["run", "packages/local-mcp/src/stdio.ts"]
     }
