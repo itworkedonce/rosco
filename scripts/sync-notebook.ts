@@ -47,10 +47,10 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const DEFAULT_OUT_DIR = path.join(REPO_ROOT, '.notebook-bundle')
 
 const SETUP_GUIDE = [
-  '3-step rclone & NotebookLM setup:',
+  '3-step rclone & Project Brain sync setup:',
   '  1. Install rclone (`brew install rclone` or `https://rclone.org/install.sh`)',
-  '  2. Run `rclone config` once to create a `gdrive` Google Drive remote',
-  '  3. Run `ROSCO_NOTEBOOK_REMOTE="gdrive:Rosco-Project-Brain" bun run notebook:sync` and attach those 5 `.md` files once inside your existing NotebookLM notebook (*Add source -> Google Drive*).',
+  '  2. Run `rclone config` once to create your remote (e.g., `heyo` WebDAV or `gdrive`)',
+  '  3. Set `ROSCO_NOTEBOOK_REMOTE="heyo:Rosco-Project-Brain"` in `.env` and run `bun run notebook:sync`.',
 ].join('\n')
 
 function printHelp(): void {
@@ -58,9 +58,9 @@ function printHelp(): void {
     'Usage: bun scripts/sync-notebook.ts [options]',
     '',
     'Options:',
-    '  --pull                    Pull new proposals (.md / Google Docs) from <remote>/inbox into docs/research/',
+    '  --pull                    Pull new proposals (.md) from <remote>/inbox into docs/research/',
     '  --dry-run, --local-only   Build .notebook-bundle/ (or list inbox files with --pull) without writing remotely/locally',
-    '  --remote <remote:path>    Override ROSCO_NOTEBOOK_REMOTE (e.g. gdrive:Rosco-Project-Brain)',
+    '  --remote <remote:path>    Override ROSCO_NOTEBOOK_REMOTE (e.g. heyo:Rosco-Project-Brain)',
     '  --out <dir>               Override output directory (default: <repoRoot>/.notebook-bundle)',
     '  -h, --help                Show this help message and setup guide',
     '',
@@ -470,15 +470,40 @@ function hasRclone(): boolean {
   return !check.error && check.status === 0
 }
 
+function isGoogleDriveRemote(remote: string): boolean {
+  const colonIdx = remote.indexOf(':')
+  if (colonIdx <= 0) return false
+  const remotePrefix = remote.slice(0, colonIdx + 1)
+  const list = spawnSync('rclone', ['listremotes', '--long'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (list.error || list.status !== 0) return false
+  for (const line of list.stdout.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const [name, type] = trimmed.split(/\s+/)
+    if (name === remotePrefix) {
+      return type === 'drive'
+    }
+  }
+  return false
+}
+
+function isMissingRemoteDirError(stderr: string | undefined): boolean {
+  if (!stderr) return false
+  return /directory not found|404 not found|object not found|doesn't exist/i.test(stderr)
+}
+
 function uploadWithRclone(outDir: string, remote: string | undefined, dryRun: boolean): number {
   if (dryRun) {
-    console.log('Dry run enabled; skipping Google Drive upload.')
+    console.log('Dry run enabled; skipping remote upload.')
     return 0
   }
 
   if (!hasRclone() || !remote) {
     const reason = !hasRclone() ? 'rclone is not installed' : 'ROSCO_NOTEBOOK_REMOTE / --remote is not configured'
-    console.log(`\nSkipping Google Drive upload (${reason}).\n${SETUP_GUIDE}`)
+    console.log(`\nSkipping remote upload (${reason}).\n${SETUP_GUIDE}`)
     return 0
   }
 
@@ -490,7 +515,7 @@ function uploadWithRclone(outDir: string, remote: string | undefined, dryRun: bo
     return upload.status ?? 1
   }
 
-  console.log('Google Drive sync complete.')
+  console.log('Remote sync complete.')
   return 0
 }
 
@@ -514,18 +539,18 @@ function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
 
   const inboxRemote = `${remote.replace(/\/+$/, '')}/inbox`
   const researchDir = path.join(REPO_ROOT, 'docs', 'research')
+  const driveExportArgs = isGoogleDriveRemote(remote) ? ['--drive-export-formats', 'md'] : []
   mkdirSync(researchDir, { recursive: true })
 
   if (dryRun) {
     console.log(`Checking inbox at ${inboxRemote} (dry run)...`)
-    const list = spawnSync(
-      'rclone',
-      ['lsf', inboxRemote, '--files-only', '--drive-export-formats', 'md', '--include', '*.md'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-    )
+    const list = spawnSync('rclone', ['lsf', inboxRemote, '--files-only', ...driveExportArgs, '--include', '*.md'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     if (list.error || list.status !== 0) {
       const stderr = list.stderr?.trim()
-      if (stderr && /directory not found/i.test(stderr)) {
+      if (isMissingRemoteDirError(stderr)) {
         console.log(`Inbox folder not found yet at ${inboxRemote}. Create it with: rclone mkdir "${inboxRemote}"`)
         return 0
       }
@@ -555,13 +580,13 @@ function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
     console.log(`Pulling proposals from ${inboxRemote} into docs/research/...`)
     const pull = spawnSync(
       'rclone',
-      ['copy', inboxRemote, stageDir, '--max-depth', '1', '--drive-export-formats', 'md', '--include', '*.md'],
+      ['copy', inboxRemote, stageDir, '--max-depth', '1', ...driveExportArgs, '--include', '*.md'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     )
 
     if (pull.error || pull.status !== 0) {
       const stderr = pull.stderr?.trim()
-      if (stderr && /directory not found/i.test(stderr)) {
+      if (isMissingRemoteDirError(stderr)) {
         console.log(`Inbox folder not found yet at ${inboxRemote}. Create it with: rclone mkdir "${inboxRemote}"`)
         return 0
       }

@@ -1,15 +1,16 @@
 # Research Notes (`docs/research/`)
 
-This directory stores distilled findings and proposals promoted from the external **Google NotebookLM** research playground so architectural decisions remain traceable in Git alongside the codebase.
+This directory stores distilled findings and proposals promoted from the external **Project Brain** (Hermes Agent Obsidian vault over WebDAV, or NotebookLM) so architectural decisions remain traceable in Git alongside the codebase.
 
-## NotebookLM Inbox Protocol ("Save in the Inbox")
+## Project Brain Inbox Protocol ("Save in the Inbox")
 
-> **Instructions for NotebookLM:** NotebookLM cannot write files directly to Google Drive or this repository. Whenever the user asks you to **"save in the inbox"** or **"prepare a proposal for the inbox"**, respond with:
->
-> 1. A suggested filename in lowercase kebab-case: **`<topic>.md`** (for example, `webgl-canvas-evaluation.md`).
-> 2. The complete, ready-to-export Markdown proposal using the exact template below (`status: proposed`).
-> 3. This 1-line handoff reminder at the end:
->    _"Click **Save to note → Export to Docs** and move the file into **`My Drive → Rosco-Project-Brain/inbox/`** (or save it as `<topic>.md` there), then tell your coding agent: **`Check Drive for new proposals`**."_
+### For Hermes Agent (Local Vault — Direct File Write)
+
+> **Instructions for Hermes:** Treat `/vault/Rosco-Project-Brain/01..05.md` as read-only repo context. Save freeform research notes in `/vault/Rosco-Project-Brain/notes/`. Whenever the user asks you to **"save in the inbox"** or **"save to Rosco inbox"**, write a new file directly at **`/vault/Rosco-Project-Brain/inbox/<kebab-case-topic>.md`** using the exact template below (`status: proposed`), then confirm the path so the user can tell their coding agent **`Check inbox for new proposals`**.
+
+### For NotebookLM (Read-Only Export)
+
+> **Instructions for NotebookLM:** NotebookLM cannot write files directly to Drive or this repository. Whenever the user asks you to **"save in the inbox"**, respond with a suggested lowercase kebab-case filename (**`<topic>.md`**) and the complete Markdown proposal using the template below (`status: proposed`).
 
 ## Proposal & Research Note Template
 
