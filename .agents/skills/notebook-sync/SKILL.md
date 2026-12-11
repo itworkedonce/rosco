@@ -16,7 +16,7 @@ description: Synchronizes repository documentation with the external Project Bra
 1. When the user asks to **check inbox / Hermes / Drive for new proposals** or **pull new ideas**, run `bun run notebook:pull` (pulls `.md` files from `<ROSCO_NOTEBOOK_REMOTE>/inbox` into `docs/research/<topic>.md` and archives pulled files to `<ROSCO_NOTEBOOK_REMOTE>/inbox/processed/` so they are never re-pulled or overwrite adopted docs).
 2. Read any `NEW` or `UPDATED` files in `docs/research/`, ensure they follow `docs/research/README.md` (`topic`, `date`, `status` frontmatter; `Context`, `External Sources`, `Decision / Influence on Rosco`, `Target Files`), and link new docs from `docs/INDEX.md`.
 3. Run `bun run doc-lint`, then summarize the proposal(s) and propose a concise file-by-file plan if the user wants to implement one.
-4. After adopting or updating research docs, run `bun run notebook:sync` so `04-audits-and-research.md` stays fresh.
+4. **Lifecycle:** Keep `status: proposed` while iterating (never update rules/architecture docs mid-iteration). Once shipped, flip to `status: adopted` (updating architecture/roadmap/rules only if changed) and run `bun run notebook:sync`. If discarded, flip to `status: superseded` with a brief reason (or delete + unlink from `docs/INDEX.md`) and run `bun run notebook:sync`.
 
 ## Gotchas
 

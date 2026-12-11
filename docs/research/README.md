@@ -12,6 +12,12 @@ This directory stores distilled findings and proposals promoted from the externa
 
 > **Instructions for NotebookLM:** NotebookLM cannot write files directly to Drive or this repository. Whenever the user asks you to **"save in the inbox"**, respond with a suggested lowercase kebab-case filename (**`<topic>.md`**) and the complete Markdown proposal using the template below (`status: proposed`).
 
+## Proposal Lifecycle (`proposed` → `adopted` | `superseded`)
+
+- **Iterating:** Keep `status: proposed`. Do not edit `AGENTS.md`, `.agents/rules/`, `docs/ARCHITECTURE.md`, or `docs/ROADMAP.md` mid-iteration.
+- **Shipped:** Flip to `status: adopted`, update architecture/roadmap/rules only if the shipped change altered architecture, UI slots, contracts, or guardrails, and run `bun run notebook:sync`.
+- **Discarded:** Revert code changes; either flip to `status: superseded` with a 1–2 line reason (so Hermes and future agents avoid re-proposing the dead end) or delete the file and unlink it from `docs/INDEX.md`, then run `bun run notebook:sync`.
+
 ## Proposal & Research Note Template
 
 Save or pull files into `docs/research/<topic>.md` (`bun run notebook:pull` pulls `.md` files and Google Docs from `Rosco-Project-Brain/inbox/` automatically):
