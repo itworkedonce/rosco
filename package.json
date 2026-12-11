@@ -24,6 +24,7 @@
     "verify:fast": "bun run typecheck && bun run check:contract && bun run doc-lint && bunx oxlint --type-aware --deny-warnings . && bunx eslint . --max-warnings 0",
     "verify:all": "bun run verify:fast && bun run build && bun run scripts/verify-phase4.ts && bun run scripts/verify-phase5.ts && bun run scripts/verify-phase6.ts && bun run scripts/verify-phase7.ts && bun run scripts/verify-phase8.ts && bun run scripts/verify-mcp.ts && bun test tests/actionRegistry.test.ts",
     "notebook:sync": "bun scripts/sync-notebook.ts",
+    "notebook:pull": "bun scripts/sync-notebook.ts --pull",
     "prepare": "husky || true"
   },
   "lint-staged": {

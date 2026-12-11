@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 interface CliOptions {
   dryRun: boolean
+  pull: boolean
   remote: string | undefined
   outDir: string
   help: boolean
@@ -56,7 +58,8 @@ function printHelp(): void {
     'Usage: bun scripts/sync-notebook.ts [options]',
     '',
     'Options:',
-    '  --dry-run, --local-only   Build .notebook-bundle/ locally without invoking rclone',
+    '  --pull                    Pull new proposals (.md / Google Docs) from <remote>/inbox into docs/research/',
+    '  --dry-run, --local-only   Build .notebook-bundle/ (or list inbox files with --pull) without writing remotely/locally',
     '  --remote <remote:path>    Override ROSCO_NOTEBOOK_REMOTE (e.g. gdrive:Rosco-Project-Brain)',
     '  --out <dir>               Override output directory (default: <repoRoot>/.notebook-bundle)',
     '  -h, --help                Show this help message and setup guide',
@@ -68,6 +71,7 @@ function printHelp(): void {
 
 function parseArgs(argv: readonly string[]): CliOptions {
   let dryRun = false
+  let pull = false
   let remote = process.env.ROSCO_NOTEBOOK_REMOTE?.trim() || undefined
   let outDir = DEFAULT_OUT_DIR
   let help = false
@@ -78,6 +82,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
 
     if (arg === '--dry-run' || arg === '--local-only') {
       dryRun = true
+    } else if (arg === '--pull') {
+      pull = true
     } else if (arg === '--help' || arg === '-h') {
       help = true
     } else if (arg === '--remote') {
@@ -111,7 +117,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     }
   }
 
-  return { dryRun, remote, outDir, help }
+  return { dryRun, pull, remote, outDir, help }
 }
 
 function runGit(args: readonly string[]): string {
@@ -377,6 +383,7 @@ function createBundleSpecs(): BundleFileSpec[] {
       filename: '04-audits-and-research.md',
       title: 'Rosco Semantic Canvas — Audits & Research',
       sources: [
+        'docs/research/README.md',
         'docs/rebrand-rosco.md',
         ...researchFiles,
         ...extraTopLevelDocs,
@@ -385,6 +392,11 @@ function createBundleSpecs(): BundleFileSpec[] {
       ],
       buildBody: () => {
         const parts = [
+          formatSection(
+            'NotebookLM Inbox Protocol & Research Template (`docs/research/README.md`)',
+            'docs/research/README.md',
+            readRepoFile('docs/research/README.md'),
+          ),
           formatSection(
             'Rebrand Notes (`docs/rebrand-rosco.md`)',
             'docs/rebrand-rosco.md',
@@ -482,10 +494,140 @@ function uploadWithRclone(outDir: string, remote: string | undefined, dryRun: bo
   return 0
 }
 
+function slugifyMarkdownFilename(rawName: string): string {
+  const base = rawName.replace(/\.md$/i, '')
+  const slug = base
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${slug || 'proposal'}.md`
+}
+
+function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
+  if (!hasRclone() || !remote) {
+    const reason = !hasRclone() ? 'rclone is not installed' : 'ROSCO_NOTEBOOK_REMOTE / --remote is not configured'
+    console.log(`Skipping inbox pull (${reason}).\n${SETUP_GUIDE}`)
+    return 0
+  }
+
+  const inboxRemote = `${remote.replace(/\/+$/, '')}/inbox`
+  const researchDir = path.join(REPO_ROOT, 'docs', 'research')
+  mkdirSync(researchDir, { recursive: true })
+
+  if (dryRun) {
+    console.log(`Checking inbox at ${inboxRemote} (dry run)...`)
+    const list = spawnSync(
+      'rclone',
+      ['lsf', inboxRemote, '--files-only', '--drive-export-formats', 'md', '--include', '*.md'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    if (list.error || list.status !== 0) {
+      const stderr = list.stderr?.trim()
+      if (stderr && /directory not found/i.test(stderr)) {
+        console.log(`Inbox folder not found yet at ${inboxRemote}. Create it with: rclone mkdir "${inboxRemote}"`)
+        return 0
+      }
+      console.error(stderr || `rclone lsf failed with exit code ${list.status ?? 1}.`)
+      return list.status ?? 1
+    }
+
+    const entries = list.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.endsWith('.md') && line.toLowerCase() !== 'readme.md')
+
+    if (entries.length === 0) {
+      console.log(`No proposals found in ${inboxRemote}.`)
+      return 0
+    }
+
+    console.log(`Found ${entries.length} inbox file(s):`)
+    for (const entry of entries) {
+      console.log(`  - ${entry} -> docs/research/${slugifyMarkdownFilename(entry)}`)
+    }
+    return 0
+  }
+
+  const stageDir = mkdtempSync(path.join(tmpdir(), 'rosco-notebook-inbox-'))
+  try {
+    console.log(`Pulling proposals from ${inboxRemote} into docs/research/...`)
+    const pull = spawnSync(
+      'rclone',
+      ['copy', inboxRemote, stageDir, '--max-depth', '1', '--drive-export-formats', 'md', '--include', '*.md'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+
+    if (pull.error || pull.status !== 0) {
+      const stderr = pull.stderr?.trim()
+      if (stderr && /directory not found/i.test(stderr)) {
+        console.log(`Inbox folder not found yet at ${inboxRemote}. Create it with: rclone mkdir "${inboxRemote}"`)
+        return 0
+      }
+      console.error(stderr || `rclone copy failed with exit code ${pull.status ?? 1}.`)
+      return pull.status ?? 1
+    }
+
+    const pulled = readdirSync(stageDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md'))
+      .map((entry) => entry.name)
+      .filter((name) => name.toLowerCase() !== 'readme.md')
+      .sort((a, b) => a.localeCompare(b))
+
+    if (pulled.length === 0) {
+      console.log(`No new proposals found in ${inboxRemote}.`)
+      return 0
+    }
+
+    const added: string[] = []
+    const updated: string[] = []
+    const unchanged: string[] = []
+
+    for (const rawName of pulled) {
+      const targetName = slugifyMarkdownFilename(rawName)
+      const targetPath = path.join(researchDir, targetName)
+      const incoming = `${readFileSync(path.join(stageDir, rawName), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`
+      const relTarget = `docs/research/${targetName}`
+
+      if (!existsSync(targetPath)) {
+        writeFileSync(targetPath, incoming, 'utf8')
+        added.push(relTarget)
+      } else {
+        const existing = readFileSync(targetPath, 'utf8')
+        if (existing === incoming) {
+          unchanged.push(relTarget)
+        } else {
+          writeFileSync(targetPath, incoming, 'utf8')
+          updated.push(relTarget)
+        }
+      }
+    }
+
+    if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
+    if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
+    if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
+    if (added.length > 0 || updated.length > 0) {
+      console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `bun run doc-lint`.')
+    }
+    return 0
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true })
+  }
+}
+
 function main(): void {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
     printHelp()
+    return
+  }
+
+  if (options.pull) {
+    const exitCode = pullFromInbox(options.remote, options.dryRun)
+    if (exitCode !== 0) {
+      process.exitCode = exitCode
+    }
     return
   }
 

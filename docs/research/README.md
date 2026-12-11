@@ -1,10 +1,19 @@
 # Research Notes (`docs/research/`)
 
-This directory stores distilled findings promoted from the external **Google NotebookLM** research playground so architectural decisions remain traceable in Git alongside the codebase.
+This directory stores distilled findings and proposals promoted from the external **Google NotebookLM** research playground so architectural decisions remain traceable in Git alongside the codebase.
 
-## Promoting a Research Note
+## NotebookLM Inbox Protocol ("Save in the Inbox")
 
-Create `docs/research/<topic>.md` using the template below:
+> **Instructions for NotebookLM:** NotebookLM cannot write files directly to Google Drive or this repository. Whenever the user asks you to **"save in the inbox"** or **"prepare a proposal for the inbox"**, respond with:
+>
+> 1. A suggested filename in lowercase kebab-case: **`<topic>.md`** (for example, `webgl-canvas-evaluation.md`).
+> 2. The complete, ready-to-export Markdown proposal using the exact template below (`status: proposed`).
+> 3. This 1-line handoff reminder at the end:
+>    _"Click **Save to note → Export to Docs** and move the file into **`My Drive → Rosco-Project-Brain/inbox/`** (or save it as `<topic>.md` there), then tell your coding agent: **`Check Drive for new proposals`**."_
+
+## Proposal & Research Note Template
+
+Save or pull files into `docs/research/<topic>.md` (`bun run notebook:pull` pulls `.md` files and Google Docs from `Rosco-Project-Brain/inbox/` automatically):
 
 ```markdown
 ---
@@ -25,7 +34,7 @@ Why this research was conducted and what design or engineering question it addre
 
 ## Decision / Influence on Rosco
 
-Concrete architectural or product decision made for Rosco Semantic Canvas, including trade-offs and rejected alternatives.
+Concrete architectural or product proposal for Rosco Semantic Canvas, including trade-offs and rejected alternatives.
 
 ## Target Files
 
