@@ -544,10 +544,14 @@ function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
 
   if (dryRun) {
     console.log(`Checking inbox at ${inboxRemote} (dry run)...`)
-    const list = spawnSync('rclone', ['lsf', inboxRemote, '--files-only', ...driveExportArgs, '--include', '*.md'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const list = spawnSync(
+      'rclone',
+      ['lsf', inboxRemote, '--max-depth', '1', '--files-only', ...driveExportArgs, '--include', '*.md'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
     if (list.error || list.status !== 0) {
       const stderr = list.stderr?.trim()
       if (isMissingRemoteDirError(stderr)) {
@@ -608,6 +612,7 @@ function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
     const added: string[] = []
     const updated: string[] = []
     const unchanged: string[] = []
+    const toArchive: string[] = []
 
     for (const rawName of pulled) {
       const targetName = slugifyMarkdownFilename(rawName)
@@ -627,11 +632,45 @@ function pullFromInbox(remote: string | undefined, dryRun: boolean): number {
           updated.push(relTarget)
         }
       }
+      toArchive.push(rawName)
+    }
+
+    const processedRemote = `${inboxRemote}/processed`
+    const archived: string[] = []
+    const archiveFailed: string[] = []
+
+    if (toArchive.length > 0) {
+      const mkdirResult = spawnSync('rclone', ['mkdir', processedRemote], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      if (mkdirResult.error || mkdirResult.status !== 0) {
+        const stderr = mkdirResult.stderr?.trim()
+        console.warn(`Warning: could not create ${processedRemote} (${stderr || `exit ${mkdirResult.status ?? 1}`}).`)
+      } else {
+        for (const rawName of toArchive) {
+          const move = spawnSync('rclone', ['moveto', `${inboxRemote}/${rawName}`, `${processedRemote}/${rawName}`], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+          if (move.error || move.status !== 0) {
+            const stderr = move.stderr?.trim()
+            archiveFailed.push(`${rawName} (${stderr || `exit ${move.status ?? 1}`})`)
+          } else {
+            archived.push(rawName)
+          }
+        }
+      }
     }
 
     if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
     if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
     if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
+    if (archived.length > 0)
+      console.log(`  ARCHIVED (${archived.length}): ${archived.join(', ')} -> ${processedRemote}/`)
+    if (archiveFailed.length > 0) {
+      console.warn(`  ARCHIVE FAILED (${archiveFailed.length}): ${archiveFailed.join(', ')}`)
+    }
     if (added.length > 0 || updated.length > 0) {
       console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `bun run doc-lint`.')
     }
