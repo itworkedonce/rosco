@@ -4,6 +4,7 @@ import { api, errorMessage } from '../lib/api'
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 import { replaceElementImage, type ElementInfo, type StylePatch } from '../lib/frameBridge'
+import { imageShellBox, parseObjectViewBox, requestImageCrop } from '../lib/imageCrop'
 import { isLayerLocked } from '../lib/layerEdits'
 import { useStore } from '../lib/store'
 import { Button } from './ui/button'
@@ -23,13 +24,14 @@ const SIZES: { value: string; label: PlainMessageKey }[] = [
   { value: 'none', label: 'inspector.imageSizeOriginal' },
 ]
 
+/** The sizing the dropdown shows: `crop` for a picture framed in crop mode (or sized by hand in CSS). */
 function sizeMode(image: ImageInfo) {
-  if (image.kind === 'img') return image.size
+  if (image.kind === 'img') return parseObjectViewBox(image.viewBox) ? 'crop' : image.size
   if (image.repeat !== 'no-repeat') return 'tile'
   if (image.size === '100% 100%') return 'fill'
   if (image.size === 'auto' || image.size === 'auto auto') return 'none'
   if (image.size === 'cover' || image.size === 'contain') return image.size
-  return 'custom'
+  return 'crop'
 }
 
 /** Verify pasted URLs before replacing the current, working image. */
@@ -72,6 +74,7 @@ export function ImageFill({
   apply: (styles: StylePatch) => void
 }) {
   const t = useT()
+  const [open, setOpen] = useState(false)
   const locked = isLayerLocked(frame, selector)
   const mode = sizeMode(image)
   const sizes = [
@@ -79,7 +82,7 @@ export function ImageFill({
     image.kind === 'img'
       ? { value: 'scale-down', label: 'inspector.imageSizeScaleDown' as const }
       : { value: 'tile', label: 'inspector.imageSizeTile' as const },
-    ...(mode === 'custom' ? [{ value: 'custom', label: 'inspector.imageSizeCustom' as const }] : []),
+    ...(image.src || mode === 'crop' ? [{ value: 'crop', label: 'inspector.cropImage' as const }] : []),
   ].map(({ value, label }) => ({ value, label: t(label) }))
 
   async function replace(resolve: () => Promise<string>) {
@@ -96,26 +99,55 @@ export function ImageFill({
     }
   }
 
+  /* Crop opens crop mode on the canvas; any other sizing drops a crop and fits the box afresh. */
   function setSize(value: string) {
-    if (value === 'custom' || locked) return
-    if (image.kind === 'img') apply({ 'object-fit': value })
-    else
+    if (locked) return
+    if (value === 'crop') {
+      if (!image.src) return
+      setOpen(false)
+      requestImageCrop(frame.id, selector)
+    } else if (image.kind === 'img') {
+      /* a pasted image's crop is its place in its shell: back over the whole of it */
+      const uncrop: StylePatch = imageShellBox(frame.html, frame)
+        ? { left: '0', top: '0', width: '100%', height: '100%' }
+        : {}
+      apply({ ...uncrop, 'object-fit': value, 'object-position': null, 'object-view-box': null })
+    } else {
       apply({
         'background-size': value === 'fill' ? '100% 100%' : value === 'none' || value === 'tile' ? 'auto' : value,
         'background-repeat': value === 'tile' ? 'repeat' : 'no-repeat',
         'background-position': 'center',
       })
+    }
   }
 
   return (
     <div className="mb-1.5">
-      <ImagePicker canvasId={frame.canvasId} src={image.src} disabled={locked} onPick={replace}>
+      <ImagePicker
+        canvasId={frame.canvasId}
+        src={image.src}
+        disabled={locked}
+        open={open}
+        onOpenChange={setOpen}
+        onPick={replace}
+      >
         <PropertyRow label={t('inspector.sizing')}>
           <SelectField label={t('inspector.imageSizing')} value={mode} options={sizes} onChange={setSize} />
         </PropertyRow>
+        {/* the menu cannot pick the sizing it already shows, so a crop reopens from here */}
+        {mode === 'crop' && image.src && (
+          <Button variant="ghost" size="sm" className="mt-1.5 w-full" disabled={locked} onClick={() => setSize('crop')}>
+            {t('inspector.editCrop')}
+          </Button>
+        )}
       </ImagePicker>
     </div>
   )
+}
+
+const CHECKERBOARD_STYLE = {
+  backgroundImage: 'conic-gradient(var(--sub) 25%, var(--surface) 0 50%, var(--sub) 0 75%, var(--surface) 0)',
+  backgroundSize: '16px 16px',
 }
 
 /** The image popover: a URL field, a preview that uploads on click, and the caller's own settings
@@ -127,6 +159,8 @@ export function ImagePicker({
   label,
   disabled = false,
   className,
+  open: controlledOpen,
+  onOpenChange,
   onPick,
   onClear,
   children,
@@ -137,6 +171,8 @@ export function ImagePicker({
   label?: string
   disabled?: boolean
   className?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   onPick: (resolve: () => Promise<string>) => Promise<void>
   /** offers Remove image while there is one */
   onClear?: () => void
@@ -146,7 +182,9 @@ export function ImagePicker({
   const title = label ?? t('inspector.image')
   const input = useRef<HTMLInputElement>(null)
   const urlId = useId()
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = onOpenChange ?? setUncontrolledOpen
   const [busy, setBusy] = useState<'upload' | 'url' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState(src)
@@ -270,11 +308,7 @@ export function ImagePicker({
             <Button
               variant="bare"
               className="group relative flex h-44 w-full overflow-hidden rounded-control bg-sub p-0"
-              style={{
-                backgroundImage:
-                  'conic-gradient(var(--sub) 25%, var(--surface) 0 50%, var(--sub) 0 75%, var(--surface) 0)',
-                backgroundSize: '16px 16px',
-              }}
+              style={CHECKERBOARD_STYLE}
               aria-label={t('inspector.uploadImage')}
               aria-busy={!!busy || undefined}
               disabled={!!busy || disabled}

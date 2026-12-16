@@ -9,7 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import type { ElementComment, Frame } from '../../shared/types'
 import { canEditOpenCanvas, pickedSelectors, useStore } from '../lib/store'
 import { isCanvasElement } from '../lib/drawing'
@@ -18,6 +18,8 @@ import { documentRect } from '../lib/frameBleed'
 import { drawingDropFrame, moveDrawing, type DrawingHit } from '../lib/drawingMove'
 import { useElementMove } from './ElementMove'
 import { FrameLabelLayer } from './FrameLabelLayer'
+import { MOBILE_QUERY } from '../hooks/use-mobile'
+import { ImageCropEditor, loadImageCrop, type ImageCropSource } from './ImageCropEditor'
 import { PathEditor } from './PathEditor'
 import { loadPathEdit, type PathEditSource } from '../lib/pathEditing'
 import { currentPageCanvas } from '../lib/pages'
@@ -33,12 +35,27 @@ import { resolveFrameLink } from '../lib/elementLink'
 import { sendWs } from '../lib/ws'
 import { throttle } from '../lib/throttle'
 import { getIdentity } from '../lib/identity'
-import { MOD_KEY } from '../lib/keys'
+import { MOD_KEY, replayWithKeys, snapBypassHeld, swallowAltKeyupOnce } from '../lib/keys'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY, counterZoom } from '../lib/layoutZoom'
-import { dropEntry, recordCreate, recordUpdate, recordUpdates, trackSave, type HistoryEntry } from '../lib/history'
+import { recordCreates, recordUpdate, recordUpdates, trackSave } from '../lib/history'
+import {
+  imageBoxStyle,
+  imageHtml,
+  imageResizeMode,
+  imageShellBox,
+  imageShellSrc,
+  onImageCropRequest,
+  imageShellStyle,
+  keepsRatio,
+  pictureBox,
+  pictureSize,
+  resizedImage,
+  type ImageBox,
+} from '../lib/imageCrop'
 import { snapFrame } from '../lib/snap'
 import { visibleGuides } from '../lib/guides'
 import { gesture } from '../lib/gesture'
+import { setOpenTextEdit, setTextEditor } from '../lib/textToolTarget'
 import { resolvePointerAction } from '../lib/tools'
 import { FrameContextMenu } from './FrameContextMenu'
 import { ElementContextMenu, type LiveHit } from './ElementContextMenu'
@@ -67,6 +84,7 @@ import {
   unrotatePoint,
 } from '../../shared/frameRotation'
 import { framePageId } from '../../shared/pages'
+import { frontOf } from '../../shared/frameStack'
 import { sizeLabel, type ResizeHandle } from '../lib/elementResize'
 import { withFontFaces } from '../../shared/fonts'
 import { withWebFontLinks } from '../../shared/webFonts'
@@ -84,7 +102,7 @@ function deepLinkedThread(): string | null {
 
 /** Where a pointer event landed relative to an element, in design px (screen
  *  px over the camera zoom: the frame lives inside the zoomed stage). */
-function designPoint(e: React.MouseEvent, el: Element, rotation = 0): { x: number; y: number } {
+function designPoint(e: { clientX: number; clientY: number }, el: Element, rotation = 0): { x: number; y: number } {
   const box = el.getBoundingClientRect()
   const zoom = useStore.getState().viewport.zoom
   if (!rotation) return { x: (e.clientX - box.left) / zoom, y: (e.clientY - box.top) / zoom }
@@ -255,18 +273,18 @@ export function FrameFailed({ frame, stack, retry }: { frame: Frame; stack?: num
   )
 }
 
-/* Figma-style ⌥⇧-drag duplicate cursor: a doubled pointer, hotspot on the
+/* Figma-style ⌥-drag duplicate cursor: a doubled pointer, hotspot on the
    front arrow's tip. `copy` is the fallback where custom cursors fail. */
 const DUP_CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M9 8v12.6l3.4-2.9 2 4.6 2.3-1-2-4.5 4.5-.4z" fill="#000" stroke="#fff" stroke-width="1.2"/><path d="M4 3v12.6l3.4-2.9 2 4.6 2.3-1-2-4.5 4.5-.4z" fill="#000" stroke="#fff" stroke-width="1.2"/></svg>`
 const DUP_CURSOR = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(DUP_CURSOR_SVG)}") 4 3, copy`
 
-/** True while ⌥⇧ is held. The duplicate cursor must be showing BEFORE the
+/** True while ⌥ is held. The duplicate cursor must be showing BEFORE the
  *  drag starts: Chromium freezes the effective cursor for the duration of a
  *  pointer drag, so a swap at drag-start never paints. */
 function useDupModifier(): boolean {
   const [held, setHeld] = useState(false)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => setHeld(e.altKey && e.shiftKey)
+    const onKey = (e: KeyboardEvent) => setHeld(e.altKey)
     const reset = () => setHeld(false)
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKey)
@@ -370,6 +388,10 @@ interface HoverHit {
 /* Counter-scaled overlays (labels, pins, popovers) get their scale from the
    `--zoom` CSS variable the Stage sets, so a viewport change never re-renders
    this component — memo holds as long as the frame and layout zoom are unchanged. */
+/* the stand-ins an ⌥ drag shows at the originals' origins: local-only
+   frames, which no write path may carry anywhere */
+const ephemeralFrames = new Set<string>()
+
 export const FrameView = memo(function FrameView({
   frame,
   stack,
@@ -413,10 +435,15 @@ export const FrameView = memo(function FrameView({
   const elementMove = useElementMove(frame, layoutZoom)
   const labelLayer = useContext(FrameLabelLayer)
   const [pathEdit, setPathEdit] = useState<PathEditSource | null>(null)
+  const [cropEdit, setCropEdit] = useState<ImageCropSource | null>(null)
   const editRequest = useRef(0)
   const closePathEdit = useCallback(() => {
     editRequest.current++
     setPathEdit(null)
+  }, [])
+  const closeCropEdit = useCallback(() => {
+    editRequest.current++
+    setCropEdit(null)
   }, [])
   const selected = useStore((s) => s.selectedIds.includes(frame.id))
   const contextMenuOpen = useStore((s) => s.ctxMenu?.frameId === frame.id)
@@ -440,6 +467,18 @@ export const FrameView = memo(function FrameView({
   const me = getIdentity().clientId
   const editors = Object.values(presences).filter((p) => p.activeFrameId === frame.id && p.clientId !== me)
   const [dragging, setDragging] = useState(false)
+  /* a pasted image being resized: the picture as each move leaves it, drawn
+     by a plain <img> over the frame while its document is hidden, so the
+     drag never waits on the document (rewritten on every move, it caught up a
+     beat late and stuttered). Its markup is written once, at the release, and
+     the stand-in stays until the document shows that markup (`until`). */
+  const [imageDrag, setImageDrag] = useState<{
+    src: string
+    box: ImageBox
+    /* the image's own inline styles: opacity, corner radius, filters */
+    style: Record<string, string>
+    until?: string
+  } | null>(null)
   /* a standalone shape on its way across the canvas shows as itself alone:
      no ring, grips or size badge until it is let go */
   const [shapeMoving, setShapeMoving] = useState(false)
@@ -449,8 +488,8 @@ export const FrameView = memo(function FrameView({
   /* a grip on the selected element is being dragged: no hover outlines
      meanwhile, and the selection outline follows the element */
   const [resizing, setResizing] = useState(false)
-  /* ⌥⇧-drag (Figma-style duplicate): the original stays behind, the copy
-     rides the cursor — the doubled cursor shows from the moment ⌥⇧ is held */
+  /* ⌥-drag (Figma-style duplicate): the original stays behind, the copy
+     rides the cursor — the doubled cursor shows from the moment ⌥ is held */
   const [duping, setDuping] = useState(false)
   const dupKeyHeld = useDupModifier()
   const linkKeyHeld = useLinkModifier()
@@ -490,7 +529,7 @@ export const FrameView = memo(function FrameView({
     /* the grip a resize pulls; a move ignores it */
     handle: ResizeHandle = 'se',
   ): { move: (event: PointerEvent) => void; up: () => void } | undefined {
-    if (pathEdit && probeOnClick) return
+    if ((pathEdit || cropEdit) && probeOnClick) return
     const s = useStore.getState()
     const action = resolvePointerAction({
       tool: s.tool,
@@ -540,10 +579,12 @@ export const FrameView = memo(function FrameView({
           if (move) drag?.move(move)
           if (released) drag?.up()
         },
-        (selector) => {
-          /* a double-click on a picked group goes into it, else edits */
+        (selector, picked) => {
+          /* a double-click on a picked group goes into it, else edits. The
+             browser's own dblclick may have gone in already: from the pick
+             the press saw, both go to the same layer */
           const at = designOffset(e, frame.rotation)
-          void enterGroup(at).then((entered) => {
+          void enterGroup(at, picked).then((entered) => {
             if (!entered) void enterElementEdit({ selector })
           })
         },
@@ -556,10 +597,13 @@ export const FrameView = memo(function FrameView({
       return
     e.stopPropagation()
     e.preventDefault()
-    /* ⌥⇧-drag duplicates: the moment the drag is real, leave a copy of the
-       frame at its origin and keep dragging this one — same net effect as
-       Figma's "drag off a duplicate", without retargeting the drag */
-    const duplicating = mode === 'move' && e.altKey && e.shiftKey
+    /* ⌥-drag duplicates, Figma-style, read live through the gesture: while
+       ⌥ is held a copy of every dragged frame shows at its origin, and the
+       chord at release decides — held: the originals stay put and new frames
+       land where the drag ended; off: a plain move. Nothing is written or
+       broadcast for the copies before the release */
+    let altHeld = mode === 'move' && e.altKey
+    let altSeen = altHeld
     /* ⇧-click on the surface of the one selected frame adds the element
        under the pointer to the picked set (or drops it) once the press
        turns out to be a click; elsewhere plain ⇧-click adds the frame to
@@ -575,13 +619,15 @@ export const FrameView = memo(function FrameView({
     if (togglesElement) {
       /* the frame stays selected: a drag moves it, a click picks */
     } else if (mode === 'move' && e.shiftKey && !e.altKey) {
-      useStore.getState().toggleSelect(frame.id)
+      useStore.getState().toggleSelect(frame.id, { keepInspector: panelOnClick })
       if (!useStore.getState().selectedIds.includes(frame.id)) return
     } else if (!useStore.getState().selectedIds.includes(frame.id)) {
       /* clicking a frame already in a group keeps the group — the drag
          moves all of them */
       const panelShowing = useStore.getState().elementPanelOpen && !!useStore.getState().selectedElement
-      select(frame.id)
+      /* Selection changes on press. Keep the Inspector mounted through
+         release, when a title click would otherwise open it again. */
+      select(frame.id, { keepInspector: panelOnClick })
       /* a standalone shape is the whole of its shell: with the element panel
          up, the press picks it at once, so the panel swaps to it in place
          instead of closing until the click's probe answers a beat later */
@@ -604,11 +650,21 @@ export const FrameView = memo(function FrameView({
        the zoom it is now) rather than jumping by the pinch's displacement */
     let base = { x: start.x, y: start.y, rect: orig }
     let moved = false
-    let dupDropped = false
+    /* a pasted image resizes as in Figma: scaled with its box, cropped with ⌘
+       (Ctrl elsewhere), squished with ⌃ on a Mac, decided live from the keys */
+    const origHtml = frame.html
+    const imageAtPress = mode === 'resize' ? imageShellBox(origHtml, orig) : null
+    const imageSrc = imageAtPress ? imageShellSrc(origHtml) : null
+    const imageStyle = imageAtPress ? imageShellStyle(origHtml) : {}
+    const sizeOf = pictureSize(imageSrc)
+    /* where the picture itself is drawn at the press, which a squish stretches
+       over; asked again on each move until the picture's size is known */
+    let squishFrom: ImageBox | null = null
+    let imageNow: ImageBox | null = null
     /* where the pointer let go, for a standalone element dropped on a frame */
     let last = { x: start.x, y: start.y }
     const stage = e.currentTarget.closest('.stage')
-    if (duplicating) setDuping(true)
+    if (altHeld) setDuping(true)
     /* a move carries every selected frame along (locked ones stay put — a
        Layers-panel selection may hold one); a resize is this frame only */
     const frames = currentPageCanvas()?.frames ?? []
@@ -628,8 +684,50 @@ export const FrameView = memo(function FrameView({
     }
     let target: Frame | null = null
     let cancelled = false
-    /* the copies an ⌥⇧ drag has left at the origin so far */
-    const copies: { frame: Frame; entry: HistoryEntry }[] = []
+    /* the local frames standing in for the copies at the origin while ⌥ is
+       held: store-only, never saved and never broadcast */
+    const tempCopies: string[] = []
+    const dupTag = Math.random().toString(36).slice(2)
+    const removeTempCopies = () => {
+      for (const id of tempCopies.splice(0)) {
+        ephemeralFrames.delete(id)
+        useStore.getState().removeFrame(id)
+      }
+    }
+    const syncDupCopies = () => {
+      if (mode !== 'move') return
+      if (!altHeld || !moved) {
+        removeTempCopies()
+        return
+      }
+      const live = useStore.getState().canvas?.frames ?? []
+      for (const g of group) {
+        const id = `dup-${dupTag}-${g.id}`
+        if (tempCopies.includes(id)) continue
+        const srcFrame = live.find((f) => f.id === g.id) ?? frames.find((f) => f.id === g.id)
+        if (!srcFrame) continue
+        tempCopies.push(id)
+        ephemeralFrames.add(id)
+        /* the stand-in paints behind what it copies: the dragged frame and
+           its group are what the eye follows */
+        useStore.getState().upsertFrame({
+          ...srcFrame,
+          id,
+          x: g.orig.x,
+          y: g.orig.y,
+          width: g.orig.width,
+          height: g.orig.height,
+          z: (srcFrame.z ?? srcFrame.createdAt) - 0.5,
+        })
+      }
+    }
+    const setAlt = (held: boolean) => {
+      if (held) altSeen = true
+      if (held === altHeld) return
+      altHeld = held
+      if (mode === 'move') setDuping(held)
+      syncDupCopies()
+    }
     const pageId = useStore.getState().activePageId
     let unsubscribe = () => {}
     /* Escape, a cancelled pointer or a page change puts the element back
@@ -641,31 +739,45 @@ export const FrameView = memo(function FrameView({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
       unsubscribe()
       for (const g of group) {
         useStore.getState().patchFrameLocal(g.id, g.orig)
+        if (imageAtPress) setImageDrag(null)
         /* peers followed the drag's broadcasts: they follow it back too */
         sendDrag(g.id, { id: g.id, ...g.orig })
       }
-      /* a copy that had landed goes, and so does its place in the history:
-         the gesture never happened */
-      for (const { frame: copy, entry } of copies.splice(0)) {
-        dropEntry(entry)
-        useStore.getState().removeFrame(copy.id)
-        void api.deleteFrame(copy.id).catch(console.error)
-      }
+      /* nothing was ever written for the copies: the local stand-ins just go */
+      removeTempCopies()
       setDragging(false)
       setShapeMoving(false)
-      if (duplicating) setDuping(false)
+      if (altHeld) setDuping(false)
       useStore.getState().setSnapGuides([])
       setDropTarget(null)
     }
     const onKey = (ev: KeyboardEvent) => {
+      /* Ctrl pressed or let go mid-drag frees or snaps the frame at once, its
+         guide going or coming back with it, as in Figma */
+      const replays =
+        ev.key === 'Control' || (mode === 'resize' && (ev.key === 'Meta' || ev.key === 'Alt' || ev.key === 'Shift'))
+      if (replays && !ev.repeat && moved)
+        onMove(replayWithKeys({ pointerId: e.pointerId, clientX: last.x, clientY: last.y }, ev))
+      /* ⌥ resizes from the centre: its release is heard here, not by the menu bar */
+      if (mode === 'resize' && ev.key === 'Alt') ev.preventDefault()
+      if (mode !== 'move') return
       if (ev.key === 'Escape') cancel()
+      if (ev.key === 'Alt') {
+        /* a release heard for itself: without this the menu bar takes it */
+        ev.preventDefault()
+        setAlt(ev.type === 'keydown')
+      }
     }
-    if (standaloneMove) {
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKey, true)
+    /* every move can leave stand-ins: a cancelled pointer or a page change
+       ends any of them, not only a standalone element's */
+    if (mode === 'move') {
       window.addEventListener('pointercancel', cancel)
-      window.addEventListener('keydown', onKey, true)
       unsubscribe = useStore.subscribe((state) => {
         if (state.activePageId !== pageId || state.canvas?.id !== frame.canvasId) cancel()
       })
@@ -682,25 +794,9 @@ export const FrameView = memo(function FrameView({
       if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true
       if (standaloneMove && moved) setShapeMoving(true)
       last = { x: ev.clientX, y: ev.clientY }
-      if (duplicating && moved && !dupDropped) {
-        dupDropped = true
-        for (const g of group) {
-          const src = frames.find((f) => f.id === g.id)
-          if (!src) continue
-          api
-            .createFrame(src.canvasId, { name: src.name, html: src.html, rotation: src.rotation, ...g.orig })
-            .then((f) => {
-              /* a gesture called off takes its copy back, however late the
-                 copy arrives; one that finished keeps it, as an undo step */
-              if (cancelled) {
-                useStore.getState().removeFrame(f.id)
-                void api.deleteFrame(f.id).catch(console.error)
-                return
-              }
-              copies.push({ frame: f, entry: recordCreate(f) })
-            })
-            .catch(console.error)
-        }
+      if (mode === 'move') {
+        setAlt(ev.altKey)
+        syncDupCopies()
       }
       const zoom = useStore.getState().viewport.zoom
       const dx = (ev.clientX - base.x) / zoom
@@ -710,38 +806,58 @@ export const FrameView = memo(function FrameView({
          back by its rotation, and the far corner stays where it was */
       const turn = mode === 'resize' ? (frame.rotation ?? 0) : 0
       const pull = rotateVector({ x: dx, y: dy }, -turn)
+      /* ⌥ resizes from the centre, as in Figma; a turned frame turns about
+         its centre, so that one needs no re-anchoring */
+      /* a pasted image keeps its proportions unless squished or cropped */
+      const keepRatio = ev.shiftKey || (!!imageAtPress && keepsRatio(imageResizeMode(ev)))
+      const resized =
+        mode === 'resize'
+          ? resizeFrameRect(handle, from, { dx: pull.x, dy: pull.y }, { keepRatio, fromCenter: ev.altKey })
+          : null
       const raw =
-        mode === 'move'
+        mode === 'move' || !resized
           ? { ...from, x: Math.round(from.x + dx), y: Math.round(from.y + dy) }
-          : keepAnchorTurned(
-              handle,
-              from,
-              resizeFrameRect(handle, from, { dx: pull.x, dy: pull.y }, { keepRatio: ev.shiftKey }),
-              turn,
-            )
+          : ev.altKey
+            ? resized
+            : keepAnchorTurned(handle, from, resized, turn)
       /* edges pull onto neighbouring frames' edges/centers and the page's
-         ruler guides; ⌥ drags free —
-         except that a ⌥⇧ duplicate-drag holds ⌥ for the whole gesture, and
-         the copy should land on the guides like any other move. Frames
+         ruler guides; Ctrl (on a Mac too, as in Figma) held mid-drag drags
+         free — ⌥ is the duplicate chord on a move now, so the bypass
+         is no longer its — and a resize still answers to ⌥ as well. Frames
          riding along in the group are not neighbours, and neither is a
          hidden frame — there is nothing on the stage to line up with. */
       const others = currentPageCanvas()?.frames.filter((f) => !f.hidden && !groupIds.has(f.id)) ?? []
       /* a turned frame's edges lie along nothing: no snapping while resizing it */
-      const free = (ev.altKey && !duplicating) || !!turn
+      const free = (mode === 'move' ? snapBypassHeld(ev) : ev.altKey || (!imageAtPress && snapBypassHeld(ev))) || !!turn
       let snapped = free ? { ...raw, guides: [] } : snapFrame(mode, raw, others, zoom, visibleGuides(), handle)
       /* with Shift the ratio wins: the snapped axis leads, the other follows */
-      if (mode === 'resize' && ev.shiftKey && !free) snapped = keepRatioAfterSnap(handle, from, raw, snapped)
-      useStore.getState().setSnapGuides(snapped.guides)
+      if (mode === 'resize' && keepRatio && !free) snapped = keepRatioAfterSnap(handle, from, raw, snapped)
+      /* the guides and every frame of the group change in one store update: each one
+         has every subscriber on the canvas check again */
       if (mode === 'move') {
         /* the snapped delta of the dragged frame moves the whole group */
         const sdx = snapped.x - orig.x
         const sdy = snapped.y - orig.y
-        for (const g of group) {
-          useStore.getState().patchFrameLocal(g.id, { x: g.orig.x + sdx, y: g.orig.y + sdy })
-        }
+        const patches = Object.fromEntries(group.map((g) => [g.id, { x: g.orig.x + sdx, y: g.orig.y + sdy }]))
+        useStore.getState().patchFramesLocal(patches, snapped.guides)
       } else {
         const { x, y, width, height } = snapped
-        useStore.getState().patchFrameLocal(frame.id, { x, y, width, height })
+        if (imageAtPress && imageSrc) {
+          const fit = imageResizeMode(ev)
+          if (fit === 'squish') squishFrom ??= pictureBox(imageAtPress, orig, sizeOf())
+          const box = resizedImage(imageAtPress, orig, { x, y, width, height }, fit, {
+            rotation: frame.rotation ?? 0,
+            squishFrom,
+          })
+          imageNow = box
+          /* the stand-in's box is in percentages of the frame, so both land in
+             one render: the store renders its change at once and this state's
+             a render later, which drew a crop against the old size, a jitter */
+          flushSync(() => {
+            setImageDrag({ src: imageSrc, box, style: imageStyle })
+            useStore.getState().patchFramesLocal({ [frame.id]: { x, y, width, height } }, snapped.guides)
+          })
+        } else useStore.getState().patchFramesLocal({ [frame.id]: { x, y, width, height } }, snapped.guides)
       }
       const live = useStore.getState().canvas?.frames ?? []
       for (const g of group) {
@@ -762,12 +878,14 @@ export const FrameView = memo(function FrameView({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
       unsubscribe()
       setDropTarget(null)
       setDragging(false)
       setShapeMoving(false)
-      if (duplicating) setDuping(false)
+      if (altHeld) setDuping(false)
       useStore.getState().setSnapGuides([])
+      if (altSeen) swallowAltKeyupOnce()
       const live = useStore.getState().canvas?.frames ?? []
       /* a standalone element let go over a frame goes into that frame, as a
          drawing dragged there does; its own position is not saved, the
@@ -775,7 +893,7 @@ export const FrameView = memo(function FrameView({
       if (standaloneMove && moved) {
         const into = drawingDropFrame(toWorld(last.x, last.y), frame.id)
         const current = live.find((x) => x.id === frame.id)
-        if (into && current) {
+        if (into && current && !altHeld) {
           const box = { x: current.x, y: current.y, width: current.width, height: current.height }
           /* written into the frame's document, so carried through its turn */
           const rect = turnedDropRect(box, box, current, into)
@@ -804,7 +922,118 @@ export const FrameView = memo(function FrameView({
           return
         }
       }
-      const updates: { frameId: string; before: typeof orig; after: typeof orig }[] = []
+      /* ⌥ held at release: the drag was a duplicate. At once, each original
+         goes back to its origin and its stand-in takes the place the drag
+         ended at — identical boxes trading places, so nothing blinks, and
+         the original is never written to again by this gesture. The copies
+         are created there as one undo step, each replacing its stand-in */
+      if (mode === 'move' && altHeld && moved) {
+        const store = useStore.getState()
+        const front = frontOf(live)
+        const dropping = group.flatMap((g) => {
+          const cur = live.find((x) => x.id === g.id)
+          const srcFrame = frames.find((f) => f.id === g.id)
+          if (!cur || !srcFrame) return []
+          const rect = { x: cur.x, y: cur.y, width: cur.width, height: cur.height }
+          const temp = `dup-${dupTag}-${g.id}`
+          if (!tempCopies.includes(temp)) {
+            tempCopies.push(temp)
+            ephemeralFrames.add(temp)
+          }
+          store.upsertFrame({ ...cur, id: temp, ...rect, z: front })
+          store.patchFrameLocal(g.id, g.orig)
+          sendDrag(g.id, { id: g.id, ...g.orig })
+          return [{ g, rect, srcFrame, temp }]
+        })
+        tempCopies.splice(0)
+        /* a newer selection or page leaves the user where they went */
+        const pageAtRelease = store.activePageId
+        const selectionAtRelease = store.selectedIds
+        const dropTemp = (id: string) => {
+          ephemeralFrames.delete(id)
+          useStore.getState().removeFrame(id)
+        }
+        /* tracked whole, through the history entry: an undo pressed while
+           the copies are still on their way waits for them, then undoes them */
+        trackSave(
+          Promise.allSettled(
+            dropping.map(({ rect, srcFrame }) =>
+              api.createFrame(srcFrame.canvasId, {
+                name: srcFrame.name,
+                html: srcFrame.html,
+                ...(srcFrame.rotation ? { rotation: srcFrame.rotation } : {}),
+                ...rect,
+              }),
+            ),
+          ).then((results) => {
+            const now = useStore.getState()
+            const created: Frame[] = []
+            const fallbacks: { frameId: string; before: typeof orig; after: typeof orig }[] = []
+            results.forEach((result, i) => {
+              const d = dropping[i]!
+              if (result.status === 'fulfilled') {
+                if (now.canvas?.id === d.srcFrame.canvasId) {
+                  created.push(result.value)
+                  /* the new frame first, then its stand-in out: one repaint */
+                  now.upsertFrame(result.value)
+                }
+                dropTemp(d.temp)
+              } else {
+                /* a copy that failed leaves the gesture a plain move for its
+                   frame, unless the original changed or disappeared while the
+                   create was in flight */
+                console.error(result.reason)
+                dropTemp(d.temp)
+                if (now.canvas?.id !== d.srcFrame.canvasId) return
+                const current = now.canvas.frames.find((f) => f.id === d.g.id)
+                const untouched =
+                  !!current &&
+                  !current.locked &&
+                  !current.hidden &&
+                  current.x === d.g.orig.x &&
+                  current.y === d.g.orig.y &&
+                  current.width === d.g.orig.width &&
+                  current.height === d.g.orig.height &&
+                  current.rotation === d.srcFrame.rotation &&
+                  current.updatedAt === d.srcFrame.updatedAt
+                if (!untouched) return
+                now.patchFrameLocal(d.g.id, d.rect)
+                sendDrag(d.g.id, { id: d.g.id, ...d.rect })
+                trackSave(api.updateFrame(d.g.id, d.rect).catch(console.error))
+                fallbacks.push({ frameId: d.g.id, before: d.g.orig, after: d.rect })
+              }
+            })
+            if (created.length) {
+              recordCreates(created)
+              const after = useStore.getState()
+              const sameSelection =
+                after.selectedIds.length === selectionAtRelease.length &&
+                after.selectedIds.every((id, i) => id === selectionAtRelease[i])
+              if (after.activePageId === pageAtRelease && sameSelection) after.selectMany(created.map((f) => f.id))
+            }
+            const [only, ...more] = fallbacks
+            if (only && !more.length) recordUpdate(only.frameId, only.before, only.after)
+            else if (more.length) recordUpdates(fallbacks)
+          }),
+        )
+        closeElementPopovers()
+        return
+      }
+      /* ⌥ off at release: the copies were never real, and the stand-ins go */
+      removeTempCopies()
+      /* the resized image's markup lands now, once */
+      if (imageNow && imageSrc) {
+        const html = imageHtml(origHtml, imageNow)
+        if (html !== origHtml) {
+          useStore.getState().patchFrameLocal(frame.id, { html })
+          setImageDrag({ src: imageSrc, box: imageNow, style: imageStyle, until: html })
+        } else setImageDrag(null)
+      }
+      const updates: {
+        frameId: string
+        before: typeof orig & { html?: string }
+        after: typeof orig & { html?: string }
+      }[] = []
       const moveOnlyUpdates: Array<{ frameId: string; x: number; y: number }> = []
       /* a click leaves every frame where it was: nothing to save, and no
          update for the room to announce. A drag under the click threshold
@@ -812,20 +1041,26 @@ export const FrameView = memo(function FrameView({
       for (const g of group) {
         const f = live.find((x) => x.id === g.id)
         if (!f) continue
-        const after = { x: f.x, y: f.y, width: f.width, height: f.height }
+        const rect = { x: f.x, y: f.y, width: f.width, height: f.height }
+        /* a cropped or squished image saves its markup with its box, one step */
+        const html = useStore.getState().canvas?.frames.find((x) => x.id === f.id)?.html ?? f.html
+        const reshaped = !!imageAtPress && f.id === frame.id && html !== origHtml
         if (
-          after.x === g.orig.x &&
-          after.y === g.orig.y &&
-          after.width === g.orig.width &&
-          after.height === g.orig.height
+          !reshaped &&
+          rect.x === g.orig.x &&
+          rect.y === g.orig.y &&
+          rect.width === g.orig.width &&
+          rect.height === g.orig.height
         )
           continue
-        if (after.width === g.orig.width && after.height === g.orig.height) {
+        const after = reshaped ? { ...rect, html } : rect
+        const before = reshaped ? { ...g.orig, html: origHtml } : g.orig
+        if (!reshaped && after.width === g.orig.width && after.height === g.orig.height) {
           moveOnlyUpdates.push({ frameId: f.id, x: after.x, y: after.y })
         } else {
           trackSave(api.updateFrame(f.id, after).catch(console.error))
         }
-        updates.push({ frameId: f.id, before: g.orig, after })
+        updates.push({ frameId: f.id, before, after })
       }
       if (moveOnlyUpdates.length > 0) {
         const positions = Object.fromEntries(moveOnlyUpdates.map((u) => [u.frameId, { x: u.x, y: u.y }]))
@@ -843,8 +1078,14 @@ export const FrameView = memo(function FrameView({
          resize reflows the document under the outline, so it lets go. */
       else if (moved && mode === 'move') closeElementPopovers()
       else if (moved) closePopovers()
-      /* a click (no drag) on the frame name opens the details panel */
-      if (!moved && panelOnClick) useStore.getState().setInspectorOpen(true)
+      /* a click (no drag) on the frame name opens the details panel, unless
+         the person closed it; a phone has no rail to reopen it from, so there
+         the name is the way back and opens the slot again */
+      if (!moved && panelOnClick) {
+        const st = useStore.getState()
+        if (window.matchMedia(MOBILE_QUERY).matches) st.openInspector()
+        else st.showInspector()
+      }
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -923,7 +1164,7 @@ export const FrameView = memo(function FrameView({
       const rotation = live.rotation ?? 0
       /* a click leaves the frame as it was: nothing to save */
       if (rotation === startRotation) return
-      trackSave(api.updateFrame(frame.id, { rotation }).catch(console.error))
+      if (!ephemeralFrames.has(frame.id)) trackSave(api.updateFrame(frame.id, { rotation }).catch(console.error))
       recordUpdate(frame.id, { rotation: startRotation }, { rotation }, true)
       closePopovers()
     }
@@ -972,6 +1213,15 @@ export const FrameView = memo(function FrameView({
   // acknowledged it. Inline edits already live there and set this on save.
   const htmlRequest = useRef(0)
   const [runtimeDocument, setRuntimeDocument] = useState<{ html: string; request: number } | null>(null)
+  /* the markup the document last showed, superseded posts included */
+  const [shownHtml, setShownHtml] = useState<string | null>(null)
+  /* the dragged image's stand-in: while dragging, then until the document
+     shows the markup the release wrote; markup no release wrote (a refused
+     save, a peer's edit) ends it */
+  const imageShown =
+    imageDrag && (!imageDrag.until || (frame.html === imageDrag.until && shownHtml !== imageDrag.until))
+      ? imageDrag
+      : null
   /* where the last right-click landed, in screen coordinates: Paste drops the
      frame there, and the menu's own box is not that point once Radix has
      flipped or shifted it away from a viewport edge */
@@ -1117,6 +1367,13 @@ export const FrameView = memo(function FrameView({
   }, [runtimeReady, frame.id])
   useEffect(() => {
     if (!runtimeReady || editing || suspendPost || html !== frame.html) return
+    /* This render is behind the frame: effects run in a later task than their render, and
+       the runtime's next edit can be saved in between. `localHtml` is that newer edit's by
+       now, so the check below would take this document for someone else's and post it,
+       putting the older document back over the edit in the runtime (and a later edit, made
+       on that, would save without it). The render that follows has the frame as it is. */
+    const live = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)
+    if (live && live.html !== frame.html) return
     const tokensChanged = shownTokensKey.current !== null && tokensKey !== shownTokensKey.current
     const updatedExternally =
       shownUpdatedAt.current !== null && frame.updatedAt !== shownUpdatedAt.current && html !== localHtml.current
@@ -1166,7 +1423,11 @@ export const FrameView = memo(function FrameView({
       if (cancelled || request !== htmlRequest.current) return
       const reply = await requestFrame(frame.id, 'rosco:html', { html: targetHtml, basis })
       /* outdated: the runtime has edited since; that edit's save comes back instead */
-      if (!reply || reply.outdated || request !== htmlRequest.current) return
+      if (!reply || reply.outdated) return
+      /* the runtime shows documents in the order they were posted: a crop
+         being dragged follows each one, even one a newer post overtakes */
+      setShownHtml(html)
+      if (request !== htmlRequest.current) return
       /* the runtime shows it whether or not this effect is still current */
       runtimeDocumentRef.current = html
       noteFrameDocument(frame.id, html)
@@ -1267,13 +1528,19 @@ export const FrameView = memo(function FrameView({
   /* a selected frame, or one with a comment thread open, takes its parts out
      of its own stacking context so its chrome (selection, an open thread) can
      paint above every frame on the page; a frame in front never covers it */
-  const lifted = selected || openThread !== null
+  const lifted = selected || openThread !== null || cropEdit !== null
   /* lifted, the frame's parts take its place in the stack one by one, so its
      chrome can rise above the whole page. A turned frame cannot do that: its
      wrapper's transform is a stacking context of its own whatever its
      z-index, so it keeps its place, and the whole frame rises while a thread
-     is open, since nothing in front may cover the conversation */
-  const wrapperZ = !lifted ? stack : !frame.rotation ? undefined : openThread !== null ? SELECTION_CHROME_Z : stack
+     or crop editor is open, since nothing in front may cover it */
+  const wrapperZ = !lifted
+    ? stack
+    : !frame.rotation
+      ? undefined
+      : openThread !== null || cropEdit !== null
+        ? SELECTION_CHROME_Z
+        : stack
   const [linkedThread, setLinkedThread] = useState<string | null>(deepLinkedThread)
   const [pinPos, setPinPos] = useState<Record<string, { x: number; y: number } | null>>({})
   const probeReqSeq = useRef(0)
@@ -1291,10 +1558,13 @@ export const FrameView = memo(function FrameView({
 
   /* ---- hover inspection (paper.design-style element outlines) ---- */
   const [hover, setHover] = useState<HoverHit | null>(null)
-  const hoverReq = useRef(0)
+  const hoverReqSeq = useRef(0)
+  const hoverReq = useRef('')
   const hoverKey = useRef<string | null>(null)
 
   const hoverLast = useRef(0)
+  /* whether a text edit can open here (`canEdit` below), for the Text tool's hover */
+  const canEditRef = useRef(false)
   /* where the pointer last was over this frame, in design px, while it is
      still over it: the document under it can change without it moving */
   const hoverAt = useRef<{ x: number; y: number } | null>(null)
@@ -1304,19 +1574,36 @@ export const FrameView = memo(function FrameView({
     const now = Date.now()
     if (!force && now - hoverLast.current < 40) return
     hoverLast.current = now
-    hoverReq.current += 1
+    const request = `frame-hover:${frameIdRef.current}:${++hoverReqSeq.current}`
+    hoverReq.current = request
     hoverAsked.current = { x, y }
+    /* the Text tool outlines only the text layers it would edit, and none
+       where a text edit cannot open */
+    const text = useStore.getState().tool === 'text'
+    if (text && !canEditRef.current) return clearHover()
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'rosco:hover', reqId: hoverReq.current, x, y, selected: pickedHere() },
+      { type: 'rosco:hover', reqId: request, x, y, selected: pickedHere(), text },
       '*',
     )
   }
 
   function clearHover() {
-    hoverReq.current += 1 // drop any in-flight result
+    hoverReq.current = `frame-hover:${frameIdRef.current}:${++hoverReqSeq.current}` // drop any in-flight result
     hoverKey.current = null
     setHover(null)
   }
+
+  /* the Text tool hovers text layers alone, every other tool any element:
+     a tool switch under a still pointer asks again in the new tool's terms */
+  const textTool = tool === 'text'
+  /* the tools a text edit stays open under */
+  const editsText = tool === 'select' || textTool
+  useEffect(() => {
+    const at = hoverAt.current
+    clearHover()
+    if (at && !editing && !frame.locked && runtimeReady && tool !== 'hand' && tool !== 'zoom')
+      sendHover(at.x, at.y, true)
+  }, [textTool]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function leaveHover() {
     hoverAt.current = null
@@ -1337,6 +1624,7 @@ export const FrameView = memo(function FrameView({
     if (
       editing ||
       pathEdit ||
+      cropEdit ||
       dragging ||
       elementMove.moving ||
       resizing ||
@@ -1566,6 +1854,7 @@ export const FrameView = memo(function FrameView({
     selected &&
     !editing &&
     !pathEdit &&
+    !cropEdit &&
     !dragging &&
     !elementMove.moving &&
     tool === 'select' &&
@@ -1581,6 +1870,11 @@ export const FrameView = memo(function FrameView({
     !!hover &&
     selected &&
     (picked.includes(hover.selector) || probe?.selector === hover.selector || hover.selector === shellSel)
+  /* a standalone element's shape is hovered as its shell: a cropped image's
+     picture reaches past the shell, and its own box would outline what is
+     cut away instead of what shows */
+  const hoverRect =
+    hover && hover.selector === shellSel ? { x: 0, y: 0, width: frame.width, height: frame.height } : hover?.rect
   const [pickRects, setPickRects] = useState<Record<string, ProbeHit['rect'] | null>>({})
   useEffect(() => {
     if (!runtimeReady) return
@@ -1764,9 +2058,25 @@ export const FrameView = memo(function FrameView({
   /* a script in the document it shows, a component's framework script included */
   const canEdit = !!frame.html && !stream && !frame.locked && !readOnly && !/<script/i.test(composed)
 
-  async function enterGroup(at: { x: number; y: number }): Promise<boolean> {
-    const selected = pickedHere()
+  /* a Text tool press on a text layer here edits it (textToolTarget.ts) */
+  const enterEditRef = useRef(enterEdit)
+  useEffect(() => {
+    enterEditRef.current = enterEdit
+    canEditRef.current = canEdit
+  })
+  useEffect(() => {
+    if (!textTool || !canEdit) return
+    setTextEditor(frame.id, (at) => {
+      if (canEditRef.current) enterEditRef.current(at, true)
+    })
+    return () => setTextEditor(frame.id, null)
+  }, [textTool, canEdit, frame.id])
+
+  /* `selected`: the picked layers to go in from, the ones picked now unless given */
+  async function enterGroup(at: { x: number; y: number }, selected = pickedHere()): Promise<boolean> {
     if (!selected.length) return false
+    /* the double-click's own second press; a press started while the frame answers is another */
+    const press = elementMove.press()
     const reply = await requestFrame(frame.id, 'rosco:enter-group', { ...at, selected })
     const hit = reply?.hit as ProbeHit | null | undefined
     if (!hit || typeof hit.selector !== 'string') return false
@@ -1774,10 +2084,53 @@ export const FrameView = memo(function FrameView({
     if (probeTimer.current !== null) window.clearTimeout(probeTimer.current)
     probeTimer.current = null
     probeReq.current = `frame-probe:${frameIdRef.current}:${++probeReqSeq.current}`
+    /* so would the double-click's own second press, when its hit test (asked
+       with the group still picked) answers after this */
+    elementMove.cancel(press)
     useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector })
     setProbe({ ...hit, point: at })
     return true
   }
+
+  async function openImageCrop(where: { x: number; y: number } | { selector: string }) {
+    if (!frame.html || stream || frame.locked || readOnly || pathEdit || cropEdit) return false
+    if (editing) exitEdit()
+    const request = ++editRequest.current
+    const canvasId = useStore.getState().canvas?.id
+    const pageId = useStore.getState().activePageId
+    const crop = await loadImageCrop(frame, where)
+    const state = useStore.getState()
+    const live = state.canvas?.frames.find((f) => f.id === frame.id)
+    if (
+      !crop ||
+      request !== editRequest.current ||
+      state.canvas?.id !== canvasId ||
+      state.activePageId !== pageId ||
+      state.tool !== 'select' ||
+      live?.html !== frame.html ||
+      live.locked ||
+      live.hidden
+    ) {
+      return false
+    }
+    select(frame.id)
+    closePopovers()
+    clearHover()
+    setCropEdit(crop)
+    return true
+  }
+
+  const openImageCropRef = useRef(openImageCrop)
+  useEffect(() => {
+    openImageCropRef.current = openImageCrop
+  })
+  useEffect(() => {
+    return onImageCropRequest((req) => {
+      if (req.frameId !== frame.id) return
+      if (useStore.getState().tool !== 'select') useStore.getState().setTool('select')
+      void openImageCropRef.current({ selector: req.selector })
+    })
+  }, [frame.id])
 
   async function enterElementEdit(where: { x: number; y: number } | { selector: string }) {
     if (
@@ -1787,6 +2140,7 @@ export const FrameView = memo(function FrameView({
       readOnly ||
       editing ||
       pathEdit ||
+      cropEdit ||
       useStore.getState().tool !== 'select'
     )
       return
@@ -1814,10 +2168,32 @@ export const FrameView = memo(function FrameView({
       closePopovers()
       clearHover()
       setPathEdit(path)
+      return
+    }
+    const crop = await loadImageCrop(frame, where)
+    const afterCropState = useStore.getState()
+    const afterCropLive = afterCropState.canvas?.frames.find((f) => f.id === frame.id)
+    if (
+      request !== editRequest.current ||
+      afterCropState.canvas?.id !== canvasId ||
+      afterCropState.activePageId !== pageId ||
+      afterCropState.tool !== 'select' ||
+      !afterCropState.selectedIds.includes(frame.id) ||
+      afterCropLive?.html !== frame.html ||
+      afterCropLive.locked ||
+      afterCropLive.hidden
+    )
+      return
+    if (crop) {
+      select(frame.id)
+      closePopovers()
+      clearHover()
+      setCropEdit(crop)
     } else if (canEdit) enterEdit('x' in where ? where : undefined)
   }
 
-  function enterEdit(at?: { x: number; y: number }) {
+  /** `caret`: the caret goes to the point (the Text tool's click), else the whole text is selected */
+  function enterEdit(at?: { x: number; y: number }, caret = false) {
     select(frame.id)
     closeElementPopovers()
     clearHover()
@@ -1832,9 +2208,16 @@ export const FrameView = memo(function FrameView({
       )
     }
     setEditing(true)
+    /* the keyboard goes to the frame's document, so the next keys type into
+       the text rather than reach the canvas's shortcuts (T, R, …). The
+       double-click landed on the shield, out here: the sandboxed document
+       had no click of its own, and without one the browser does not
+       reliably let its own focus() on the text take the page's keyboard.
+       The page can hand it over. */
+    iframeRef.current?.focus({ preventScroll: true })
     /* the point goes along so the runtime edits the text under it straight
        away, all of it selected, as a double-click does in Figma */
-    iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:edit', on: true, x: at?.x, y: at?.y }, '*')
+    iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:edit', on: true, x: at?.x, y: at?.y, caret }, '*')
   }
   /* focus held by the frame's document (a text edit) comes back to the page,
      so the canvas's keyboard shortcuts hear the next key */
@@ -1846,6 +2229,7 @@ export const FrameView = memo(function FrameView({
     iframeRef.current?.contentWindow?.postMessage({ type: 'rosco:edit', on: false }, '*')
     reclaimFocus()
     setEditing(false)
+    leaveTextTool()
     setActiveHit(null)
     setComposing(false)
     activeSelRef.current = null
@@ -1859,12 +2243,28 @@ export const FrameView = memo(function FrameView({
      too, so this is a sync with it rather than a state reset. */
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect -- exitEdit syncs the iframe's edit mode
-    if (editing && tool !== 'select') exitEdit()
+    if (editing && !editsText) exitEdit()
   }, [tool]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* the Text tool stays Text while its text is edited, and the edit's end
+     is Select's again */
+  function leaveTextTool() {
+    if (useStore.getState().tool === 'text') useStore.getState().setTool('select')
+  }
+  const exitEditRef = useRef(exitEdit)
+  useEffect(() => {
+    exitEditRef.current = exitEdit
+  })
+  useEffect(() => {
+    if (!editing) return
+    setOpenTextEdit(frame.id, () => exitEditRef.current())
+    return () => setOpenTextEdit(frame.id, null)
+  }, [editing, frame.id])
 
   /* serialized edits stream out of the iframe; save through the human path */
   useEffect(() => {
     function saveEdited(serialized: string, discrete: boolean, edit: number | null) {
+      if (ephemeralFrames.has(frame.id)) return
       /* the runtime's document carries what was composed into it (component stylesheets,
          token values): the store, the undo history and the server get its source */
       const edited = frameSource(serialized)
@@ -1873,6 +2273,7 @@ export const FrameView = memo(function FrameView({
       localHtml.current = edited
       runtimeDocumentRef.current = edited
       setRuntimeDocument({ html: edited, request: ++htmlRequest.current })
+      setShownHtml(edited)
       noteFrameDocument(frame.id, edited)
       /* a newly used library font brings its @font-face along, a hosted one
          its stylesheet link; the saved
@@ -1893,6 +2294,7 @@ export const FrameView = memo(function FrameView({
       if (ev.source !== iframeRef.current?.contentWindow) return
       if (ev.data?.type === 'rosco:edit-esc') {
         setEditing(false)
+        leaveTextTool()
         /* the keyboard was in the frame's document while the text was being
            edited; it stays there after Escape unless the frame lets go, and
            the canvas's own shortcuts (⌫ on the still-selected element, a
@@ -1949,6 +2351,7 @@ export const FrameView = memo(function FrameView({
     !editing &&
     !panMode &&
     !pathEdit &&
+    !cropEdit &&
     !dragging &&
     !elementMove.moving &&
     !resizing &&
@@ -2058,7 +2461,7 @@ export const FrameView = memo(function FrameView({
               return
             }
             const surface = target.closest('[data-frame-surface]')
-            if (!surface || editing || pathEdit) {
+            if (!surface || editing || pathEdit || cropEdit) {
               e.preventDefault()
               return
             }
@@ -2079,6 +2482,7 @@ export const FrameView = memo(function FrameView({
             !shapeMoving &&
             !editing &&
             !pathEdit &&
+            !cropEdit &&
             /* the badge's layer paints above the whole world, so it would sit
                on top of this frame's composer (an open thread is in a layer
                above the badges) */
@@ -2189,7 +2593,7 @@ export const FrameView = memo(function FrameView({
             className={cn(
               /* a standalone shape's stroke spills past its box */
               'absolute inset-0',
-              !isCanvasElement(frame.html) && 'overflow-hidden',
+              (!isCanvasElement(frame.html) || imageShown) && 'overflow-hidden',
               /* the white a design without a background sits on, one screen
                  pixel in from the edge: painted to the edge, it showed past the
                  scaled iframe's antialiased edge as a light seam */
@@ -2232,6 +2636,7 @@ export const FrameView = memo(function FrameView({
                 !editing &&
                 !panMode &&
                 !pathEdit &&
+                !cropEdit &&
                 tool === 'select' &&
                 e.button === 0 &&
                 e.isPrimary &&
@@ -2292,6 +2697,7 @@ export const FrameView = memo(function FrameView({
               if (
                 editing ||
                 pathEdit ||
+                cropEdit ||
                 dragging ||
                 elementMove.moving ||
                 resizing ||
@@ -2309,6 +2715,23 @@ export const FrameView = memo(function FrameView({
               leaveHover()
             }}
           >
+            {imageShown && (
+              /* a resized image drawn here while its own document waits: the same
+                 picture in the same box, laid out by the surface at once */
+              <img
+                src={imageShown.src}
+                alt=""
+                draggable={false}
+                className="pointer-events-none absolute block max-w-none"
+                style={{
+                  ...imageShown.style,
+                  ...imageBoxStyle(imageShown.box),
+                  ...(imageShown.box.fit
+                    ? { objectFit: imageShown.box.fit as React.CSSProperties['objectFit'] }
+                    : null),
+                }}
+              />
+            )}
             {/* always there, so the iframe never moves in the DOM (that reloads
                 it): it carries the iframe out by the bleed margin */}
             <div
@@ -2336,6 +2759,7 @@ export const FrameView = memo(function FrameView({
                 style={{
                   width: frame.width + 2 * bleed,
                   height: frame.height + 2 * bleed,
+                  ...(imageShown ? { opacity: 0 } : null),
                   /* while editing, the document takes the pointer back */
                   ...(bleed ? { pointerEvents: editing ? 'auto' : 'none' } : null),
                   ...(FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY
@@ -2361,7 +2785,7 @@ export const FrameView = memo(function FrameView({
             {/* shield keeps pointer events on the canvas, not the iframe;
             lifted while editing so clicks land in the editable document,
             but not under a file drag, whose drop belongs to the canvas */}
-            {(!editing || panMode || fileDragging || tool !== 'select') && <div className="absolute inset-0" />}
+            {(!editing || panMode || fileDragging || !editsText) && <div className="absolute inset-0" />}
           </div>
           {/* everything drawn over the frame rather than in it: selection ring,
               element outlines, grips, comments and the text formatting bar. While
@@ -2377,7 +2801,7 @@ export const FrameView = memo(function FrameView({
               grid it runs down the middle of the edge's line */}
             {/* a picked element inside the frame is the selection: the frame
               keeps no ring of its own then, as its grips go too */}
-            {selected && (!wantedSel || shellPicked) && !pathEdit && !stream && !shapeMoving && (
+            {selected && (!wantedSel || shellPicked) && !pathEdit && !cropEdit && !stream && !shapeMoving && (
               <div
                 data-frame-selection=""
                 className="pointer-events-none absolute inset-0 outline-solid outline-brand"
@@ -2414,10 +2838,12 @@ export const FrameView = memo(function FrameView({
                 />
               )}
               {hover &&
+                hoverRect &&
                 !linkHovered &&
                 !hoverOnSelected &&
                 !editing &&
                 !pathEdit &&
+                !cropEdit &&
                 !dragging &&
                 !elementMove.moving &&
                 !resizing && (
@@ -2432,10 +2858,10 @@ export const FrameView = memo(function FrameView({
                         data-hover-wash=""
                         className="absolute bg-[rgba(60,130,246,0.06)]"
                         style={{
-                          left: hover.rect.x,
-                          top: hover.rect.y,
-                          width: hover.rect.width,
-                          height: hover.rect.height,
+                          left: hoverRect.x,
+                          top: hoverRect.y,
+                          width: hoverRect.width,
+                          height: hoverRect.height,
                         }}
                       />
                     </div>
@@ -2443,16 +2869,16 @@ export const FrameView = memo(function FrameView({
                       data-hover-outline=""
                       className="pointer-events-none absolute z-[4] shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]"
                       style={{
-                        left: hover.rect.x,
-                        top: hover.rect.y,
-                        width: hover.rect.width,
-                        height: hover.rect.height,
+                        left: hoverRect.x,
+                        top: hoverRect.y,
+                        width: hoverRect.width,
+                        height: hoverRect.height,
                       }}
                     >
                       <span
                         className={cn(
                           'absolute top-0 left-0 whitespace-nowrap bg-[#3c82f6] px-1.5 py-[3px] text-[10px] font-bold leading-none text-white [font-family:ui-monospace,monospace]',
-                          hover.rect.y < 18
+                          hoverRect.y < 18
                             ? 'origin-top-left rounded-[0_0_4px_0] [transform:translateY(0)_scale(min(calc(1/var(--zoom,1)),2.4))]'
                             : 'origin-bottom-left rounded-[4px_4px_4px_0] [transform:translateY(-100%)_scale(min(calc(1/var(--zoom,1)),2.4))]',
                         )}
@@ -2468,6 +2894,7 @@ export const FrameView = memo(function FrameView({
                 selected &&
                 !editing &&
                 !pathEdit &&
+                !cropEdit &&
                 !dragging &&
                 !elementMove.moving && (
                   <div
@@ -2495,6 +2922,7 @@ export const FrameView = memo(function FrameView({
               {selected &&
                 !editing &&
                 !pathEdit &&
+                !cropEdit &&
                 !dragging &&
                 !elementMove.moving &&
                 picked
@@ -2666,6 +3094,7 @@ export const FrameView = memo(function FrameView({
               !shellLocked &&
               !readOnly &&
               !pathEdit &&
+              !cropEdit &&
               !editing && (
                 <FrameResizeHandles
                   rotation={frame.rotation ?? 0}
@@ -2675,6 +3104,7 @@ export const FrameView = memo(function FrameView({
               )}
             {elementMove.preview}
             {pathEdit && <PathEditor frame={frame} initial={pathEdit} onClose={closePathEdit} />}
+            {cropEdit && <ImageCropEditor frame={frame} initial={cropEdit} onClose={closeCropEdit} />}
           </div>
         </div>
       </ContextMenuTrigger>

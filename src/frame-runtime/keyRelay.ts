@@ -1,4 +1,4 @@
-import { CANVAS_MOD_CHORDS } from '../lib/keys'
+import { CANVAS_MOD_CHORDS, pressedKey } from '../lib/keys'
 import {
   apply,
   elementMatches,
@@ -37,7 +37,9 @@ type PressedKey = Record<KeyField, unknown> & {
 }
 
 function relayKey(ev: KeyboardEvent): void {
-  if (!runtimePort) return
+  /* the runtime's port is handed to a playing screen too, for its mouse's
+     side buttons: the player takes its keys from its own window and `rosco:proto-key` */
+  if (!runtimePort || protoOn) return
   if (!isTrusted(ev)) return
   const read = {} as Record<KeyField, unknown>
   /* indexed, not for…of: the array iterator is the design's to patch */
@@ -45,8 +47,8 @@ function relayKey(ev: KeyboardEvent): void {
   const k = read as PressedKey
   /* ⌘1…⌘9 switch the desktop shell's tabs and ⌘, opens Settings
      (desktop.ts), so they travel from text being edited and a field too:
-     nothing in here types with them. The prototype player hands its
-     screens no port, so a playing prototype keeps them (it is modal) */
+     nothing in here types with them. A playing prototype keeps them
+     (it is modal) */
   const tabChord = (k.metaKey || k.ctrlKey) && !k.altKey && !k.shiftKey && /^(Digit[1-9]|Comma)$/.test(String(k.code))
   /* the shell is about to leave this canvas: text typed in the last
      400ms goes first, down the key's own port so it arrives ahead of it */
@@ -55,7 +57,7 @@ function relayKey(ev: KeyboardEvent): void {
     sendToEditor({ event: 'edited', html: serialize() })
   }
   if (!tabChord) {
-    if (editing || protoOn) return
+    if (editing) return
     const t = apply(readTarget, ev, []) as EventTarget | null
     if (t && apply(readNodeType, t, []) === 1) {
       if (apply(elementMatches, t, ['input, textarea, select'])) return
@@ -64,7 +66,8 @@ function relayKey(ev: KeyboardEvent): void {
   }
   const type = apply(readType, ev, []) as string
   const mod = (k.metaKey || k.ctrlKey) && !k.altKey
-  const letter = String(k.key).toLowerCase()
+  /* the Latin key on any layout, as the page reads it (keys.ts) */
+  const letter = pressedKey({ key: String(k.key), code: String(k.code) })
   /* ⌘C / ⌘X stay this document's: the page cannot see text selected in
      here, and would take the chord for its own selection instead */
   if (mod && !k.shiftKey && (letter === 'c' || letter === 'x')) return

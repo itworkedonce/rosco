@@ -13,7 +13,7 @@ import {
 } from './channel'
 import { isLocked, styleTarget } from './dom'
 import { layerPlacement, moveTarget, placementOrigin } from './drop'
-import { activate, activeEl, candidate, deactivate, editing, editsSent, selectAllIn, setEdit } from './edit'
+import { activate, activeEl, candidate, deactivate, editing, editsSent, placeCaret, selectAllIn, setEdit } from './edit'
 import { designRect, elementGeometry, ownRotation, renderedBox, sizable } from './geometry'
 import {
   contextHit,
@@ -26,8 +26,9 @@ import {
   moveHit,
   probe,
   probeTarget,
+  textHoverProbe,
 } from './hit'
-import { replaceImage, type ImageFill } from './images'
+import { imageCropTarget, replaceImage, setCropEditing, type ImageCropQuery, type ImageFill } from './images'
 import { inspect, rootFill } from './inspect'
 import { render } from './morph'
 import { editGeometry, type GeometryCommand } from './move'
@@ -82,10 +83,13 @@ interface Command {
   cursor?: unknown
   name?: unknown
   elementId?: unknown
+  kind?: unknown
   hidden?: unknown
   locked?: unknown
   grouped?: unknown
   standalone?: unknown
+  caret?: unknown
+  text?: unknown
   target?: DropTarget | null
   at?: Rect | null
 }
@@ -502,7 +506,9 @@ function handle(d: Command, ev: MessageEvent): void {
       const dblEl = candidate(document.elementFromPoint(viewX(d.x), viewX(d.y)))
       if (dblEl) {
         activate(dblEl, d.x, d.y, true)
-        selectAllIn(dblEl)
+        /* the Text tool's click puts the caret where it landed; a double-click selects the whole text */
+        if (d.caret) placeCaret(d.x, d.y)
+        else selectAllIn(dblEl)
       }
     }
   }
@@ -542,11 +548,21 @@ function handle(d: Command, ev: MessageEvent): void {
     setPathEditing((d.selector || null) as string | null)
     parent.postMessage({ type: 'rosco:path-editing-result', reqId: d.reqId }, '*')
   }
+  if (d.type === 'rosco:image-crop-target') {
+    const query: ImageCropQuery =
+      typeof d.selector === 'string' && d.selector ? { selector: d.selector } : { x: d.x, y: d.y }
+    answer('rosco:image-crop-target-result', d.reqId, { hit: imageCropTarget(query) })
+  }
+  if (d.type === 'rosco:crop-editing') {
+    setCropEditing((d.selector || null) as string | null, d.kind === 'background' ? 'background' : 'img')
+    answer('rosco:crop-editing-result', d.reqId, {})
+  }
   if (d.type === 'rosco:drawing-moving') {
     setMovingDrawing((d.selector || null) as string | null)
     parent.postMessage({ type: 'rosco:drawing-moving-result', reqId: d.reqId }, '*')
   }
-  if (d.type === 'rosco:hover') answer('rosco:hover-result', d.reqId, { hit: hoverProbe(d.x, d.y, d.selected) })
+  if (d.type === 'rosco:hover')
+    answer('rosco:hover-result', d.reqId, { hit: d.text ? textHoverProbe(d.x, d.y) : hoverProbe(d.x, d.y, d.selected) })
   if (d.type === 'rosco:measure') {
     answer('rosco:measure-result', d.reqId, { measure: measure(d.selector, d.x, d.y, d.selected) })
   }

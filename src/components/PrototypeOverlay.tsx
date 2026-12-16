@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ComponentType, type PointerEvent as 
 import type { Frame } from '../../shared/types'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { DEFAULT_PROTO_DURATION, targetsFrame, type Interaction } from '../../shared/prototype'
+import { screenPx } from '../lib/layoutZoom'
 import { useStore } from '../lib/store'
 import { usePageCanvas } from '../lib/pages'
 import { inspectElement, onFrameChange, scanHotspots, type ScannedHotspot } from '../lib/frameBridge'
@@ -256,7 +257,6 @@ function describe(i: Interaction): LinkLabel | null {
 function ConnectHandle({ frame, selector, frames }: { frame: Frame; selector: string; frames: Frame[] }) {
   const [rect, setRect] = useState<Rect | null>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; over: Frame | null } | null>(null)
-  const zoom = useStore((s) => s.viewport.zoom)
   const t = useT()
 
   useEffect(() => {
@@ -319,7 +319,6 @@ function ConnectHandle({ frame, selector, frames }: { frame: Frame; selector: st
       useStore.getState().pushNotice(translate('panels.protoLinked', { name: target.name }))
   }
 
-  const size = 14 / zoom
   return (
     <>
       {drag && (
@@ -337,21 +336,27 @@ function ConnectHandle({ frame, selector, frames }: { frame: Frame; selector: st
               fill="currentColor"
               fillOpacity={0.06}
               stroke="currentColor"
-              strokeWidth={2 / zoom}
+              style={{ strokeWidth: screenPx(2) }}
             />
           )}
           <path
             d={connector(box, { x: drag.x, y: drag.y, width: 0, height: 0 })}
             fill="none"
             stroke="currentColor"
-            strokeWidth={2 / zoom}
-            strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+            style={{ strokeWidth: screenPx(2), strokeDasharray: `${screenPx(6)} ${screenPx(4)}` }}
           />
         </svg>
       )}
       <div
         className="absolute z-[8] cursor-crosshair rounded-full border-2 border-white bg-brand"
-        style={{ left: hx - size / 2, top: hy - size / 2, width: size, height: size, borderWidth: 2 / zoom }}
+        style={{
+          left: hx,
+          top: hy,
+          width: screenPx(14),
+          height: screenPx(14),
+          borderWidth: screenPx(2),
+          transform: 'translate(-50%, -50%)',
+        }}
         title={t('panels.protoHandle')}
         aria-label={t('panels.protoHandle')}
         data-proto-handle=""

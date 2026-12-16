@@ -1,16 +1,18 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { build as esbuild } from 'esbuild'
 import express from 'express'
 import { nanoid } from 'nanoid'
 import { WebSocket, WebSocketServer } from 'ws'
 import { flushBinaryToDisk, suggestTokenHints, toTokenDeltaSummary } from '../packages/design-engine/src/index.ts'
-import type {
-  BatchPatchOperation,
-  ComputedBoundsResult,
-  DomPatchOp,
-  RoscoRuntimeInfo,
+import {
+  MAX_SCREENSHOT_DELAY_MS,
+  type BatchPatchOperation,
+  type ComputedBoundsResult,
+  type DomPatchOp,
+  type RoscoRuntimeInfo,
 } from '../packages/local-contracts/src/index.ts'
 import { withWireComponents } from '../shared/components.ts'
 import { FRAME_COMMENT_SELECTOR } from '../shared/comments.ts'
@@ -45,6 +47,13 @@ import {
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
 import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
+import {
+  buildLivePreviewCss,
+  computeRoscoUiSyncStatus,
+  parseCanvasTokens,
+  revertLastRoscoUiSync,
+  syncCanvasToRoscoApp,
+} from './roscoUiSync.ts'
 import { UiThemeWatcher } from './uiThemeStore.ts'
 import { renderPageWithBrowser } from './webImporter.ts'
 import { FontStoreError, fontMimeFromFilename, fontsAssetsDir } from './fontStore.ts'
@@ -204,6 +213,13 @@ function broadcast(canvasId: string, msg: ServerMessage, exceptClientId?: string
 
 const app = express()
 app.use(express.json({ limit: '25mb' }))
+app.use((_req, res, next) => {
+  if (shuttingDown) {
+    res.set('Connection', 'close').set('Retry-After', '1').status(503).json({ error: 'the server is restarting' })
+    return
+  }
+  next()
+})
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, workspaceId: 'default' })
@@ -1794,6 +1810,94 @@ app.delete('/api/ui-theme', (_req, res) => {
   })
 })
 
+/* ---- Rosco UI Self-Design Live Preview & Source Sync ---- */
+
+const ROSCO_APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+app.get('/api/rosco-ui-sync/status', (req, res) => {
+  const theme = typeof req.query.theme === 'string' && req.query.theme.trim() ? req.query.theme.trim() : 'default'
+  const previewState = uiThemeWatcher.getState()
+  const status = computeRoscoUiSyncStatus({
+    workspaceRoot: localStore.getWorkspaceRoot(),
+    appRoot: ROSCO_APP_ROOT,
+    previewCss: previewState.css,
+    theme,
+  })
+  res.json(status)
+})
+
+app.post('/api/rosco-ui-sync/preview', async (req, res) => {
+  const enabled = Boolean(req.body?.enabled)
+  const theme = typeof req.body?.theme === 'string' && req.body.theme.trim() ? req.body.theme.trim() : 'default'
+  try {
+    if (!enabled) {
+      const state = uiThemeWatcher.reset()
+      broadcast(DEFAULT_CANVAS_ID, {
+        type: 'ui-theme:updated',
+        css: state.css,
+        exists: state.exists,
+        updatedAt: state.updatedAt,
+      })
+      res.json({ ok: true, previewActive: false, updatedAt: state.updatedAt })
+      return
+    }
+    const workspaceRoot = localStore.getWorkspaceRoot()
+    const tokensPath = path.join(workspaceRoot, 'design-system', 'tokens.css')
+    const tokensCssRaw = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : ''
+    const { tokens } = parseCanvasTokens(tokensCssRaw, theme)
+    const css = buildLivePreviewCss(tokens, theme)
+    const state = await uiThemeWatcher.write(css)
+    broadcast(DEFAULT_CANVAS_ID, {
+      type: 'ui-theme:updated',
+      css: state.css,
+      exists: state.exists,
+      updatedAt: state.updatedAt,
+    })
+    res.json({
+      ok: true,
+      previewActive: state.exists,
+      theme,
+      tokenCount: tokens.size,
+      updatedAt: state.updatedAt,
+    })
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to toggle live preview.' })
+  }
+})
+
+app.post('/api/rosco-ui-sync/sync', async (req, res) => {
+  const theme = typeof req.body?.theme === 'string' && req.body.theme.trim() ? req.body.theme.trim() : 'default'
+  const clearPreview = req.body?.clearPreview !== false
+  try {
+    const result = await syncCanvasToRoscoApp({
+      workspaceRoot: localStore.getWorkspaceRoot(),
+      appRoot: ROSCO_APP_ROOT,
+      theme,
+    })
+    if (clearPreview && uiThemeWatcher.getState().exists) {
+      const state = uiThemeWatcher.reset()
+      broadcast(DEFAULT_CANVAS_ID, {
+        type: 'ui-theme:updated',
+        css: state.css,
+        exists: state.exists,
+        updatedAt: state.updatedAt,
+      })
+    }
+    res.json(result)
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to sync canvas to app.' })
+  }
+})
+
+app.post('/api/rosco-ui-sync/revert', async (_req, res) => {
+  try {
+    const result = await revertLastRoscoUiSync(ROSCO_APP_ROOT)
+    res.json(result)
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to revert last sync.' })
+  }
+})
+
 /* ---- Copilot Relay (explicit user-configured provider endpoints) ---- */
 
 app.post('/api/copilot/ping', async (req, res) => {
@@ -2204,8 +2308,60 @@ function normalizeMcpCallArgs(toolName: string, rawArgs: unknown): Record<string
     args.artifactId = args.id
     delete args.id
   }
+  if (toolName === 'capture_screenshot' && args.delayMs === undefined && args.delay_ms !== undefined) {
+    args.delayMs = args.delay_ms
+    delete args.delay_ms
+  }
   return args
 }
+
+app.post('/api/mcp/capture-screenshot', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {}
+  const artifactId =
+    typeof body.artifactId === 'string' && body.artifactId.trim()
+      ? body.artifactId.trim()
+      : typeof body.id === 'string' && body.id.trim()
+        ? body.id.trim()
+        : ''
+  if (!artifactId) {
+    res.status(400).json({ ok: false, error: 'artifactId must be a non-empty string.' })
+    return
+  }
+
+  const rawDelay = body.delayMs !== undefined ? body.delayMs : body.delay_ms
+  if (
+    rawDelay !== undefined &&
+    (typeof rawDelay !== 'number' || !Number.isFinite(rawDelay) || rawDelay < 0 || rawDelay > MAX_SCREENSHOT_DELAY_MS)
+  ) {
+    res
+      .status(400)
+      .json({ ok: false, error: `delayMs must be a finite number between 0 and ${MAX_SCREENSHOT_DELAY_MS}.` })
+    return
+  }
+
+  const width = typeof body.width === 'number' && Number.isFinite(body.width) ? body.width : undefined
+  const height = typeof body.height === 'number' && Number.isFinite(body.height) ? body.height : undefined
+  const fullPage = typeof body.fullPage === 'boolean' ? body.fullPage : undefined
+  const selector = typeof body.selector === 'string' && body.selector.trim() ? body.selector.trim() : undefined
+  const delayMs = typeof rawDelay === 'number' ? rawDelay : undefined
+
+  try {
+    const bridge = await getMcpBridge()
+    const result = await bridge.captureScreenshot(artifactId, {
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(fullPage !== undefined ? { fullPage } : {}),
+      ...(selector !== undefined ? { selector } : {}),
+      ...(delayMs !== undefined ? { delayMs } : {}),
+    })
+    res.json({ ok: true, ...result })
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Screenshot capture failed.',
+    })
+  }
+})
 
 app.post('/api/mcp/call', async (req, res) => {
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {}
@@ -3337,6 +3493,7 @@ app.get('/_preview/assets/:filename', serveWorkspaceAsset)
 
 if (env.NODE_ENV === 'production') {
   const dist = path.join(env.WORKSPACE_ROOT, 'dist')
+  app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }))
   app.use(express.static(dist))
   app.get('/assets/{*splat}', (_req, res) => res.sendStatus(404))
   app.get('/{*splat}', (_req, res) => res.sendFile('index.html', { root: dist }))
@@ -3606,23 +3763,34 @@ const unsubWorkspaceChange = localStore.onWorkspaceChange((nextRoot) => {
   })
 })
 
+const SHUTDOWN_TIMEOUT_MS = 3000
 let shuttingDown = false
-function shutdown(): void {
+async function shutdown(): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
+  const timer = setTimeout(() => {
+    localStore.close()
+    cleanupRuntimeFile()
+    process.exit(0)
+  }, SHUTDOWN_TIMEOUT_MS)
+  timer.unref()
+
   unsubStoreBroadcast()
   unsubWorkspaceChange()
+  try {
+    await localStore.flushPendingWrites(2000)
+  } catch (err) {
+    console.error('[shutdown] failed to flush pending writes', err)
+  }
   sessionManager.close()
   pluginHost.close()
   uiThemeWatcher.close()
   if (headlessBoundsBridge) {
-    void headlessBoundsBridge.close().catch(() => {})
+    await headlessBoundsBridge.close().catch(() => {})
     headlessBoundsBridge = null
   }
   localStore.close()
   cleanupRuntimeFile()
-  const timer = setTimeout(() => process.exit(0), 1500)
-  timer.unref()
   wss.close(() => {
     server.close(() => {
       process.exit(0)
@@ -3631,8 +3799,12 @@ function shutdown(): void {
 }
 
 process.once('exit', cleanupRuntimeFile)
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+process.on('SIGINT', () => {
+  void shutdown()
+})
+process.on('SIGTERM', () => {
+  void shutdown()
+})
 
 server.listen({ port: env.PORT, host: env.HOST }, () => {
   const addr = server.address()

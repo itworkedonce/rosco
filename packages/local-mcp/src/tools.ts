@@ -1,6 +1,7 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   LOCAL_MCP_TOOLS,
+  MAX_SCREENSHOT_DELAY_MS,
   type BatchPatchOperation,
   type DomPatchOp,
   type LocalMcpToolName,
@@ -804,6 +805,12 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           type: 'string',
           description: 'Optional CSS selector to capture a specific element instead of the page.',
         },
+        delayMs: {
+          type: 'number',
+          minimum: 0,
+          maximum: MAX_SCREENSHOT_DELAY_MS,
+          description: `Optional delay in milliseconds (0-${MAX_SCREENSHOT_DELAY_MS}, default 0) to wait after fonts and layout settle before capturing.`,
+        },
       },
       required: ['artifactId'],
       additionalProperties: false,
@@ -814,12 +821,17 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
       const height = optionalNumber(args, 'height')
       const fullPage = optionalBoolean(args, 'fullPage')
       const selector = optionalString(args, 'selector')
+      const delayMs = optionalNumber(args, 'delayMs')
+      if (delayMs !== undefined && (delayMs < 0 || delayMs > MAX_SCREENSHOT_DELAY_MS)) {
+        throw new Error(`Parameter "delayMs" must be between 0 and ${MAX_SCREENSHOT_DELAY_MS}.`)
+      }
 
       const result = await bridge.captureScreenshot(artifactId, {
         ...(width !== undefined ? { width } : {}),
         ...(height !== undefined ? { height } : {}),
         ...(fullPage !== undefined ? { fullPage } : {}),
         ...(selector !== undefined ? { selector } : {}),
+        ...(delayMs !== undefined ? { delayMs } : {}),
       })
 
       return {
@@ -838,6 +850,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
                 width: result.width,
                 height: result.height,
                 byteLength: result.byteLength,
+                ...(delayMs !== undefined || result.delayMs > 0 ? { delayMs: result.delayMs } : {}),
               },
               null,
               2,

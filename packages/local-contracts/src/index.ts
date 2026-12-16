@@ -204,3 +204,21 @@ export const LOCAL_MCP_TOOLS = [
 ] as const
 
 export type LocalMcpToolName = (typeof LOCAL_MCP_TOOLS)[number]
+
+export const DEFAULT_SCREENSHOT_DELAY_MS = 0
+export const MAX_SCREENSHOT_DELAY_MS = 10_000
+
+export interface CaptureScreenshotOptions {
+  width?: number
+  height?: number
+  fullPage?: boolean
+  selector?: string
+  delayMs?: number
+}
+
+export function clampScreenshotDelayMs(delayMs?: number): number {
+  if (typeof delayMs !== 'number' || !Number.isFinite(delayMs)) {
+    return DEFAULT_SCREENSHOT_DELAY_MS
+  }
+  return Math.min(MAX_SCREENSHOT_DELAY_MS, Math.max(0, Math.round(delayMs)))
+}

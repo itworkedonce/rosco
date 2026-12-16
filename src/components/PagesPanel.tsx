@@ -7,7 +7,8 @@ import { savePages, duplicatePage, moveFramesToPage } from '../lib/pageEdits'
 import { copyPageLink } from '../lib/pageUrl'
 import { ApiError } from '../lib/api'
 import { Button } from './ui/button'
-import { PageIcon, PlusIcon } from './ui/icons'
+import { PageIcon, PlusIcon, SearchIcon } from './ui/icons'
+import { Tooltip } from './ui/tooltip'
 import { cn } from '../lib/utils'
 import {
   clampPagesPx,
@@ -28,7 +29,8 @@ import { useT } from '@/lib/i18n'
 export const sectionHeading = 'text-[11px] font-normal text-ink-faint'
 const sectionBtn = 'size-5 rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink'
 
-export function PagesPanel({ canvasId }: { canvasId: string }) {
+/** `onFind` opens Find in the page list's and layer tree's place (`PageFind`). */
+export function PagesPanel({ canvasId, onFind }: { canvasId: string; onFind?: () => void }) {
   const [pagesPct, setPagesPct] = usePagesPct(canvasId)
   const canvas = useStore((s) => s.canvas)
   const activePageId = useStore((s) => s.activePageId)
@@ -42,6 +44,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
      follows (the field unmounting, or being disabled while it saves) does
      not settle it a second time */
   const renameSettled = useRef(false)
+  const renameInput = useRef<HTMLInputElement>(null)
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
   const [drag, setDrag] = useState<{ id: string; targetId: string | null; after: boolean } | null>(null)
   const didDrag = useRef(false)
@@ -246,6 +249,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
                   }}
                 >
                   <input
+                    ref={renameInput}
                     autoFocus
                     aria-label={t('panels.pagesName')}
                     maxLength={100}
@@ -289,7 +293,10 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
           </ContextMenuTrigger>
           <ContextMenuContent
             onCloseAutoFocus={(e) => {
-              if (renaming === page.id) e.preventDefault()
+              if (renaming !== page.id) return
+              /* the menu held focus when the field mounted, so autoFocus missed it */
+              e.preventDefault()
+              renameInput.current?.focus()
             }}
           >
             {!readOnly && (
@@ -335,7 +342,22 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
         <span data-slot="page-section-heading" className={sectionHeading}>
           {t('panels.pagesTitle')}
         </span>
-        {!readOnly && addPage}
+        <span className="flex gap-1">
+          {onFind && (
+            <Tooltip label={t('panels.pagesFind')} side="bottom">
+              <Button
+                variant="bare"
+                size="icon-sm"
+                className={sectionBtn}
+                aria-label={t('panels.pagesFind')}
+                onClick={onFind}
+              >
+                <SearchIcon className="size-3.5" />
+              </Button>
+            </Tooltip>
+          )}
+          {!readOnly && addPage}
+        </span>
       </div>
       <div className={cn('min-h-0 overflow-y-auto px-2 pb-1', pagesPct === null && 'max-h-[30vh]')}>{list}</div>
       {showMovePicker && (

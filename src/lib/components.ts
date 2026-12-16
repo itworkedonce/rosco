@@ -18,7 +18,7 @@ import { api, type InstanceChangeInput } from './api'
 import { recordCreate, recordUpdate, recordUpdates } from './history'
 import { t } from './i18n'
 import { navigate } from './navigate'
-import { elementPath } from './layers'
+import { elementPath, readDocument } from './layers'
 import { isLayerLocked, replaceLayerHtml } from './layerEdits'
 import { useStore } from './store'
 import { clientToWorld, frameAtPoint } from './commentMove'
@@ -67,7 +67,7 @@ export function componentContextOf(html: string, selector: string, defs: WireCom
   if (!defs.length || (!html.includes(INSTANCE_ATTR) && !html.includes(COMPONENT_ATTR))) return null
   let el: Element | null
   try {
-    el = new DOMParser().parseFromString(html, 'text/html').querySelector(selector)
+    el = readDocument(html).querySelector(selector)
   } catch {
     return null
   }

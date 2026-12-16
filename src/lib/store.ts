@@ -67,6 +67,10 @@ export type ComposerSend =
 /** Who is streaming into a frame: enough to name, colour and identify them. */
 export type StreamActor = { name: string; color: string; agentKey?: string }
 
+/** A frame title or Layers frame row can carry an open Inspector to the
+ *  next frame. Surface picks, paste and undo still clear it. */
+type SelectionOptions = { keepInspector?: boolean }
+
 export interface State {
   canvas: ClientCanvas | null
   presences: Record<string, Presence>
@@ -133,13 +137,14 @@ export interface State {
    *  every frame, while the pin itself hides */
   commentDrag: { id: string; x: number; y: number } | null
   /** the element properties panel is showing — opened by a pick (a click on
-   *  the frame surface or a Layers row) unless `elementPanelClosed`, it then
+   *  the frame surface or a Layers row) unless `propertiesClosed`, it then
    *  follows whatever element is selected until it is closed. Picks go through
    *  `panelOnPick`, never a bare `setElementPanelOpen(true)` */
   elementPanelOpen: boolean
-  /** the person closed the element panel: picks no longer open it until they
+  /** the person closed the properties slot (the element panel or the frame
+   *  Inspector): picks and frame-name clicks no longer open either until they
    *  open it again from the rail. Per browser, so it sticks across visits */
-  elementPanelClosed: boolean
+  propertiesClosed: boolean
   /** the Layers rail is showing (desktop); the choice sticks across visits */
   layersOpen: boolean
   /** which face the Layers panel shows: the layer tree, or the design tokens */
@@ -214,6 +219,8 @@ export interface State {
   setPages(pages: import('../../shared/types').CanvasPageInfo[], canvasId?: string): void
   /** paint one page locally (this client's own edit, before or after its save) */
   setPageBackgroundLocal(pageId: string, background: string | null): void
+  pageBackgroundPreview: { canvasId: string; pageId: string; color: string } | null
+  setPageBackgroundPreview(preview: State['pageBackgroundPreview']): void
   /** `loadedPageIds`: the pages whose frames carry their HTML (every other
    *  page is stale). Left out, a new canvas counts as whole and the same canvas
    *  keeps the pages it had. A frame without `html` keeps the copy here, or ''. */
@@ -247,6 +254,9 @@ export interface State {
    *  loaded page it lands on is loaded no more until it is read again */
   upsertFrame(f: Frame | WireFrame): void
   patchFrameLocal(frameId: string, patch: Partial<Frame>): void
+  /** several frames patched (keyed by id) and, when given, the snap guides set, in one store
+   *  update: a drag step moves its whole group without every subscriber checking once per frame */
+  patchFramesLocal(patches: Readonly<Record<string, Partial<Frame>>>, snapGuides?: SnapGuide[]): void
   removeFrame(frameId: string): void
   renameCanvasLocal(name: string): void
   /** upsert (doc set) or remove (doc null) a style guide on the open canvas */
@@ -326,11 +336,11 @@ export interface State {
   requestComposerFocus(): void
   setComposerDraft(canvasId: string, text: string): void
   setComposerSend(send: ComposerSend | null): void
-  select(id: string | null): void
+  select(id: string | null, opts?: SelectionOptions): void
   /** ⇧-click: add the frame to the selection, or drop it if already in */
-  toggleSelect(id: string): void
+  toggleSelect(id: string, opts?: SelectionOptions): void
   /** marquee: replace the selection with these frames */
-  selectMany(ids: string[]): void
+  selectMany(ids: string[], opts?: SelectionOptions): void
   /** picks a tool the caller's role allows; drawing needs edit, the
    *  Comment tool needs comment — anything else is ignored */
   setTool(tool: Tool): void
@@ -341,6 +351,9 @@ export interface State {
   setFloatingPromptPreview(v: boolean): void
   setFileDragging(v: boolean): void
   setInspectorOpen(v: boolean): void
+  /** a click on a frame's name: the Inspector opens unless the person closed
+   *  the properties slot (`propertiesClosed`) */
+  showInspector(): void
   setPagePanelOpen(v: boolean): void
   openCtxMenu(menu: { frameId: string; deferPanel: boolean }): void
   closeCtxMenu(): void
@@ -359,10 +372,13 @@ export interface State {
    *  the primary (⌘A inside a frame, a keyboard walk of the tree) */
   pickElements(frameId: string, selectors: string[]): void
   setElementPanelOpen(v: boolean): void
-  /** the person closed the element panel: it stays closed across picks */
-  closeElementPanel(): void
+  /** the person closed the properties slot: it stays closed across picks */
+  closeProperties(): void
   /** the person opened the element panel again: picks open it once more */
   openElementPanel(): void
+  /** the rail's button with a frame and no element picked: the Inspector
+   *  opens and clicks open the slot again */
+  openInspector(): void
   setLayersOpen(v: boolean): void
   setLayersTab(tab: 'layers' | 'components' | 'tokens'): void
   toggleUiHidden(): void
@@ -381,7 +397,8 @@ export interface State {
 }
 
 const LAYERS_OPEN_KEY = 'rosco:layers-open'
-const ELEMENT_PANEL_CLOSED_KEY = 'rosco:element-panel-closed'
+/* the key predates the Inspector sharing the flag: kept so a closed panel stays closed */
+const PROPERTIES_CLOSED_KEY = 'rosco:element-panel-closed'
 const RULERS_KEY = 'rosco:rulers'
 /* longer than the slowest real export (Canva: render + verify, ~3 min) */
 const BUSY_NOTICE_MAX_MS = 5 * 60_000
@@ -435,6 +452,7 @@ export const useStore = create<State>((set, get) => ({
   canvas: null,
   activePageId: null,
   stalePages: {},
+  pageBackgroundPreview: null,
   presences: {},
   cursors: {},
   peerViewports: {},
@@ -467,7 +485,7 @@ export const useStore = create<State>((set, get) => ({
   hoveredLayer: null,
   commentDrag: null,
   elementPanelOpen: false,
-  elementPanelClosed: readFlag(ELEMENT_PANEL_CLOSED_KEY, false),
+  propertiesClosed: readFlag(PROPERTIES_CLOSED_KEY, false),
   layersOpen: readFlag(LAYERS_OPEN_KEY, true),
   layersTab: 'layers',
   uiHidden: false,
@@ -613,6 +631,7 @@ export const useStore = create<State>((set, get) => ({
       })
       return { canvas: { ...s.canvas, pages } }
     }),
+  setPageBackgroundPreview: (pageBackgroundPreview) => set({ pageBackgroundPreview }),
   setPages: (pages, canvasId) =>
     set((s) => {
       if (!s.canvas || (canvasId !== undefined && s.canvas.id !== canvasId)) return {}
@@ -760,12 +779,23 @@ export const useStore = create<State>((set, get) => ({
           : {}),
       }
     }),
-  patchFrameLocal: (frameId, patch) =>
+  patchFrameLocal: (frameId, patch) => get().patchFramesLocal({ [frameId]: patch }),
+  patchFramesLocal: (patches, snapGuides) =>
     set((s) => {
-      if (!s.canvas) return {}
-      const local = asSource(patch, s.canvas.components)
-      const frames = s.canvas.frames.map((f) => (f.id === frameId ? { ...f, ...local } : f))
-      return { canvas: { ...s.canvas, frames: 'z' in patch ? sortByStack(frames) : frames } }
+      /* no guides before and none now keeps the array, so the guide layer does not render again */
+      const guides = snapGuides && (snapGuides.length || s.snapGuides.length) ? { snapGuides } : {}
+      const { canvas } = s
+      if (!canvas) return guides
+      const locals = new Map<string, Partial<Frame>>()
+      for (const [frameId, patch] of Object.entries(patches)) {
+        locals.set(frameId, asSource(patch, canvas.components))
+      }
+      const frames = canvas.frames.map((f) => {
+        const local = locals.get(f.id)
+        return local ? { ...f, ...local } : f
+      })
+      const restack = Object.values(patches).some((patch) => 'z' in patch)
+      return { canvas: { ...canvas, frames: restack ? sortByStack(frames) : frames }, ...guides }
     }),
   removeFrame: (frameId) =>
     set((s) => {
@@ -897,40 +927,19 @@ export const useStore = create<State>((set, get) => ({
   /* selecting a different frame (or deselecting) closes the Inspector — the
      panel must not follow surface clicks, paste, or undo onto another frame.
      Re-selecting the same frame keeps an open panel open. */
-  select: (selectedId) => {
-    const state = get()
-    if (state.floatingPromptOpen) return
-    const frame = state.canvas?.frames.find((f) => f.id === selectedId)
-    if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
-    set((s) => {
-      if (s.floatingPromptOpen) return s
-      const selectedIds = selectedId ? [selectedId] : []
-      return s.selectedId === selectedId
-        ? { selectedId, selectedIds }
-        : { selectedId, selectedIds, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
-    })
-  },
-  toggleSelect: (id) =>
+  select: (id, opts) => get().selectMany(id ? [id] : [], opts),
+  toggleSelect: (id, opts) =>
     set((s) => {
       if (s.floatingPromptOpen) return s
       const selectedIds = s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id]
-      const selectedId = selectedIds[selectedIds.length - 1] ?? null
-      return selectedId === s.selectedId
-        ? { selectedIds }
-        : { selectedIds, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
+      return frameSelection(s, selectedIds, opts)
     }),
-  selectMany: (ids) => {
+  selectMany: (ids, opts) => {
     const state = get()
     if (state.floatingPromptOpen) return
     const frame = state.canvas?.frames.find((f) => f.id === ids[ids.length - 1])
     if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
-    set((s) => {
-      if (s.floatingPromptOpen) return s
-      const selectedId = ids[ids.length - 1] ?? null
-      return selectedId === s.selectedId
-        ? { selectedIds: ids }
-        : { selectedIds: ids, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
-    })
+    set((s) => (s.floatingPromptOpen ? s : frameSelection(s, ids, opts)))
   },
   setTool: (tool) => set((s) => (toolAllowed(tool, roleOf(s)) ? { tool } : {})),
   setRole: (role) =>
@@ -949,6 +958,7 @@ export const useStore = create<State>((set, get) => ({
   setFloatingPromptPreview: (floatingPromptPreview) => set({ floatingPromptPreview }),
   setFileDragging: (fileDragging) => set({ fileDragging }),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+  showInspector: () => set((s) => (s.propertiesClosed || s.inspectorOpen ? s : { inspectorOpen: true })),
   setPagePanelOpen: (pagePanelOpen) => set({ pagePanelOpen }),
   openCtxMenu: (ctxMenu) => set({ ctxMenu }),
   closeCtxMenu: () => set({ ctxMenu: null }),
@@ -980,7 +990,7 @@ export const useStore = create<State>((set, get) => ({
           : s
       const same = s.selectedElement?.frameId === el.frameId && s.selectedElement?.selector === el.selector
       const collapse = only && pickedSelectors(s).length > 1
-      if (same && (s.elementPanelOpen || s.elementPanelClosed) && !collapse) return s
+      if (same && (s.elementPanelOpen || s.propertiesClosed) && !collapse) return s
       return same && !collapse
         ? { elementPanelOpen: true }
         : { selectedElement: el, selectedElements: [el.selector], ...panelOnPick(s) }
@@ -1016,14 +1026,19 @@ export const useStore = create<State>((set, get) => ({
     )
   },
   setElementPanelOpen: (elementPanelOpen) => set({ elementPanelOpen }),
-  /* closing the panel empties the slot: the frame Inspector it covered goes too */
-  closeElementPanel: () => {
-    writeFlag(ELEMENT_PANEL_CLOSED_KEY, true)
-    set({ elementPanelOpen: false, elementPanelClosed: true, inspectorOpen: false })
+  /* closing either panel empties the slot: the element panel and the frame
+     Inspector it covered both go, and stay shut until the rail opens one */
+  closeProperties: () => {
+    writeFlag(PROPERTIES_CLOSED_KEY, true)
+    set({ elementPanelOpen: false, propertiesClosed: true, inspectorOpen: false })
   },
   openElementPanel: () => {
-    writeFlag(ELEMENT_PANEL_CLOSED_KEY, false)
-    set({ elementPanelOpen: true, elementPanelClosed: false })
+    writeFlag(PROPERTIES_CLOSED_KEY, false)
+    set({ elementPanelOpen: true, propertiesClosed: false })
+  },
+  openInspector: () => {
+    writeFlag(PROPERTIES_CLOSED_KEY, false)
+    set({ inspectorOpen: true, propertiesClosed: false })
   },
   setLayersOpen: (layersOpen) => {
     writeFlag(LAYERS_OPEN_KEY, layersOpen)
@@ -1093,6 +1108,18 @@ export const useStore = create<State>((set, get) => ({
   },
 }))
 
+function frameSelection(s: State, selectedIds: string[], opts?: SelectionOptions): Partial<State> {
+  const selectedId = selectedIds.at(-1) ?? null
+  if (selectedId === s.selectedId) return { selectedIds }
+  return {
+    selectedIds,
+    selectedId,
+    inspectorOpen: !!selectedId && !!opts?.keepInspector && s.inspectorOpen,
+    selectedElement: null,
+    elementPanelOpen: false,
+  }
+}
+
 /** The picked elements' selectors in `selectedElement`'s frame, the primary
  *  last; empty when nothing is picked. A path that set the primary alone
  *  leaves a stale list behind, which counts as a set of one. */
@@ -1131,7 +1158,7 @@ export function toolAllowed(tool: Tool, role: CanvasRole): boolean {
  *  person closed it, when the slot empties (a frame Inspector left showing would
  *  describe the frame while an element is picked, and hide the rail's way back). */
 function panelOnPick(s: State): Partial<State> {
-  return s.elementPanelClosed ? { elementPanelOpen: false, inspectorOpen: false } : { elementPanelOpen: true }
+  return s.propertiesClosed ? { elementPanelOpen: false, inspectorOpen: false } : { elementPanelOpen: true }
 }
 
 function withHtml(frame: Frame | WireFrame, canvas: ClientCanvas | null): Frame {

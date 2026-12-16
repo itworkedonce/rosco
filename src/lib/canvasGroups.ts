@@ -438,12 +438,17 @@ export function selectedCanvasGroup(): Frame | null {
 export function ungroupCanvasGroup(host: Frame): Promise<boolean> {
   /* tracked whole, so an undo pressed meanwhile waits for the step and
      undoes it, not the one before */
-  const run = splitGroup(host)
+  const { activePageId, selectedIds } = useStore.getState()
+  const run = splitGroup(host, activePageId, [...selectedIds])
   trackSave(run)
   return run
 }
 
-async function splitGroup(host: Frame): Promise<boolean> {
+async function splitGroup(
+  host: Frame,
+  pageAtStart: string | null,
+  selectionAtStart: readonly string[],
+): Promise<boolean> {
   const layers = buildLayerTree(host.html)[0]?.children ?? []
   const kept = layers.at(-1)
   if (!kept) return false
@@ -453,9 +458,6 @@ async function splitGroup(host: Frame): Promise<boolean> {
     notice('A turned or flipped group can’t be ungrouped on the canvas yet')
     return false
   }
-  const before = useStore.getState()
-  const pageAtStart = before.activePageId
-  const selectionAtStart = [...before.selectedIds]
   const commented = new Set(
     useStore
       .getState()

@@ -246,7 +246,9 @@ export function deleteLayers(frame: Frame, selectors: string[]): boolean {
   if (standalone && selectors.includes(standalone)) {
     store.setSelectedElement(null)
     store.setElementPanelOpen(false)
-    deleteFramesTracked([frame])
+    /* undo brings back what goes here: the frame as the store holds it, not
+       the caller's copy, which can be from before a move (a Layers row's) */
+    deleteFramesTracked([store.canvas?.frames.find((f) => f.id === frame.id) ?? frame])
     return true
   }
   const html = removeElements(frame.html, selectors)
@@ -566,7 +568,7 @@ export function dropLayers(
   return true
 }
 
-/** Finish an ⌥⇧ drag that began on `pressed`: a copy of the element lands
+/** Finish an ⌥ drag that began on `pressed`: a copy of the element lands
  *  next to, or into, the target and the original stays, one undo step. The
  *  target was found in the document holding the copy right after the
  *  original, which is the one the copy is moved in. */
@@ -653,7 +655,7 @@ export function layerCopyDocument(html: string, selector: string): string | null
   return doc ? withCarriedCss(doc, carriedCss(html, selector, scope), scope) : null
 }
 
-/** Finish an ⌥⇧ drag let go off its frame: a copy of the layer lands at
+/** Finish an ⌥ drag let go off its frame: a copy of the layer lands at
  *  `rect`, inside `into` when it was let go over a frame, else on the canvas
  *  as a standalone element of its own. One undo step; the source keeps its
  *  layer. False when the source or destination changed during the gesture,

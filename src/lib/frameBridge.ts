@@ -122,7 +122,14 @@ export interface ElementInfo {
   visibility: string
   clipsContent: boolean
   backgroundColor: string
-  image: { kind: 'img' | 'background'; src: string; size: string; repeat: string } | null
+  image: {
+    kind: 'img' | 'background'
+    src: string
+    size: string
+    repeat: string
+    position: string
+    viewBox?: string
+  } | null
   /** top, right, bottom, left */
   borderWidths: [number | null, number | null, number | null, number | null]
   /** style and colour of the first side that draws */
@@ -438,6 +445,42 @@ export async function replaceElementImage(
 ): Promise<boolean> {
   const reply = await requestFrame(frameId, 'rosco:replace-image', { selector, image, url })
   return reply?.ok === true
+}
+
+export interface ImageCropTarget {
+  selector: string
+  kind: 'img' | 'background'
+  src: string
+  size: string
+  repeat: string
+  position: string
+  viewBox?: string
+  rect: ElementInfo['rect']
+  box: { width: number; height: number }
+  /** Inset from the border-box to where the image actually paints (content-box for <img>, background-origin for background). */
+  boxInset: { top: number; right: number; bottom: number; left: number }
+  rotation: number
+  borderRadius: string
+  opacity: number
+  naturalWidth: number | null
+  naturalHeight: number | null
+}
+
+export type ImageCropQuery = { selector: string } | { selector?: undefined; x: number; y: number }
+
+/** Query the live frame for an image crop target (at a selector or a design-space point). */
+export async function fetchImageCropTarget(frameId: string, query: ImageCropQuery): Promise<ImageCropTarget | null> {
+  const reply = await requestFrame(frameId, 'rosco:image-crop-target', query)
+  return (reply?.hit as ImageCropTarget | null | undefined) ?? null
+}
+
+/** Hide or restore the underlying image/background while the crop overlay paints its own copy. */
+export async function setFrameCropEditing(
+  frameId: string,
+  selector: string | null,
+  kind?: 'img' | 'background',
+): Promise<void> {
+  await requestFrame(frameId, 'rosco:crop-editing', { selector, ...(kind ? { kind } : {}) })
 }
 
 /** One element with interactions, as the frame runtime reports it. */

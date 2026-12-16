@@ -578,7 +578,18 @@ function createScriptEl(
   return el
 }
 
+function expandThemeSelectors(tokensCss: string): string {
+  return tokensCss.replace(
+    /(^|[\n}])([ \t]*(?::root)?\[data-theme\s*=\s*(['"]?)([a-z0-9-]+)\3\])(\s*\{)/gi,
+    (_full, lead: string, sel: string, quote: string, name: string, open: string) => {
+      const q = quote || "'"
+      return `${lead}${sel}, [data-rosco-theme=${q}${name}${q}]${open}`
+    },
+  )
+}
+
 function injectOrReplaceTokensStyle(head: DefaultTreeAdapterTypes.Element, tokensCss: string): void {
+  const expandedTokensCss = expandThemeSelectors(tokensCss)
   const makeTokenStyle = (): DefaultTreeAdapterTypes.Element => {
     const el: DefaultTreeAdapterTypes.Element = {
       nodeName: 'style',
@@ -593,7 +604,7 @@ function injectOrReplaceTokensStyle(head: DefaultTreeAdapterTypes.Element, token
     }
     el.childNodes.push({
       nodeName: '#text',
-      value: `\n${tokensCss}\n`,
+      value: `\n${expandedTokensCss}\n`,
       parentNode: el,
     })
     return el
@@ -603,7 +614,7 @@ function injectOrReplaceTokensStyle(head: DefaultTreeAdapterTypes.Element, token
     if (!isElementNode(child)) continue
     if (child.tagName.toLowerCase() === 'style' && getAttr(child, 'data-rosco-tokens') !== null) {
       setAttr(child, 'id', 'rosco-tokens')
-      child.childNodes = [{ nodeName: '#text', value: `\n${tokensCss}\n`, parentNode: child }]
+      child.childNodes = [{ nodeName: '#text', value: `\n${expandedTokensCss}\n`, parentNode: child }]
       return
     }
   }

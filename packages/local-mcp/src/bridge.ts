@@ -38,20 +38,22 @@ import type {
   PluginSummary,
   TokenDiffReport,
 } from '../../../shared/types.ts'
-import type {
-  BatchPatchOperation,
-  BatchPatchResult,
-  ComputedBoundsNode,
-  ComputedBoundsResult,
-  DesignArtifact,
-  DomPatchOp,
-  DomPatchResult,
-  RoscoRuntimeInfo,
-  LayoutInspectionReport,
-  LayoutIssue,
-  MutationDiagnostics,
-  ProjectionKind,
-  TokenHint,
+import {
+  clampScreenshotDelayMs,
+  type BatchPatchOperation,
+  type BatchPatchResult,
+  type CaptureScreenshotOptions,
+  type ComputedBoundsNode,
+  type ComputedBoundsResult,
+  type DesignArtifact,
+  type DomPatchOp,
+  type DomPatchResult,
+  type RoscoRuntimeInfo,
+  type LayoutInspectionReport,
+  type LayoutIssue,
+  type MutationDiagnostics,
+  type ProjectionKind,
+  type TokenHint,
 } from '../../local-contracts/src/index.ts'
 import {
   isThemeName,
@@ -194,12 +196,7 @@ export interface SelectionResult extends LiveSelectionState {
   connected: boolean
 }
 
-export interface ScreenshotOptions {
-  width?: number
-  height?: number
-  fullPage?: boolean
-  selector?: string
-}
+export type ScreenshotOptions = CaptureScreenshotOptions
 
 export interface ScreenshotResult {
   artifactId: string
@@ -207,6 +204,7 @@ export interface ScreenshotResult {
   width: number
   height: number
   byteLength: number
+  delayMs: number
   base64: string
 }
 
@@ -1980,8 +1978,12 @@ export class LocalMcpBridge {
     const width = Math.max(100, Math.round(options.width ?? 1280))
     const height = Math.max(100, Math.round(options.height ?? 800))
     const fullPage = options.fullPage === true
+    const delayMs = clampScreenshotDelayMs(options.delayMs)
 
     return this.withRenderedPage(safeId, width, height, async (page) => {
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
       let base64: string
       if (options.selector) {
         const handle = await page.$(options.selector)
@@ -2000,6 +2002,7 @@ export class LocalMcpBridge {
         width,
         height,
         byteLength,
+        delayMs,
         base64,
       }
     })

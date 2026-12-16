@@ -40,6 +40,8 @@ import { FillSection } from './ElementPanel'
 
 /* the rail's filled buttons: a grey well, 28px, tall enough to hit on a phone */
 const fillBtn = 'h-7 rounded-[7px] bg-sub px-2 text-[12px] font-normal text-ink hover:bg-paper-deep max-md:min-h-10'
+/* half the row less half the gap; a label wider than that wraps the button onto a line of its own */
+const codeBtn = 'grow basis-[calc(50%_-_0.1875rem)] gap-1.5'
 /* the position and size fields, tall enough to hit on a phone */
 const boxField = 'max-md:h-10 max-md:min-h-10'
 
@@ -67,7 +69,6 @@ export function Inspector({
   style?: CSSProperties
 }) {
   const t = useT()
-  const select = useStore((s) => s.select)
   const [draft, setDraft] = useState(frame.html)
   const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saved'>('idle')
   const [copiedUrl, setCopiedUrl] = useState(false)
@@ -119,7 +120,10 @@ export function Inspector({
     if (switched || arrived) {
       pull()
       /* a copy confirmation belongs to the frame it was copied from */
-      if (switched) setHtmlCopy('idle')
+      if (switched) {
+        setHtmlCopy('idle')
+        setCopiedUrl(false)
+      }
       return
     }
     if (editing || saveState === 'dirty' || frame.html === draft) return
@@ -264,7 +268,9 @@ export function Inspector({
           <FrameIcon className="size-3.5 flex-none text-ink-faint" />
           <NameInput key={frame.id} value={frame.name} onCommit={(v) => v.trim() && commitMeta({ name: v.trim() })} />
         </span>
-        <PanelClose onClick={() => select(null)} />
+        {/* closing keeps the frame selected and the slot shut: the next
+            frame's name does not bring it back until the rail opens it */}
+        <PanelClose onClick={() => useStore.getState().closeProperties()} />
       </PanelHeader>
       {frame.locked && (
         <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-sub py-1.5 pr-2 pl-3">
@@ -285,12 +291,11 @@ export function Inspector({
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <PropertyScrubContext.Provider value={boxScrub}>
-          {/* keyed by frame: a value typed for one frame is never committed to the next */}
+        {/* Reset the box drafts together so a typed value never carries over to another frame. */}
+        <PropertyScrubContext.Provider key={frame.id} value={boxScrub}>
           <InspectorGroup title={t('inspector.sectionPosition')}>
             <div className="grid grid-cols-2 gap-1.5">
               <NumberField
-                key={`${frame.id}:x`}
                 label={t('inspector.xPosition')}
                 prefix="X"
                 unit="px"
@@ -300,7 +305,6 @@ export function Inspector({
                 onCommit={(x) => editBox({ x })}
               />
               <NumberField
-                key={`${frame.id}:y`}
                 label={t('inspector.yPosition')}
                 prefix="Y"
                 unit="px"
@@ -314,7 +318,6 @@ export function Inspector({
           <InspectorGroup title={t('inspector.sectionLayout')}>
             <div className="grid grid-cols-2 gap-1.5">
               <NumberField
-                key={`${frame.id}:width`}
                 label={t('inspector.width')}
                 prefix="W"
                 unit="px"
@@ -324,7 +327,6 @@ export function Inspector({
                 onCommit={(width) => editBox({ width })}
               />
               <NumberField
-                key={`${frame.id}:height`}
                 label={t('inspector.height')}
                 prefix="H"
                 unit="px"
@@ -334,7 +336,6 @@ export function Inspector({
                 onCommit={(height) => editBox({ height })}
               />
               <NumberField
-                key={`${frame.id}:rotation`}
                 label={t('inspector.rotation')}
                 prefix={<RotationIcon size="rail" />}
                 unit="°"
@@ -410,10 +411,11 @@ export function Inspector({
             <h3 className="mb-1.5 flex h-5 items-center text-[12px] font-normal text-ink-soft">
               {t('inspector.code')}
             </h3>
-            <div className="grid grid-cols-2 gap-1.5">
+            {/* side by side at equal widths while both labels fit, else each on its own line */}
+            <div className="flex flex-wrap gap-1.5">
               <Button
                 variant="bare"
-                className={cn(fillBtn, 'gap-1.5')}
+                className={cn(fillBtn, codeBtn)}
                 title={t('inspector.copyHtmlTitle')}
                 disabled={!htmlReady}
                 onClick={copyHtml}
@@ -423,12 +425,12 @@ export function Inspector({
               </Button>
               <Button
                 variant="bare"
-                className={cn(fillBtn, 'gap-1.5')}
+                className={cn(fillBtn, codeBtn)}
                 title={t('inspector.exportHtmlTitle')}
                 onClick={() => void downloadFrameHtml(frame, draft)}
               >
                 <DownloadIcon className="size-3.5" />
-                {t('inspector.export')}
+                {t('inspector.saveHtml')}
               </Button>
             </div>
             {htmlCopy === 'failed' && (

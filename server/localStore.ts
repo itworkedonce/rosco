@@ -22,6 +22,7 @@ import {
   renderStandaloneDocument,
   stampElementRoscoId,
   type AiUndoSnapshot,
+  type DebouncedWriteRequest,
   type DebouncedWriteResult,
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
@@ -226,6 +227,7 @@ class LocalStore {
   private selection: LiveSelectionState = { frameId: null, frameIds: [], nodes: [], updatedAt: 0 }
   private aiUndo = new AiUndoRingBuffer(20)
   private debouncedWriter: DebouncedHashGuardedWriter | null = null
+  private pendingDebouncedRequests = new Map<string, DebouncedWriteRequest>()
   private layoutStore: LayoutStore | null = null
 
   onBroadcast(listener: (canvasId: string, msg: ServerMessage, exceptClientId?: string) => void): () => void {
@@ -450,6 +452,7 @@ class LocalStore {
   }
 
   close(): void {
+    this.pendingDebouncedRequests.clear()
     if (this.debouncedWriter) {
       this.debouncedWriter.close()
       this.debouncedWriter = null
@@ -726,6 +729,63 @@ class LocalStore {
   async flushLayoutNow(): Promise<void> {
     if (this.layoutStore) {
       await this.layoutStore.flushNow()
+    }
+  }
+
+  private scheduleDebouncedWrite(req: DebouncedWriteRequest): Promise<DebouncedWriteResult> {
+    if (!this.debouncedWriter) {
+      return Promise.resolve({
+        ok: false,
+        debounced: false,
+        reason: 'Debounced writer is not initialized.',
+      })
+    }
+    if (req.flush) {
+      this.pendingDebouncedRequests.delete(req.key)
+    } else {
+      this.pendingDebouncedRequests.set(req.key, req)
+    }
+    return this.debouncedWriter.schedule(req)
+  }
+
+  /**
+   * Drain any pending debounced frame/token/layout writes to disk before shutdown.
+   */
+  async flushPendingWrites(timeoutMs = 2000): Promise<void> {
+    const deadline = Date.now() + Math.max(0, timeoutMs)
+    if (this.layoutStore) {
+      await this.layoutStore.flushNow()
+    }
+    const writer = this.debouncedWriter
+    if (!writer) return
+
+    const flushPromises: Promise<DebouncedWriteResult>[] = []
+    for (const [key, req] of this.pendingDebouncedRequests) {
+      this.pendingDebouncedRequests.delete(key)
+      if (writer.hasPending(key)) {
+        flushPromises.push(
+          writer.schedule({
+            key: req.key,
+            absPath: req.absPath,
+            content: req.content,
+            target: req.target,
+            id: req.id,
+            flush: true,
+          }),
+        )
+      }
+    }
+
+    const remainingMs = () => Math.max(0, deadline - Date.now())
+    if (flushPromises.length > 0) {
+      await Promise.race([
+        Promise.allSettled(flushPromises),
+        new Promise<void>((resolve) => setTimeout(resolve, remainingMs())),
+      ])
+    }
+
+    while (writer.hasPending() && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(20, remainingMs())))
     }
   }
 
@@ -2200,7 +2260,7 @@ class LocalStore {
     if (input.html !== undefined && canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter) {
       const entry = this.engine.getArtifactEntry(frameId)
       if (entry) {
-        const write = await this.debouncedWriter.schedule({
+        const write = await this.scheduleDebouncedWrite({
           key: `frame:${frameId}`,
           absPath: entry.artifact.htmlPath,
           content: input.html,
@@ -2266,7 +2326,7 @@ class LocalStore {
     )
 
     if (canvasId === DEFAULT_CANVAS_ID && this.engine && this.debouncedWriter && out.cssChanged) {
-      const write = await this.debouncedWriter.schedule({
+      const write = await this.scheduleDebouncedWrite({
         key: `tokens:${canvasId}`,
         absPath: this.engine.tokensCssPath,
         content: this.engine.getTokensCss(),

@@ -6,7 +6,7 @@ import type { CardScope, CardTarget } from '../../shared/types'
 import { api } from './api'
 import { uploadImageFrames } from './frameClipboard'
 import { t as translate, useT } from './i18n'
-import { buildLayerTree, findLayer, layerName, type LayerKind } from './layers'
+import { findLayer, layerName, layerTreeOf, type LayerKind } from './layers'
 import {
   applyCopilotProposal,
   applyCopilotTokenProposal,
@@ -281,14 +281,14 @@ export function autosize(ta: HTMLTextAreaElement): void {
 
 export function useScopeChip(dismissed: string | null): ScopeChip | null {
   const t = useT()
-  const frames = useStore((s) => s.canvas?.frames)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
   const selectedId = useStore((s) => s.selectedId)
   const selectedElement = useStore((s) => s.selectedElement)
+  const targetFrameId = selectedElement?.frameId ?? selectedId
+  const frame = useStore((s) => (targetFrameId ? s.canvas?.frames.find((f) => f.id === targetFrameId) : undefined))
 
   return useMemo<ScopeChip | null>(() => {
-    const frame = frames?.find((f) => f.id === (selectedElement?.frameId ?? selectedId))
     if (!frame) return null
     const targets: CardTarget[] = selectedIds.filter((id) => id !== frame.id).map((frameId) => ({ frameId }))
     if (selectedElement) {
@@ -305,11 +305,11 @@ export function useScopeChip(dismissed: string | null): ScopeChip | null {
       return { scope, label, kind: selectedElement ? 'box' : 'frame' }
     }
     if (!selectedElement) return { scope, label: frame.name, kind: 'frame' }
-    const node = findLayer(buildLayerTree(frame.html), selectedElement.selector)
+    const node = findLayer(layerTreeOf(frame), selectedElement.selector)
     return {
       scope,
       label: node ? layerName(node) : (selectedElement.selector.split(' > ').at(-1) ?? ''),
       kind: node?.kind ?? 'box',
     }
-  }, [frames, selectedId, selectedIds, selectedElement, selectedElements, dismissed, t])
+  }, [frame, selectedIds, selectedElement, selectedElements, dismissed, t])
 }

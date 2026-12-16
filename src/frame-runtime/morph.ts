@@ -1,4 +1,5 @@
 import morphdom from 'morphdom'
+import { syncCropVisibility } from './images'
 import { syncPathVisibility } from './paths'
 import { holdStill, releaseStill } from './sheets'
 import { rebaseStyleEdits } from './styles'
@@ -142,6 +143,7 @@ function morph(html: string): void {
     morphdom(document.body, doc.body, opts)
     activateScripts()
     syncPathVisibility()
+    syncCropVisibility(true)
     if (scroller.scrollLeft !== scrollLeft || scroller.scrollTop !== scrollTop) {
       scroller.scrollTo(scrollLeft, scrollTop)
     }

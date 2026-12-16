@@ -45,3 +45,9 @@ Goal: Wrap the local-first HTML5 design engine and canvas in a native Tauri v2 d
 3. Verify `POST /api/workspace/open` switches active `design-system/` directories cleanly and `POST /api/export/html` strips `data-rosco-id` attributes while preserving valid HTML5 and `tokens.css` references.
 4. Run `cargo check` inside `src-tauri/` (and `bun run tauri build --debug` if system WebKit/MSVC toolchains are installed in the active environment).
 5. Commit all changes to `feat/tauri-desktop`, merge into `main` (`git checkout main && git merge --no-ff feat/tauri-desktop`), and report verification results.
+
+### 5. Upstream Tauri Lessons to Include
+
+- **Linux/Windows pinch-zoom (`doop-design/doop#897`):** WebKitGTK on Linux lacks reliable trackpad pinch-zoom, so target Tauri's Chromium/CEF runtime for Linux pinch-zoom support (verifying GTK 4 dependencies) and enable touchpad zoom handling on Windows.
+- **macOS menu shortcut isolation (`doop-design/doop#859`):** Avoid binding plain typing keys (`N`, `⇧N`, `[`, tool letters, `⌫`, arrows) as AppKit menu key equivalents unless guarded by an `NSEvent` local key monitor (or restrict key equivalents to `⌘`/`⌃`/`⌥` chords) so typing inside a frame or text field never triggers native menu actions.
+- **`⌘N` new canvas & working-agent tab indicators (`#822`, `98dfb0b`):** Wire `⌘N` / `Ctrl+N` (including key relay from frame iframes) to open a new canvas tab, and display working-agent status indicators on desktop canvas tabs without joining inactive rooms.

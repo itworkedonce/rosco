@@ -4,6 +4,7 @@ import { installEdit } from './edit'
 import { installKeyRelay } from './keyRelay'
 import { installWheelRelay } from './wheelRelay'
 import { installProto } from './proto'
+import { installImageEvents } from './serialize'
 import { installSheets } from './sheets'
 import { installText } from './text'
 
@@ -18,6 +19,7 @@ import { installText } from './text'
    what it relies on when its module is evaluated, ahead of all of this and
    of any design script. */
 
+installImageEvents()
 installProto()
 installSheets()
 installBleed()

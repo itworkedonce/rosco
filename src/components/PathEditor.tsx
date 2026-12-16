@@ -18,6 +18,7 @@ import {
 } from '../lib/pathEditing'
 import { multiply, nearestT, segments, splitSegment, subpathsData } from '../lib/svgPath'
 import { frameTurnMatrix } from '../../shared/frameRotation'
+import { screenPx } from '../lib/layoutZoom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 
@@ -66,7 +67,6 @@ export function PathEditor({
   const alive = useRef(true)
   const cleanup = useRef<(() => void) | null>(null)
   const revision = useRef(0)
-  const zoom = useStore((s) => s.viewport.zoom)
   const t = useT()
   const stage = document.querySelector<HTMLElement>('.stage')
   const world = stage?.querySelector('.world')
@@ -371,7 +371,7 @@ export function PathEditor({
                   d={segmentData(segment)}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={10 / zoom}
+                  style={{ strokeWidth: screenPx(10) }}
                   vectorEffect="non-scaling-stroke"
                   onPointerDown={(e) => addPoint(e, s, i)}
                 />
@@ -389,14 +389,20 @@ export function PathEditor({
                   const end = mapPathPoint({ x: point.x + vector.x, y: point.y + vector.y }, matrix)
                   return (
                     <g key={handle}>
-                      <line x1={at.x} y1={at.y} x2={end.x} y2={end.y} stroke="var(--brand)" strokeWidth={0.75 / zoom} />
+                      <line
+                        x1={at.x}
+                        y1={at.y}
+                        x2={end.x}
+                        y2={end.y}
+                        stroke="var(--brand)"
+                        style={{ strokeWidth: screenPx(0.75) }}
+                      />
                       <circle
                         cx={end.x}
                         cy={end.y}
-                        r={2 / zoom}
                         fill="white"
                         stroke="var(--brand)"
-                        strokeWidth={0.75 / zoom}
+                        style={{ r: screenPx(2), strokeWidth: screenPx(0.75) }}
                       />
                       <circle
                         data-path-handle={`${flat}-${handle}`}
@@ -406,7 +412,7 @@ export function PathEditor({
                         className="pointer-events-auto cursor-handle"
                         cx={end.x}
                         cy={end.y}
-                        r={9 / zoom}
+                        style={{ r: screenPx(9) }}
                         fill="transparent"
                         onPointerDown={(e) => start(e, anchor, handle)}
                       />
@@ -416,10 +422,9 @@ export function PathEditor({
                 <circle
                   cx={at.x}
                   cy={at.y}
-                  r={2.5 / zoom}
                   fill={selected === flat ? 'var(--brand)' : 'white'}
                   stroke="var(--brand)"
-                  strokeWidth={0.75 / zoom}
+                  style={{ r: screenPx(2.5), strokeWidth: screenPx(0.75) }}
                 />
                 <circle
                   data-path-edit-anchor={flat}
@@ -427,7 +432,7 @@ export function PathEditor({
                   className="pointer-events-auto cursor-node"
                   cx={at.x}
                   cy={at.y}
-                  r={9 / zoom}
+                  style={{ r: screenPx(9) }}
                   fill="transparent"
                   onPointerDown={(e) => start(e, anchor)}
                   onDoubleClick={(e) => {
@@ -440,10 +445,9 @@ export function PathEditor({
                     data-path-edit-snap
                     cx={at.x}
                     cy={at.y}
-                    r={7 / zoom}
                     fill="none"
                     stroke="var(--brand)"
-                    strokeWidth={0.75 / zoom}
+                    style={{ r: screenPx(7), strokeWidth: screenPx(0.75) }}
                   />
                 )}
               </g>

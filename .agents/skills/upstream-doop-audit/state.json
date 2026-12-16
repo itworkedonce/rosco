@@ -1,0 +1,19 @@
+{
+  "upstreamRepo": "doop-design/doop",
+  "upstreamRemote": "upstream",
+  "upstreamBranch": "main",
+  "forkBaselineSha": "0c34510e",
+  "forkBaselineTag": "v0.16.0",
+  "lastAuditedSha": "3e80b7fd6e2367561409a404aef5dbc33e3df7a9",
+  "lastAuditedRelease": "v0.19.0",
+  "lastAuditedAt": "2026-12-16",
+  "history": [
+    {
+      "date": "2026-12-16",
+      "range": "0c34510e..3e80b7fd",
+      "releases": ["v0.17.0", "v0.18.0", "v0.19.0", "desktop-v0.17.1"],
+      "adoptedSummary": "Self-hosted fonts, #2e2e2e dark canvas, minified frame-runtime, image/blob export load fixes, async shutdown flush, immutable asset cache, capture_screenshot delayMs, 60fps Stage/Layers/CanvasPage perf suite, ContextMenuArea, PageFind, physical-key shortcuts, side-button guard, stale-doc overwrite & double-click fixes, Alt-drag live duplicate + Ctrl snap bypass, Text tool editing, Figma image resize & interactive ImageCropEditor, Tauri backlog notes.",
+      "deferredToBacklog": ["Tauri Linux/Windows pinch-zoom (#897)", "Tauri macOS menu shortcut isolation (#859)"]
+    }
+  ]
+}

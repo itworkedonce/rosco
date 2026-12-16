@@ -25,6 +25,8 @@
     "verify:all": "bun run verify:fast && bun run build && bun run scripts/verify-phase4.ts && bun run scripts/verify-phase5.ts && bun run scripts/verify-phase6.ts && bun run scripts/verify-phase7.ts && bun run scripts/verify-phase8.ts && bun run scripts/verify-mcp.ts && bun test tests/actionRegistry.test.ts",
     "notebook:sync": "bun scripts/sync-notebook.ts",
     "notebook:pull": "bun scripts/sync-notebook.ts --pull",
+    "upstream:check": "bun scripts/check-upstream-doop.ts",
+    "upstream:mark": "bun scripts/check-upstream-doop.ts --mark",
     "prepare": "husky || true"
   },
   "lint-staged": {
@@ -38,6 +40,9 @@
     ]
   },
   "dependencies": {
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource/hanken-grotesk": "^5.3.1",
     "@modelcontextprotocol/sdk": "^1.12.0",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-collapsible": "^1.1.20",

@@ -16,7 +16,7 @@ import {
   type GeometryEdit,
   type StylePatch,
 } from '../lib/frameBridge'
-import { ancestorsOf, buildLayerTree, elementHtml, findLayer, layerName } from '../lib/layers'
+import { ancestorsOf, elementHtml, findLayer, layerName, layerTreeOf, readDocument } from '../lib/layers'
 import { replaceLayerHtml } from '../lib/layerEdits'
 import { distributeSpacingOf, tidy } from '../lib/actions/edits'
 import {
@@ -185,13 +185,13 @@ export function ElementPanel({
   }, [info, target, multiple])
   const inspected = useRef<{ frameId: string; selector: string; ready: boolean } | null>(null)
 
-  const tree = useMemo(() => buildLayerTree(frame.html), [frame.html])
+  const tree = layerTreeOf(frame)
   const node = useMemo(() => findLayer(tree, selector), [tree, selector])
   const parentNode = useMemo(() => ancestorsOf(tree, selector)?.at(-1) ?? null, [tree, selector])
   const hasText = useMemo(() => {
     if (info) return info.hasText
     try {
-      const element = new DOMParser().parseFromString(frame.html, 'text/html').querySelector(selector)
+      const element = readDocument(frame.html).querySelector(selector)
       return Array.from(element?.childNodes ?? []).some(
         (child) => child.nodeType === Node.TEXT_NODE && /\S/.test(child.textContent ?? ''),
       )
@@ -274,7 +274,7 @@ export function ElementPanel({
      and grips in place, and later picks leave it closed until the rail's
      button opens it again */
   function close() {
-    useStore.getState().closeElementPanel()
+    useStore.getState().closeProperties()
   }
 
   const name = node ? layerName(node) : selector.split(' > ').at(-1)
