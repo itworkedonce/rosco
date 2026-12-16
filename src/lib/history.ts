@@ -302,3 +302,135 @@ export async function redo() {
     busy = false
   }
 }
+
+export interface TurnBaseline {
+  canvasId: string
+  aiUndoCount: number
+  epoch: number
+  frames: Array<{ id: string; html: string }>
+}
+
+/** Capture a pre-turn baseline for stay-open floating prompt turns without touching `AiUndoRingBuffer`. */
+export function captureTurnBaseline(canvasId: string): TurnBaseline {
+  const s = useStore.getState()
+  return {
+    canvasId,
+    aiUndoCount: s.aiUndo.count,
+    epoch: historyEpoch(),
+    frames: (s.canvas?.frames ?? []).map((f) => ({ id: f.id, html: f.html })),
+  }
+}
+
+/** Roll back any intermediate AI edits from a discarded floating turn, keeping `AiUndoRingBuffer` clean. */
+export async function discardFloatingTurn(baseline: TurnBaseline): Promise<number> {
+  if (busy) return 0
+  busy = true
+  let reverted = 0
+  try {
+    await inflight
+    while (historyEpoch() === baseline.epoch && useStore.getState().aiUndo.count > baseline.aiUndoCount) {
+      const result = await api.undoAiEdit()
+      useStore.getState().setAiUndo(result.aiUndo)
+      useStore.getState().bumpTokenTick()
+      reverted += 1
+      if (!result.ok) break
+    }
+    return reverted
+  } catch (err) {
+    console.error('discardFloatingTurn failed', err)
+    return reverted
+  } finally {
+    busy = false
+  }
+}
+
+/** Step a stay-open floating turn forward or backward to a specific `AiUndoRingBuffer` count. */
+export async function stepFloatingTurnTo(targetAiUndoCount: number, epoch: number): Promise<void> {
+  if (busy) return
+  busy = true
+  try {
+    await inflight
+    while (historyEpoch() === epoch && useStore.getState().aiUndo.count > targetAiUndoCount) {
+      const res = await api.undoAiEdit()
+      useStore.getState().setAiUndo(res.aiUndo)
+      useStore.getState().bumpTokenTick()
+      if (!res.ok) break
+    }
+    while (historyEpoch() === epoch && useStore.getState().aiUndo.count < targetAiUndoCount) {
+      const res = await api.redoAiEdit()
+      useStore.getState().setAiUndo(res.aiUndo)
+      useStore.getState().bumpTokenTick()
+      if (!res.ok) break
+    }
+  } catch (err) {
+    console.error('stepFloatingTurnTo failed', err)
+  } finally {
+    busy = false
+  }
+}
+
+/** Commit a floating turn, collapsing multi-nudge single-frame HTML edits into one `AiUndoRingBuffer` checkpoint. */
+export async function saveFloatingTurn(
+  baseline: TurnBaseline,
+  targetAiUndoCount?: number,
+): Promise<{ savedEdits: number }> {
+  if (busy) return { savedEdits: 0 }
+  busy = true
+  try {
+    await inflight
+    const s = useStore.getState()
+    if (historyEpoch() !== baseline.epoch) return { savedEdits: 0 }
+    if (typeof targetAiUndoCount === 'number') {
+      while (historyEpoch() === baseline.epoch && useStore.getState().aiUndo.count > targetAiUndoCount) {
+        const res = await api.undoAiEdit()
+        useStore.getState().setAiUndo(res.aiUndo)
+        if (!res.ok) break
+      }
+      while (historyEpoch() === baseline.epoch && useStore.getState().aiUndo.count < targetAiUndoCount) {
+        const res = await api.redoAiEdit()
+        useStore.getState().setAiUndo(res.aiUndo)
+        if (!res.ok) break
+      }
+    }
+    const delta = useStore.getState().aiUndo.count - baseline.aiUndoCount
+    if (delta <= 0) return { savedEdits: 0 }
+    if (delta === 1) {
+      const aiUndo = await api.getAiUndo().catch(() => null)
+      if (aiUndo) s.setAiUndo(aiUndo)
+      return { savedEdits: 1 }
+    }
+    const currentFrames = s.canvas?.frames ?? []
+    const sameSet =
+      currentFrames.length === baseline.frames.length &&
+      baseline.frames.every((bf) => currentFrames.some((cf) => cf.id === bf.id))
+    const changedFrames = sameSet
+      ? currentFrames.filter((cf) => {
+          const bf = baseline.frames.find((b) => b.id === cf.id)
+          return bf && bf.html !== cf.html
+        })
+      : []
+    if (sameSet && changedFrames.length === 1) {
+      const target = changedFrames[0]!
+      const finalHtml = target.html
+      while (historyEpoch() === baseline.epoch && useStore.getState().aiUndo.count > baseline.aiUndoCount) {
+        const res = await api.undoAiEdit()
+        useStore.getState().setAiUndo(res.aiUndo)
+        if (!res.ok) break
+      }
+      await api.updateFrame(target.id, { html: finalHtml })
+      useStore.getState().patchFrameLocal(target.id, { html: finalHtml })
+      const aiUndo = await api.getAiUndo().catch(() => null)
+      if (aiUndo) useStore.getState().setAiUndo(aiUndo)
+      useStore.getState().bumpTokenTick()
+      return { savedEdits: 1 }
+    }
+    const aiUndo = await api.getAiUndo().catch(() => null)
+    if (aiUndo) useStore.getState().setAiUndo(aiUndo)
+    return { savedEdits: delta }
+  } catch (err) {
+    console.error('saveFloatingTurn failed', err)
+    return { savedEdits: 0 }
+  } finally {
+    busy = false
+  }
+}

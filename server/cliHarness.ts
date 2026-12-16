@@ -327,13 +327,53 @@ interface PendingRpc {
 interface AcpSessionState {
   binaryPath: string
   child: ChildProcessWithoutNullStreams
-  sessionId: string
-  currentModelId: string | null
   availableModels: CliHarnessModel[]
   nextId: number
   pending: Map<number, PendingRpc>
+  activeSessionId: string | null
   activeChunks: string[] | null
+  stderrTail: string
   busy: boolean
+}
+
+const MAX_STDERR_TAIL_CHARS = 4096
+
+export function buildAcpClientRequestReply(msg: {
+  id: number | string
+  method: string
+  params?: Record<string, unknown>
+}): Record<string, unknown> {
+  if (msg.method === 'session/request_permission') {
+    const rawOptions = Array.isArray(msg.params?.options) ? msg.params.options : []
+    const rejectOpt = rawOptions.find((opt): opt is { optionId: string; kind?: string } => {
+      if (!opt || typeof opt !== 'object') return false
+      const rec = opt as Record<string, unknown>
+      return (
+        typeof rec.optionId === 'string' &&
+        (rec.kind === 'reject_once' || rec.kind === 'reject_always' || rec.kind === 'reject')
+      )
+    })
+    if (rejectOpt) {
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: { outcome: { outcome: 'selected', optionId: rejectOpt.optionId } },
+      }
+    }
+    return {
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { outcome: { outcome: 'cancelled' } },
+    }
+  }
+  return {
+    jsonrpc: '2.0',
+    id: msg.id,
+    error: {
+      code: -32601,
+      message: `Client method "${msg.method}" is disabled in Rosco headless mode; emit Rosco MCP JSON toolCalls instead.`,
+    },
+  }
 }
 
 let acpState: AcpSessionState | null = null
@@ -349,7 +389,9 @@ function teardownAcpState(reason: string): void {
     entry.reject(new Error(reason))
   }
   cur.pending.clear()
+  cur.activeSessionId = null
   cur.activeChunks = null
+  cur.busy = false
   try {
     cur.child.kill('SIGTERM')
   } catch {
@@ -359,33 +401,66 @@ function teardownAcpState(reason: string): void {
 
 process.once('exit', () => teardownAcpState('Server shutting down'))
 
+function writeAcpJson(state: AcpSessionState, payload: Record<string, unknown>): void {
+  if (state.child.stdin.destroyed || !state.child.stdin.writable) return
+  state.child.stdin.write(`${JSON.stringify(payload)}\n`)
+}
+
 function sendAcpRpc<T = unknown>(
   state: AcpSessionState,
   method: string,
   params: Record<string, unknown>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<T> {
   const id = state.nextId++
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const onAbort = () => {
+      if (!state.pending.has(id)) return
       state.pending.delete(id)
-      reject(new Error(`ACP ${method} timed out after ${Math.round(timeoutMs / 1000)}s.`))
+      cleanup()
+      reject(new Error('Request cancelled.'))
+    }
+    const timer = setTimeout(() => {
+      if (!state.pending.has(id)) return
+      state.pending.delete(id)
+      cleanup()
+      const err = new Error(`ACP ${method} timed out after ${Math.round(timeoutMs / 1000)}s.`)
+      err.name = 'TimeoutError'
+      reject(err)
     }, timeoutMs)
+
+    if (signal?.aborted) {
+      cleanup()
+      reject(new Error('Request cancelled.'))
+      return
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+
     state.pending.set(id, {
-      resolve: (val) => resolve(val as T),
-      reject,
+      resolve: (val) => {
+        cleanup()
+        resolve(val as T)
+      },
+      reject: (err) => {
+        cleanup()
+        reject(err)
+      },
       timer,
     })
-    state.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+    writeAcpJson(state, { jsonrpc: '2.0', id, method, params })
   })
 }
 
 function sendAcpNotification(state: AcpSessionState, method: string, params: Record<string, unknown>): void {
-  if (state.child.stdin.destroyed) return
-  state.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`)
+  writeAcpJson(state, { jsonrpc: '2.0', method, params })
 }
 
-async function ensureAgyAcpSession(binaryPath: string): Promise<AcpSessionState> {
+async function ensureAgyAcpProcess(binaryPath: string): Promise<AcpSessionState> {
   if (acpState && acpState.binaryPath === binaryPath && !acpState.child.killed && acpState.child.exitCode === null) {
     return acpState
   }
@@ -401,14 +476,20 @@ async function ensureAgyAcpSession(binaryPath: string): Promise<AcpSessionState>
     const state: AcpSessionState = {
       binaryPath,
       child,
-      sessionId: '',
-      currentModelId: null,
       availableModels: [],
       nextId: 1,
       pending: new Map(),
+      activeSessionId: null,
       activeChunks: null,
+      stderrTail: '',
       busy: false,
     }
+
+    // Drain stderr continuously so Linux pipe buffers (64 KB) never block and deadlock agy acp.
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => {
+      state.stderrTail = (state.stderrTail + chunk).slice(-MAX_STDERR_TAIL_CHARS)
+    })
 
     let lineBuffer = ''
     child.stdout.setEncoding('utf8')
@@ -422,16 +503,30 @@ async function ensureAgyAcpSession(binaryPath: string): Promise<AcpSessionState>
         if (!line) continue
         try {
           const msg = JSON.parse(line) as {
-            id?: number
+            id?: number | string
             result?: unknown
             error?: { message?: string }
             method?: string
-            params?: {
+            params?: Record<string, unknown> & {
+              sessionId?: string
               update?: {
                 sessionUpdate?: string
                 content?: { text?: string }
               }
             }
+          }
+          // Server-to-client JSON-RPC request (has both id and method, e.g. session/request_permission).
+          // Reply immediately so agy acp never blocks waiting for user approval until the 90s timeout.
+          if ((typeof msg.id === 'number' || typeof msg.id === 'string') && typeof msg.method === 'string') {
+            writeAcpJson(
+              state,
+              buildAcpClientRequestReply({
+                id: msg.id,
+                method: msg.method,
+                params: msg.params,
+              }),
+            )
+            continue
           }
           if (typeof msg.id === 'number') {
             const entry = state.pending.get(msg.id)
@@ -445,6 +540,10 @@ async function ensureAgyAcpSession(binaryPath: string): Promise<AcpSessionState>
               }
             }
           } else if (msg.method === 'session/update') {
+            const updateSessionId = typeof msg.params?.sessionId === 'string' ? msg.params.sessionId : null
+            if (updateSessionId && state.activeSessionId && updateSessionId !== state.activeSessionId) {
+              continue
+            }
             const u = msg.params?.update
             if (
               u?.sessionUpdate === 'agent_message_chunk' &&
@@ -461,30 +560,16 @@ async function ensureAgyAcpSession(binaryPath: string): Promise<AcpSessionState>
     })
 
     child.on('exit', () => {
-      if (acpState === state) teardownAcpState('agy acp process exited')
+      if (acpState === state) {
+        const suffix = state.stderrTail.trim() ? `: ${state.stderrTail.trim().slice(-240)}` : ''
+        teardownAcpState(`agy acp process exited${suffix}`)
+      }
     })
     child.on('error', (err) => {
       if (acpState === state) teardownAcpState(err.message)
     })
 
     await sendAcpRpc(state, 'initialize', { protocolVersion: 1, clientCapabilities: {} }, 10_000)
-    const sess = await sendAcpRpc<{
-      sessionId: string
-      models?: {
-        currentModelId?: string
-        availableModels?: Array<{ modelId?: string; name?: string }>
-      }
-    }>(state, 'session/new', { cwd: os.tmpdir(), mcpServers: [] }, 15_000)
-
-    state.sessionId = sess.sessionId
-    state.currentModelId = sess.models?.currentModelId ?? null
-    state.availableModels = (sess.models?.availableModels ?? [])
-      .filter((m): m is { modelId: string; name?: string } => typeof m.modelId === 'string' && m.modelId.length > 0)
-      .map((m) => ({ id: m.modelId, label: m.name ?? m.modelId }))
-
-    if (state.availableModels.length > 0) {
-      modelCache.set('agy', { fetchedAt: Date.now(), models: state.availableModels })
-    }
 
     acpState = state
     acpBootPromise = null
@@ -525,7 +610,7 @@ export async function runCliHarnessChat(params: RunCliHarnessChatParams): Promis
   }
 
   const cliFastDirective =
-    'IMPORTANT: Respond directly in a single turn. Do NOT call any tools, read files, or run shell commands — all required artboard, selector, and token context is already provided.'
+    'IMPORTANT: Do NOT invoke external CLI/shell/filesystem tools or read workspace files directly. To inspect or edit Rosco artboards/tokens, emit only structured Rosco MCP JSON tool calls (```json {"toolCalls": [...]} ```) using the provided schemas, or reply directly with text.'
   const combinedSystem = params.systemPrompt?.trim()
     ? `${params.systemPrompt.trim()}\n${cliFastDirective}`
     : cliFastDirective
@@ -534,15 +619,16 @@ export async function runCliHarnessChat(params: RunCliHarnessChatParams): Promis
   const requestedModel = params.model?.trim() || def.defaultModel
 
   let state: AcpSessionState | null = null
+  let sessionId: string | null = null
   const onAbort = () => {
-    if (state?.sessionId) {
-      sendAcpNotification(state, 'session/cancel', { sessionId: state.sessionId })
+    if (state && sessionId) {
+      sendAcpNotification(state, 'session/cancel', { sessionId })
     }
   }
   params.signal?.addEventListener('abort', onAbort, { once: true })
 
   try {
-    state = await ensureAgyAcpSession(binaryPath)
+    state = await ensureAgyAcpProcess(binaryPath)
     if (params.signal?.aborted) {
       return {
         ok: false,
@@ -564,19 +650,40 @@ export async function runCliHarnessChat(params: RunCliHarnessChatParams): Promis
     state.busy = true
     state.activeChunks = []
 
-    if (requestedModel && state.currentModelId !== requestedModel) {
-      await sendAcpRpc(state, 'session/set_model', { sessionId: state.sessionId, modelId: requestedModel }, 10_000)
-      state.currentModelId = requestedModel
+    // Create a fresh ACP session per call (~65ms on the warm process) so conversation history
+    // and duplicated system prompts never accumulate across multi-step builds or separate turns.
+    const sess = await sendAcpRpc<{
+      sessionId: string
+      models?: {
+        currentModelId?: string
+        availableModels?: Array<{ modelId?: string; name?: string }>
+      }
+    }>(state, 'session/new', { cwd: os.tmpdir(), mcpServers: [] }, 15_000, params.signal)
+
+    sessionId = sess.sessionId
+    state.activeSessionId = sessionId
+
+    const discoveredModels = (sess.models?.availableModels ?? [])
+      .filter((m): m is { modelId: string; name?: string } => typeof m.modelId === 'string' && m.modelId.length > 0)
+      .map((m) => ({ id: m.modelId, label: m.name ?? m.modelId }))
+    if (discoveredModels.length > 0) {
+      state.availableModels = discoveredModels
+      modelCache.set('agy', { fetchedAt: Date.now(), models: discoveredModels })
+    }
+
+    if (requestedModel && sess.models?.currentModelId !== requestedModel) {
+      await sendAcpRpc(state, 'session/set_model', { sessionId, modelId: requestedModel }, 10_000, params.signal)
     }
 
     await sendAcpRpc(
       state,
       'session/prompt',
       {
-        sessionId: state.sessionId,
+        sessionId,
         prompt: [{ type: 'text', text: fullPrompt }],
       },
       timeoutMs,
+      params.signal,
     )
 
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
@@ -587,14 +694,23 @@ export async function runCliHarnessChat(params: RunCliHarnessChatParams): Promis
     return { ok: true, status: 200, reply, latencyMs }
   } catch (err) {
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAt))
+    if (state && sessionId) {
+      sendAcpNotification(state, 'session/cancel', { sessionId })
+    }
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError'
+    if (isTimeout) {
+      // Tear down a wedged ACP process so the next prompt starts cleanly.
+      teardownAcpState('ACP request timed out; resetting process')
+    }
     if (params.signal?.aborted) {
       return { ok: false, status: 499, reply: '', latencyMs, error: 'Request cancelled.' }
     }
     const message = err instanceof Error ? err.message : String(err)
-    return { ok: false, status: 502, reply: '', latencyMs, error: message }
+    return { ok: false, status: isTimeout ? 504 : 502, reply: '', latencyMs, error: message }
   } finally {
     params.signal?.removeEventListener('abort', onAbort)
     if (state) {
+      state.activeSessionId = null
       state.activeChunks = null
       state.busy = false
     }

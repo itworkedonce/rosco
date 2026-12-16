@@ -99,6 +99,10 @@ export interface State {
   tool: Tool
   /** space bar held: the stage pans on drag instead of drawing a marquee */
   panMode: boolean
+  /** stay-open floating prompt turn opened via Ctrl+A / Cmd+A */
+  floatingPromptOpen: boolean
+  /** true while scrubbing in-memory iteration previews so FrameView morphs local HTML without refetching /_preview */
+  floatingPromptPreview: boolean
   /** a file is being dragged over the page: every frame keeps its shield up,
    *  so a drop over a frame being edited still reaches the canvas */
   fileDragging: boolean
@@ -333,6 +337,8 @@ export interface State {
   /** the share link changed under an open canvas: the caller's role now */
   setRole(role: CanvasRole): void
   setPanMode(v: boolean): void
+  setFloatingPromptOpen(v: boolean): void
+  setFloatingPromptPreview(v: boolean): void
   setFileDragging(v: boolean): void
   setInspectorOpen(v: boolean): void
   setPagePanelOpen(v: boolean): void
@@ -450,6 +456,8 @@ export const useStore = create<State>((set, get) => ({
   selectedId: null,
   tool: 'select',
   panMode: false,
+  floatingPromptOpen: false,
+  floatingPromptPreview: false,
   fileDragging: false,
   inspectorOpen: false,
   pagePanelOpen: false,
@@ -891,9 +899,11 @@ export const useStore = create<State>((set, get) => ({
      Re-selecting the same frame keeps an open panel open. */
   select: (selectedId) => {
     const state = get()
+    if (state.floatingPromptOpen) return
     const frame = state.canvas?.frames.find((f) => f.id === selectedId)
     if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
     set((s) => {
+      if (s.floatingPromptOpen) return s
       const selectedIds = selectedId ? [selectedId] : []
       return s.selectedId === selectedId
         ? { selectedId, selectedIds }
@@ -902,6 +912,7 @@ export const useStore = create<State>((set, get) => ({
   },
   toggleSelect: (id) =>
     set((s) => {
+      if (s.floatingPromptOpen) return s
       const selectedIds = s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id]
       const selectedId = selectedIds[selectedIds.length - 1] ?? null
       return selectedId === s.selectedId
@@ -910,9 +921,11 @@ export const useStore = create<State>((set, get) => ({
     }),
   selectMany: (ids) => {
     const state = get()
+    if (state.floatingPromptOpen) return
     const frame = state.canvas?.frames.find((f) => f.id === ids[ids.length - 1])
     if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
     set((s) => {
+      if (s.floatingPromptOpen) return s
       const selectedId = ids[ids.length - 1] ?? null
       return selectedId === s.selectedId
         ? { selectedIds: ids }
@@ -932,6 +945,8 @@ export const useStore = create<State>((set, get) => ({
       }
     }),
   setPanMode: (panMode) => set({ panMode }),
+  setFloatingPromptOpen: (floatingPromptOpen) => set({ floatingPromptOpen }),
+  setFloatingPromptPreview: (floatingPromptPreview) => set({ floatingPromptPreview }),
   setFileDragging: (fileDragging) => set({ fileDragging }),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
   setPagePanelOpen: (pagePanelOpen) => set({ pagePanelOpen }),
@@ -947,16 +962,18 @@ export const useStore = create<State>((set, get) => ({
   /* re-pointing at the primary keeps the set (the frame resolving a pick
      lands here too); any other element starts a set of its own */
   setSelectedElement: (selectedElement) =>
-    set((s) =>
-      s.selectedElement?.frameId === selectedElement?.frameId &&
-      s.selectedElement?.selector === selectedElement?.selector
+    set((s) => {
+      if (s.floatingPromptOpen) return s
+      return s.selectedElement?.frameId === selectedElement?.frameId &&
+        s.selectedElement?.selector === selectedElement?.selector
         ? s
-        : { selectedElement, selectedElements: selectedElement ? [selectedElement.selector] : [] },
-    ),
+        : { selectedElement, selectedElements: selectedElement ? [selectedElement.selector] : [] }
+    }),
   /* `only` collapses a set onto the element — a plain click on one that is
      already picked */
   pickElement: (el, only = false) =>
     set((s) => {
+      if (s.floatingPromptOpen) return s
       if (!el)
         return s.selectedElement || s.elementPanelOpen
           ? { selectedElement: null, selectedElements: [], elementPanelOpen: false }
@@ -970,6 +987,7 @@ export const useStore = create<State>((set, get) => ({
     }),
   toggleElement: (el) =>
     set((s) => {
+      if (s.floatingPromptOpen) return s
       const picked = s.selectedElement?.frameId === el.frameId ? pickedSelectors(s) : []
       if (!picked.includes(el.selector)) {
         return {
@@ -987,11 +1005,15 @@ export const useStore = create<State>((set, get) => ({
   pickElements: (frameId, selectors) => {
     const primary = selectors.at(-1)
     if (!primary) return
-    set((s) => ({
-      selectedElement: { frameId, selector: primary },
-      selectedElements: selectors,
-      ...panelOnPick(s),
-    }))
+    set((s) =>
+      s.floatingPromptOpen
+        ? s
+        : {
+            selectedElement: { frameId, selector: primary },
+            selectedElements: selectors,
+            ...panelOnPick(s),
+          },
+    )
   },
   setElementPanelOpen: (elementPanelOpen) => set({ elementPanelOpen }),
   /* closing the panel empties the slot: the frame Inspector it covered goes too */

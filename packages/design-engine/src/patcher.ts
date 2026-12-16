@@ -10,6 +10,7 @@ import type {
   DesignArtifact,
   DomPatchOp,
   DomPatchResult,
+  PatchTargetVerification,
 } from '../../local-contracts/src/index.ts'
 import type { PluginDomNode } from '../../plugin-contract/plugin-contract.d.ts'
 import { indexElementsByRoscoId } from './renderer.ts'
@@ -25,6 +26,20 @@ import {
   type WriteFileFn,
 } from './sync.ts'
 import { newElementId } from '../../../shared/elementId.ts'
+import {
+  collectCssText,
+  computeElementStyleHints,
+  elementChildrenOf,
+  findBodyElement,
+  findElementByCssSelector,
+  getElementAttr as getAttr,
+  isFlexOrGridContainer,
+  parseStyleMap,
+  parseStylesheetRules,
+  ruleMatchesElement,
+} from './cssSelector.ts'
+
+export { findElementByCssSelector }
 
 const FORBIDDEN_ATTRS = new Set(['data-bind', 'data-loop', 'shadowrootmode'])
 const VOID_TAGS = new Set([
@@ -45,17 +60,58 @@ const VOID_TAGS = new Set([
 ])
 const CLONE_ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
-function findBodyElement(doc: DefaultTreeAdapterTypes.Document): DefaultTreeAdapterTypes.Element | null {
-  for (const child of doc.childNodes) {
-    if (!isElementNode(child)) continue
-    if (child.tagName.toLowerCase() === 'body') return child
-    if (child.tagName.toLowerCase() === 'html') {
-      for (const inner of child.childNodes) {
-        if (isElementNode(inner) && inner.tagName.toLowerCase() === 'body') return inner
+function normalizeCssProp(rawProp: string): string {
+  const trimmed = rawProp.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('--')) return trimmed.toLowerCase()
+  return trimmed.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+}
+
+/** Resolve a `tag:nth-of-type(N) > ...` selector path when an element lacks `data-rosco-id`. */
+function resolveElementByCssPath(
+  doc: DefaultTreeAdapterTypes.Document,
+  selector: string,
+): DefaultTreeAdapterTypes.Element | null {
+  if (selector.trim().toLowerCase() === 'body') return findBodyElement(doc)
+  if (!selector.includes('>') && !selector.includes(':nth-of-type(')) return null
+  const segments = selector
+    .split('>')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (segments.length === 0) return null
+
+  let current: DefaultTreeAdapterTypes.ParentNode | null = null
+  let startIdx = 0
+  const firstMatch = segments[0]!.match(/^([a-zA-Z0-9-]+)(?::nth-of-type\((\d+)\))?$/)
+  if (!firstMatch?.[1]) return null
+  if (firstMatch[1].toLowerCase() === 'body') {
+    current = findBodyElement(doc)
+    if (!current) return null
+    startIdx = 1
+  } else {
+    current = findBodyElement(doc) ?? doc
+  }
+
+  for (let i = startIdx; i < segments.length; i++) {
+    const match = segments[i]!.match(/^([a-zA-Z0-9-]+)(?::nth-of-type\((\d+)\))?$/)
+    if (!match?.[1]) return null
+    const tag = match[1].toLowerCase()
+    const targetNth = match[2] ? Math.max(1, Number.parseInt(match[2], 10)) : 1
+    let seen = 0
+    let found: DefaultTreeAdapterTypes.Element | null = null
+    const children: DefaultTreeAdapterTypes.ChildNode[] = current.childNodes
+    for (const child of children) {
+      if (!isElementNode(child) || child.tagName.toLowerCase() !== tag) continue
+      seen += 1
+      if (seen === targetNth) {
+        found = child
+        break
       }
     }
+    if (!found) return null
+    current = found
   }
-  return null
+  return isElementNode(current) ? current : null
 }
 
 function directNodeText(el: DefaultTreeAdapterTypes.Element): string | undefined {
@@ -69,7 +125,8 @@ function directNodeText(el: DefaultTreeAdapterTypes.Element): string | undefined
 }
 
 /**
- * Parse body elements from HTML and return an immutable `data-rosco-id` node hierarchy.
+ * Parse body elements from HTML and return an immutable structural node hierarchy
+ * with `data-rosco-id` (if present), canonical CSS selector path, and key style hints.
  */
 export function extractDomTree(html: string): PluginDomNode[] {
   const doc = parse5.parse(html)
@@ -78,15 +135,23 @@ export function extractDomTree(html: string): PluginDomNode[] {
   for (const [id, el] of idMap) {
     reverseMap.set(el, id)
   }
+  const cssRules = parseStylesheetRules(collectCssText(doc))
 
-  const root: DefaultTreeAdapterTypes.ParentNode = findBodyElement(doc) ?? doc
+  const body = findBodyElement(doc)
+  const root: DefaultTreeAdapterTypes.ParentNode = body ?? doc
+  const rootPrefix = body ? 'body' : ''
 
-  const buildList = (parent: DefaultTreeAdapterTypes.ParentNode): PluginDomNode[] => {
+  const buildList = (parent: DefaultTreeAdapterTypes.ParentNode, prefix: string): PluginDomNode[] => {
     const nodes: PluginDomNode[] = []
+    const tagCounts = new Map<string, number>()
     for (const child of parent.childNodes) {
       if (!isElementNode(child)) continue
       const tag = child.tagName.toLowerCase()
+      const nth = (tagCounts.get(tag) ?? 0) + 1
+      tagCounts.set(tag, nth)
       if (tag === 'script' || tag === 'style') continue
+      const seg = `${tag}:nth-of-type(${nth})`
+      const selector = prefix ? `${prefix} > ${seg}` : seg
       const id = reverseMap.get(child) ?? getAttr(child, 'data-rosco-id') ?? ''
       const nameAttr = getAttr(child, 'data-rosco-name')
       const idAttr = getAttr(child, 'id')
@@ -95,10 +160,13 @@ export function extractDomTree(html: string): PluginDomNode[] {
       const classes = rawClass.trim().split(/\s+/).filter(Boolean)
       const field = getAttr(child, 'data-field') ?? undefined
       const text = directNodeText(child)
-      const children = buildList(child)
+      const styles = computeElementStyleHints(child, cssRules)
+      const children = buildList(child, selector)
       nodes.push({
         id,
         tag,
+        selector,
+        ...(Object.keys(styles).length > 0 ? { styles } : {}),
         ...(name ? { name } : {}),
         ...(classes.length > 0 ? { classes } : {}),
         ...(field ? { field } : {}),
@@ -109,7 +177,7 @@ export function extractDomTree(html: string): PluginDomNode[] {
     return nodes
   }
 
-  return buildList(root)
+  return buildList(root, rootPrefix)
 }
 
 function generateUniqueRoscoId(usedIds: Set<string>): string {
@@ -179,12 +247,6 @@ function defaultWriteFile(absPath: string, content: string): void {
   writeFileSync(absPath, content, 'utf8')
 }
 
-function getAttr(el: DefaultTreeAdapterTypes.Element, name: string): string | null {
-  const lower = name.toLowerCase()
-  const found = el.attrs.find((a) => a.name.toLowerCase() === lower)
-  return found ? found.value : null
-}
-
 function setAttr(el: DefaultTreeAdapterTypes.Element, name: string, value: string): void {
   const lower = name.toLowerCase()
   const existing = el.attrs.find((a) => a.name.toLowerCase() === lower)
@@ -195,47 +257,6 @@ function setAttr(el: DefaultTreeAdapterTypes.Element, name: string, value: strin
 function removeAttr(el: DefaultTreeAdapterTypes.Element, name: string): void {
   const lower = name.toLowerCase()
   el.attrs = el.attrs.filter((a) => a.name.toLowerCase() !== lower)
-}
-
-function parseStyleMap(styleValue: string | null): Map<string, string> {
-  const map = new Map<string, string>()
-  if (!styleValue) return map
-  let current = ''
-  let parenDepth = 0
-  let quote: string | null = null
-  const parts: string[] = []
-
-  for (let i = 0; i < styleValue.length; i++) {
-    const ch = styleValue[i]!
-    if (quote) {
-      current += ch
-      if (ch === quote && styleValue[i - 1] !== '\\') quote = null
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch
-      current += ch
-      continue
-    }
-    if (ch === '(') parenDepth += 1
-    else if (ch === ')' && parenDepth > 0) parenDepth -= 1
-    else if (ch === ';' && parenDepth === 0) {
-      parts.push(current)
-      current = ''
-      continue
-    }
-    current += ch
-  }
-  if (current.trim()) parts.push(current)
-
-  for (const part of parts) {
-    const colon = part.indexOf(':')
-    if (colon === -1) continue
-    const prop = part.slice(0, colon).trim().toLowerCase()
-    const val = part.slice(colon + 1).trim()
-    if (prop && val) map.set(prop, val)
-  }
-  return map
 }
 
 function serializeStyleMap(map: Map<string, string>): string {
@@ -271,57 +292,233 @@ function stripAbsolutePlacementStyles(el: DefaultTreeAdapterTypes.Element): void
   else removeAttr(el, 'style')
 }
 
-function collectCssText(root: DefaultTreeAdapterTypes.ParentNode): string {
-  const parts: string[] = []
-  for (const child of root.childNodes) {
-    if (!isElementNode(child)) continue
-    if (child.tagName.toLowerCase() === 'style') {
-      for (const n of child.childNodes) {
-        if (isTextNode(n)) parts.push(n.value)
-      }
-    } else {
-      parts.push(collectCssText(child))
-    }
-  }
-  return parts.join('\n')
-}
-
-function selectorMatchesSimple(el: DefaultTreeAdapterTypes.Element, selectorPart: string): boolean {
-  const s = selectorPart.trim()
-  if (!s) return false
+function buildElementCssPath(el: DefaultTreeAdapterTypes.Element): string {
   const tag = el.tagName.toLowerCase()
-  const id = getAttr(el, 'id') ?? ''
-  const classes = new Set((getAttr(el, 'class') ?? '').split(/\s+/).filter(Boolean))
-  // Match simple selectors like `div`, `.row`, `#main`, `div.row`
-  const tokenRe = /^(?:([a-zA-Z0-9-]+))?(?:#([a-zA-Z0-9_-]+))?(?:\.([a-zA-Z0-9_-]+))*$/
-  if (!tokenRe.test(s)) return false
-  const tagMatch = /^([a-zA-Z0-9-]+)/.exec(s)
-  if (tagMatch && tagMatch[1]!.toLowerCase() !== tag) return false
-  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(s)
-  if (idMatch && idMatch[1] !== id) return false
-  for (const cm of s.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
-    if (!classes.has(cm[1]!)) return false
+  if (tag === 'body') return 'body'
+  if (tag === 'html') return 'html'
+  const parts: string[] = []
+  let cur: DefaultTreeAdapterTypes.Element | null = el
+  while (cur) {
+    const curTag = cur.tagName.toLowerCase()
+    if (curTag === 'body') {
+      parts.unshift('body')
+      break
+    }
+    if (curTag === 'html') break
+    const parent: DefaultTreeAdapterTypes.ParentNode | null = cur.parentNode
+    let nth = 1
+    if (parent) {
+      let seen = 0
+      for (const sib of parent.childNodes) {
+        if (!isElementNode(sib) || sib.tagName.toLowerCase() !== curTag) continue
+        seen += 1
+        if (sib === cur) {
+          nth = seen
+          break
+        }
+      }
+    }
+    parts.unshift(`${curTag}:nth-of-type(${nth})`)
+    cur = parent && isElementNode(parent) ? parent : null
   }
-  return Boolean(tagMatch || idMatch || s.includes('.'))
+  return parts.join(' > ')
 }
 
-function isFlexOrGridContainer(doc: DefaultTreeAdapterTypes.Document, el: DefaultTreeAdapterTypes.Element): boolean {
-  const inlineDisplay = (parseStyleMap(getAttr(el, 'style')).get('display') ?? '').toLowerCase()
-  if (/^(?:inline-)?(?:flex|grid)$/.test(inlineDisplay)) return true
-  const css = collectCssText(doc)
-  if (!css.includes('flex') && !css.includes('grid')) return false
-  const ruleRe = /([^{}]+)\{([^{}]*)\}/g
-  let match: RegExpExecArray | null
-  let matchedDisplay = ''
-  while ((match = ruleRe.exec(css)) !== null) {
-    const selectors = match[1]!.split(',')
-    const body = match[2]!
-    if (selectors.some((sel) => selectorMatchesSimple(el, sel))) {
-      const disp = parseStyleMap(body).get('display')
-      if (disp) matchedDisplay = disp.toLowerCase()
-    }
+function isOpaqueBackgroundValue(val: string | undefined): boolean {
+  if (!val) return false
+  const clean = val
+    .replace(/!\s*important\s*$/i, '')
+    .trim()
+    .toLowerCase()
+  if (
+    !clean ||
+    clean === 'transparent' ||
+    clean === 'none' ||
+    clean === 'initial' ||
+    clean === 'inherit' ||
+    clean === 'unset'
+  ) {
+    return false
   }
-  return /^(?:inline-)?(?:flex|grid)$/.test(matchedDisplay)
+  if (/^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*0(?:\.0+)?\s*\)$/.test(clean)) return false
+  if (/^hsla\(\s*[\d.a-z]+\s*,\s*[\d.% ]+\s*,\s*[\d.% ]+\s*,\s*0(?:\.0+)?\s*\)$/.test(clean)) return false
+  return true
+}
+
+function formatElementRef(el: DefaultTreeAdapterTypes.Element): string {
+  const roscoId = getAttr(el, 'data-rosco-id')?.trim()
+  if (roscoId) return `data-rosco-id="${roscoId}"`
+  return `selector "${buildElementCssPath(el)}"`
+}
+
+function formatCompactElementSnippet(el: DefaultTreeAdapterTypes.Element): string {
+  const tag = el.tagName.toLowerCase()
+  const attrs = el.attrs
+    .filter((a) => a.name !== 'data-rosco-temp')
+    .map((a) => `${a.name}="${a.value.length > 120 ? `${a.value.slice(0, 117)}...` : a.value}"`)
+    .join(' ')
+  const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`
+  if (VOID_TAGS.has(tag)) return openTag.slice(0, 260)
+  const text = directNodeText(el)
+  const childElements = elementChildrenOf(el).filter((c) => {
+    const ct = c.tagName.toLowerCase()
+    return ct !== 'script' && ct !== 'style'
+  })
+  const inner = text
+    ? text
+    : childElements.length > 0
+      ? `... (${childElements.length} child element${childElements.length === 1 ? '' : 's'})`
+      : ''
+  const snippet = `${openTag}${inner}</${tag}>`
+  return snippet.length > 260 ? `${snippet.slice(0, 257)}...` : snippet
+}
+
+function resolveTargetElement(
+  doc: DefaultTreeAdapterTypes.Document,
+  idMap: Map<string, DefaultTreeAdapterTypes.Element>,
+  target: string,
+): DefaultTreeAdapterTypes.Element | null {
+  return idMap.get(target) ?? resolveElementByCssPath(doc, target) ?? findElementByCssSelector(doc, target)
+}
+
+interface TrackedMutation {
+  target: string
+  el: DefaultTreeAdapterTypes.Element
+  editedStyleProps: Set<string>
+  deleted?: boolean
+  deletedSelector?: string
+  deletedRoscoId?: string
+  deletedTag?: string
+}
+
+function buildPatchVerification(
+  doc: DefaultTreeAdapterTypes.Document,
+  mutations: readonly TrackedMutation[],
+): PatchTargetVerification[] {
+  if (mutations.length === 0) return []
+  const cssRules = parseStylesheetRules(collectCssText(doc))
+  const out: PatchTargetVerification[] = []
+
+  for (const item of mutations) {
+    if (item.deleted) {
+      out.push({
+        target: item.target,
+        resolvedSelector: item.deletedSelector ?? item.target,
+        ...(item.deletedRoscoId ? { dataRoscoId: item.deletedRoscoId } : {}),
+        tag: item.deletedTag ?? 'unknown',
+        snippet: '<deleted>',
+      })
+      continue
+    }
+
+    const el = item.el
+    const resolvedSelector = buildElementCssPath(el)
+    const dataRoscoId = getAttr(el, 'data-rosco-id')?.trim() || undefined
+    const inlineStyle = getAttr(el, 'style')?.trim() || undefined
+    const inlineMap = parseStyleMap(inlineStyle ?? null)
+    const warnings: string[] = []
+
+    // 1. Check matching <style> !important overrides for edited CSS properties
+    if (item.editedStyleProps.size > 0) {
+      const checkedRules = new Set<string>()
+      for (const prop of item.editedStyleProps) {
+        const inlineRaw = inlineMap.get(prop) ?? ''
+        const inlineImportant = /!\s*important\s*$/i.test(inlineRaw)
+        if (inlineImportant) continue
+        const relatedProps =
+          prop === 'background-color'
+            ? ['background-color', 'background']
+            : prop === 'background'
+              ? ['background', 'background-color']
+              : [prop]
+        for (const rule of cssRules) {
+          if (!ruleMatchesElement(el, rule)) continue
+          for (const rp of relatedProps) {
+            const decl = rule.declarations.get(rp)
+            if (decl?.important) {
+              const key = `${rule.selector}|${rp}`
+              if (!checkedRules.has(key)) {
+                checkedRules.add(key)
+                warnings.push(
+                  `Stylesheet rule "${rule.selector}" sets "${rp}: ${decl.value} !important", which overrides inline "${prop}".`,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Check inline background vs background-color conflict
+      if (item.editedStyleProps.has('background-color') && !item.editedStyleProps.has('background')) {
+        const existingBg = inlineMap.get('background')
+        if (existingBg) {
+          warnings.push(
+            `Inline "background: ${existingBg}" is still set on this element and may override "background-color".`,
+          )
+        }
+      }
+    }
+
+    // 2. Check child containers with opaque backgrounds that may visually shadow container/body background edits
+    const editedBackground = item.editedStyleProps.has('background') || item.editedStyleProps.has('background-color')
+    if (editedBackground) {
+      const shadowingChildren: string[] = []
+      const inspectChildren = (parent: DefaultTreeAdapterTypes.Element, depth: number): void => {
+        if (depth > 2 || shadowingChildren.length >= 3) return
+        const children = elementChildrenOf(parent).filter((c) => {
+          const ct = c.tagName.toLowerCase()
+          return ct !== 'script' && ct !== 'style'
+        })
+        for (const child of children) {
+          if (shadowingChildren.length >= 3) break
+          const childHints = computeElementStyleHints(child, cssRules)
+          const childBgProp = isOpaqueBackgroundValue(childHints['background-color'])
+            ? 'background-color'
+            : isOpaqueBackgroundValue(childHints.background)
+              ? 'background'
+              : null
+          if (childBgProp) {
+            const bgVal = childHints[childBgProp]!
+            shadowingChildren.push(
+              `Child <${child.tagName.toLowerCase()}> (${formatElementRef(child)}) has opaque ${childBgProp}: ${bgVal}, which may visually shadow "${item.target}"'s background.`,
+            )
+          } else if (children.length === 1) {
+            // Unwrap single-child layout wrappers (e.g. body > .app > .page)
+            inspectChildren(child, depth + 1)
+          }
+        }
+      }
+      inspectChildren(el, 1)
+      warnings.push(...shadowingChildren)
+    }
+
+    // 3. Check hidden ancestors
+    let anc: DefaultTreeAdapterTypes.ParentNode | null = el.parentNode
+    while (anc && isElementNode(anc)) {
+      const ancTag = anc.tagName.toLowerCase()
+      if (ancTag === 'html') break
+      const ancHints = computeElementStyleHints(anc, cssRules)
+      if (ancHints.display?.toLowerCase() === 'none') {
+        warnings.push(
+          `Ancestor <${ancTag}> (${formatElementRef(anc)}) has display: none, which hides "${item.target}".`,
+        )
+        break
+      }
+      anc = anc.parentNode
+    }
+
+    out.push({
+      target: item.target,
+      resolvedSelector,
+      ...(dataRoscoId ? { dataRoscoId } : {}),
+      tag: el.tagName.toLowerCase(),
+      ...(inlineStyle ? { inlineStyle } : {}),
+      snippet: formatCompactElementSnippet(el),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    })
+  }
+
+  return out
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -501,15 +698,38 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
   const doc = parse5.parse(html)
   let idMap = indexElementsByRoscoId(doc)
   const stagedFiles = new Map<string, string>()
+  const trackedMutations: TrackedMutation[] = []
 
   for (let i = 0; i < operations.length; i++) {
-    const op = operations[i]!
-    const nodeId = typeof op.id === 'string' ? op.id.trim() : ''
+    const rawInputOp = operations[i]!
+    const rawOp = rawInputOp as unknown as Record<string, unknown>
+    const stylesInput =
+      rawInputOp.styles ??
+      (isRecord(rawOp.style) ? (rawOp.style as Record<string, string>) : undefined) ??
+      (isRecord(rawOp.css) ? (rawOp.css as Record<string, string>) : undefined)
+    const textInput = rawInputOp.text ?? (typeof rawOp.textContent === 'string' ? rawOp.textContent : undefined)
+    const attrsInput =
+      rawInputOp.attrs ?? (isRecord(rawOp.attributes) ? (rawOp.attributes as Record<string, string | null>) : undefined)
+    const op: BatchPatchOperation =
+      stylesInput !== rawInputOp.styles || textInput !== rawInputOp.text || attrsInput !== rawInputOp.attrs
+        ? { ...rawInputOp, styles: stylesInput, text: textInput, attrs: attrsInput }
+        : rawInputOp
+    const rawId =
+      typeof op.id === 'string'
+        ? op.id
+        : typeof rawOp.nodeId === 'string'
+          ? rawOp.nodeId
+          : typeof rawOp.selector === 'string'
+            ? rawOp.selector
+            : typeof rawOp.target === 'string'
+              ? rawOp.target
+              : ''
+    const nodeId = rawId.trim()
     if (!nodeId) {
       return batchRefused(`Operation at index ${i} requires a non-empty node id.`, i, op.id)
     }
 
-    const el = idMap.get(nodeId)
+    const el = resolveTargetElement(doc, idMap, nodeId)
     if (!el) {
       return batchRefused(`Element with data-rosco-id="${nodeId}" not found in artifact "${artifact.id}".`, i, nodeId)
     }
@@ -527,7 +747,8 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       if (place !== 'before' && place !== 'after' && place !== 'inside') {
         return batchRefused(`reorder_node place must be "before", "after", or "inside".`, i, nodeId)
       }
-      const targetEl = targetId === 'body' && place === 'inside' ? findBodyElement(doc) : idMap.get(targetId)
+      const targetEl =
+        targetId === 'body' && place === 'inside' ? findBodyElement(doc) : resolveTargetElement(doc, idMap, targetId)
       if (!targetEl) {
         return batchRefused(
           `Target element with data-rosco-id="${targetId}" not found in artifact "${artifact.id}".`,
@@ -565,6 +786,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
         stripAbsolutePlacementStyles(el)
       }
       idMap = indexElementsByRoscoId(doc)
+      trackedMutations.push({ target: nodeId, el, editedStyleProps: new Set() })
       continue
     }
 
@@ -579,6 +801,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       const idx = siblings.indexOf(el)
       siblings.splice(idx + 1, 0, cloned)
       idMap = indexElementsByRoscoId(doc)
+      trackedMutations.push({ target: nodeId, el: cloned, editedStyleProps: new Set() })
       continue
     }
 
@@ -607,10 +830,23 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       if (tag === 'html' || tag === 'head' || tag === 'body' || !el.parentNode) {
         return batchRefused(`Cannot delete <${tag}> element.`, i, nodeId)
       }
+      const deletedSelector = buildElementCssPath(el)
+      const deletedRoscoId = getAttr(el, 'data-rosco-id')?.trim() || undefined
       el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
       idMap = indexElementsByRoscoId(doc)
+      trackedMutations.push({
+        target: nodeId,
+        el,
+        editedStyleProps: new Set(),
+        deleted: true,
+        deletedSelector,
+        deletedRoscoId,
+        deletedTag: tag,
+      })
       continue
     }
+
+    const editedStyleProps = new Set<string>()
 
     if (op.html !== undefined && op.text !== undefined) {
       return batchRefused(`Operation at index ${i} cannot specify both "html" and "text".`, i, nodeId)
@@ -671,7 +907,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
       }
       const styleMap = parseStyleMap(getAttr(el, 'style'))
       for (const [rawProp, rawVal] of Object.entries(op.styles)) {
-        const prop = rawProp.trim().toLowerCase()
+        const prop = normalizeCssProp(rawProp)
         if (!prop) continue
         if (rawVal === null || rawVal === undefined || rawVal === '') {
           styleMap.delete(prop)
@@ -681,6 +917,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
             return batchRefused('Mustache "{{...}}" interpolation is forbidden in styles.', i, nodeId)
           }
           styleMap.set(prop, valStr)
+          editedStyleProps.add(prop)
         } else {
           return batchRefused(`Invalid style value for "${rawProp}" at index ${i}.`, i, nodeId)
         }
@@ -750,8 +987,11 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
         el.childNodes = [{ nodeName: '#text', value: op.text, parentNode: el }]
       }
     }
+
+    trackedMutations.push({ target: nodeId, el, editedStyleProps })
   }
 
+  const verification = buildPatchVerification(doc, trackedMutations)
   stagedFiles.set(primaryHtmlPath, parse5.serialize(doc))
   const updatedFiles: string[] = []
   for (const [absPath, content] of stagedFiles) {
@@ -764,6 +1004,7 @@ export function applyBatchDomPatch(options: ApplyBatchDomPatchOptions): BatchPat
     disposition: 'CARRIED',
     appliedCount: operations.length,
     updatedFiles,
+    ...(verification.length > 0 ? { verification } : {}),
   }
 }
 
@@ -771,7 +1012,7 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
   const { artifact, html, op, artifactsDir = path.dirname(artifact.htmlPath), writeFile = defaultWriteFile } = options
   const doc = parse5.parse(html)
   const idMap = indexElementsByRoscoId(doc)
-  const el = idMap.get(op.nodeId)
+  const el = resolveTargetElement(doc, idMap, op.nodeId)
 
   if (!el) {
     return refused(`Element with data-rosco-id="${op.nodeId}" not found in artifact "${artifact.id}".`)
@@ -781,22 +1022,25 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
     case 'update_styles': {
       const rawStyles = isRecord(op.payload.styles) ? op.payload.styles : op.payload
       const styleMap = parseStyleMap(getAttr(el, 'style'))
+      const editedStyleProps = new Set<string>()
       for (const [rawProp, rawVal] of Object.entries(rawStyles)) {
-        const prop = rawProp.trim().toLowerCase()
+        const prop = normalizeCssProp(rawProp)
         if (!prop || prop === 'styles') continue
         if (rawVal === null || rawVal === undefined || rawVal === '') {
           styleMap.delete(prop)
         } else if (typeof rawVal === 'string' || typeof rawVal === 'number') {
           styleMap.set(prop, String(rawVal).trim())
+          editedStyleProps.add(prop)
         }
       }
       const nextStyle = serializeStyleMap(styleMap)
       if (nextStyle) setAttr(el, 'style', nextStyle)
       else removeAttr(el, 'style')
 
+      const verification = buildPatchVerification(doc, [{ target: op.nodeId, el, editedStyleProps }])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
 
     case 'update_text': {
@@ -842,9 +1086,10 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
         return refused(`Refused update_text on <${tag}> because the element contains child HTML tags.`)
       }
       el.childNodes = [{ nodeName: '#text', value: text, parentNode: el }]
+      const verification = buildPatchVerification(doc, [{ target: op.nodeId, el, editedStyleProps: new Set() }])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
 
     case 'set_attr': {
@@ -877,9 +1122,12 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
         setAttr(el, name, strVal)
       }
 
+      const editedStyleProps =
+        lower === 'style' ? new Set(parseStyleMap(getAttr(el, 'style')).keys()) : new Set<string>()
+      const verification = buildPatchVerification(doc, [{ target: op.nodeId, el, editedStyleProps }])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
 
     case 'insert_html': {
@@ -920,9 +1168,10 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
         parent.childNodes.splice(insertAt, 0, ...nodes)
       }
 
+      const verification = buildPatchVerification(doc, [{ target: op.nodeId, el, editedStyleProps: new Set() }])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
 
     case 'delete_node': {
@@ -930,10 +1179,23 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
       if (tag === 'html' || tag === 'head' || tag === 'body' || !el.parentNode) {
         return refused(`Cannot delete <${tag}> element.`)
       }
+      const deletedSelector = buildElementCssPath(el)
+      const deletedRoscoId = getAttr(el, 'data-rosco-id')?.trim() || undefined
       el.parentNode.childNodes = el.parentNode.childNodes.filter((child) => child !== el)
+      const verification = buildPatchVerification(doc, [
+        {
+          target: op.nodeId,
+          el,
+          editedStyleProps: new Set(),
+          deleted: true,
+          deletedSelector,
+          deletedRoscoId,
+          deletedTag: tag,
+        },
+      ])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
 
     case 'set_position_mode': {
@@ -967,214 +1229,14 @@ export function applyDomPatch(options: ApplyDomPatchOptions): DomPatchResult {
       if (nextStyle) setAttr(el, 'style', nextStyle)
       else removeAttr(el, 'style')
 
+      const verification = buildPatchVerification(doc, [
+        { target: op.nodeId, el, editedStyleProps: new Set(['position']) },
+      ])
       const nextHtml = parse5.serialize(doc)
       writeFile(artifact.htmlPath, nextHtml)
-      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath] }
+      return { ok: true, disposition: 'CARRIED', updatedFiles: [artifact.htmlPath], verification }
     }
   }
-}
-
-interface ParsedSelectorStep {
-  combinator: '>' | ' ' | null
-  tag: string | null
-  id: string | null
-  classes: string[]
-  attrs: Array<{ name: string; value: string | null }>
-  nthOfType: number | null
-  nthChild: number | null
-}
-
-function splitSelectorTokens(selector: string): string[] {
-  const tokens: string[] = []
-  let current = ''
-  let parenDepth = 0
-  let bracketDepth = 0
-  let quote: string | null = null
-  for (let i = 0; i < selector.length; i++) {
-    const ch = selector[i]!
-    if (quote) {
-      current += ch
-      if (ch === quote && selector[i - 1] !== '\\') quote = null
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch
-      current += ch
-      continue
-    }
-    if (ch === '[') bracketDepth += 1
-    else if (ch === ']' && bracketDepth > 0) bracketDepth -= 1
-    else if (ch === '(') parenDepth += 1
-    else if (ch === ')' && parenDepth > 0) parenDepth -= 1
-    if (parenDepth === 0 && bracketDepth === 0) {
-      if (ch === '>') {
-        if (current.trim()) tokens.push(current.trim())
-        tokens.push('>')
-        current = ''
-        continue
-      }
-      if (/\s/.test(ch)) {
-        if (current.trim()) {
-          tokens.push(current.trim())
-          current = ''
-        }
-        continue
-      }
-    }
-    current += ch
-  }
-  if (current.trim()) tokens.push(current.trim())
-  return tokens
-}
-
-function parseSimpleSelector(raw: string, combinator: '>' | ' ' | null): ParsedSelectorStep {
-  let rest = raw.trim()
-  let nthOfType: number | null = null
-  let nthChild: number | null = null
-
-  rest = rest.replace(/:nth-of-type\((\d+)\)/gi, (_, n: string) => {
-    nthOfType = Number(n)
-    return ''
-  })
-  rest = rest.replace(/:nth-child\((\d+)\)/gi, (_, n: string) => {
-    nthChild = Number(n)
-    return ''
-  })
-
-  const attrs: Array<{ name: string; value: string | null }> = []
-  rest = rest.replace(/\[([^\]]+)\]/g, (_, inner: string) => {
-    const eq = inner.indexOf('=')
-    if (eq === -1) {
-      attrs.push({ name: inner.trim().toLowerCase(), value: null })
-    } else {
-      const name = inner.slice(0, eq).trim().toLowerCase()
-      const rawVal = inner.slice(eq + 1).trim()
-      const value =
-        (rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))
-          ? rawVal.slice(1, -1)
-          : rawVal
-      attrs.push({ name, value })
-    }
-    return ''
-  })
-
-  let id: string | null = null
-  const classes: string[] = []
-  rest = rest.replace(/#([^.#:\s]+)/g, (_, val: string) => {
-    id = val.replace(/\\(.)/g, '$1')
-    return ''
-  })
-  rest = rest.replace(/\.([^.#:\s]+)/g, (_, cls: string) => {
-    classes.push(cls.replace(/\\(.)/g, '$1'))
-    return ''
-  })
-
-  const cleanTag = rest.replace(/\\(.)/g, '$1').trim().toLowerCase()
-  const tag = cleanTag && cleanTag !== '*' ? cleanTag : null
-  return { combinator, tag, id, classes, attrs, nthOfType, nthChild }
-}
-
-function elementChildrenOf(node: DefaultTreeAdapterTypes.ParentNode): DefaultTreeAdapterTypes.Element[] {
-  return node.childNodes.filter((n): n is DefaultTreeAdapterTypes.Element => isElementNode(n))
-}
-
-function matchesSelectorStep(el: DefaultTreeAdapterTypes.Element, step: ParsedSelectorStep): boolean {
-  if (step.tag && el.tagName.toLowerCase() !== step.tag) return false
-  if (step.id !== null && getAttr(el, 'id') !== step.id) return false
-  if (step.classes.length > 0) {
-    const clsSet = new Set((getAttr(el, 'class') ?? '').split(/\s+/).filter(Boolean))
-    for (const c of step.classes) {
-      if (!clsSet.has(c)) return false
-    }
-  }
-  for (const attr of step.attrs) {
-    const actual = getAttr(el, attr.name)
-    if (actual === null) return false
-    if (attr.value !== null && actual !== attr.value) return false
-  }
-  if (step.nthOfType !== null && el.parentNode) {
-    let idx = 0
-    const tag = el.tagName.toLowerCase()
-    for (const sib of elementChildrenOf(el.parentNode)) {
-      if (sib.tagName.toLowerCase() === tag) {
-        idx += 1
-        if (sib === el) break
-      }
-    }
-    if (idx !== step.nthOfType) return false
-  }
-  if (step.nthChild !== null && el.parentNode) {
-    const idx = elementChildrenOf(el.parentNode).indexOf(el) + 1
-    if (idx !== step.nthChild) return false
-  }
-  return true
-}
-
-function collectDescendantElements(
-  root: DefaultTreeAdapterTypes.ParentNode,
-  out: DefaultTreeAdapterTypes.Element[] = [],
-): DefaultTreeAdapterTypes.Element[] {
-  for (const child of root.childNodes) {
-    if (!isElementNode(child)) continue
-    out.push(child)
-    collectDescendantElements(child, out)
-  }
-  return out
-}
-
-export function findElementByCssSelector(
-  doc: DefaultTreeAdapterTypes.Document,
-  selector: string,
-): DefaultTreeAdapterTypes.Element | null {
-  const clean = selector.trim()
-  if (!clean) return null
-
-  const tokens = splitSelectorTokens(clean)
-  if (tokens.length === 0) return null
-
-  const steps: ParsedSelectorStep[] = []
-  let pendingCombinator: '>' | ' ' | null = null
-  for (const token of tokens) {
-    if (token === '>') {
-      pendingCombinator = '>'
-      continue
-    }
-    steps.push(parseSimpleSelector(token, steps.length === 0 ? null : (pendingCombinator ?? ' ')))
-    pendingCombinator = null
-  }
-  if (steps.length === 0) return null
-
-  const body = findBodyElement(doc)
-  const firstStep = steps[0]!
-  let matches: DefaultTreeAdapterTypes.Element[] = []
-
-  if (firstStep.tag === 'html') {
-    matches = collectDescendantElements(doc).filter((el) => matchesSelectorStep(el, firstStep))
-  } else if (firstStep.tag === 'body' && body && matchesSelectorStep(body, firstStep)) {
-    matches = [body]
-  } else {
-    const searchRoot: DefaultTreeAdapterTypes.ParentNode = body ?? doc
-    matches = collectDescendantElements(searchRoot).filter((el) => matchesSelectorStep(el, firstStep))
-  }
-
-  for (let i = 1; i < steps.length; i++) {
-    const step = steps[i]!
-    const next: DefaultTreeAdapterTypes.Element[] = []
-    const seen = new Set<DefaultTreeAdapterTypes.Element>()
-    for (const parent of matches) {
-      const pool = step.combinator === '>' ? elementChildrenOf(parent) : collectDescendantElements(parent)
-      for (const candidate of pool) {
-        if (!seen.has(candidate) && matchesSelectorStep(candidate, step)) {
-          seen.add(candidate)
-          next.push(candidate)
-        }
-      }
-    }
-    matches = next
-    if (matches.length === 0) return null
-  }
-
-  return matches[0] ?? null
 }
 
 export function stampElementRoscoId(

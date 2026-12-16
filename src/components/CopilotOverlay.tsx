@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Paintbrush, RotateCcw, Sparkles, Trash2, Wrench, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Check, Eye, EyeOff, Paintbrush, RotateCcw, Sparkles, Trash2, Wrench, X } from 'lucide-react'
 import { useCopilotSettings } from '../lib/copilotSettings'
 import {
   applyCopilotProposal,
@@ -15,6 +25,7 @@ import {
   type CopilotMessage,
 } from '../lib/localCopilot'
 import { useStore } from '../lib/store'
+import { applyUiThemeCss, getUiThemeSnapshot, type UiThemeSnapshot } from '../lib/uiTheme'
 import { Markdown } from './Markdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
@@ -79,7 +90,7 @@ function computeAnchorPosition(anchor: HTMLElement | null): OverlayPosition {
   return { right, bottom, width, maxHeight }
 }
 
-/** Transient floating overlay for `@copilot` responses and interactive proposals,
+/** Transient floating overlay for Rosco `@app` responses and gated proposals,
  *  anchored to the unified PromptBar and portaled directly to `document.body`. */
 export function CopilotOverlay({
   canvasId,
@@ -138,7 +149,7 @@ export function CopilotOverlay({
     <div
       data-slot="copilot-overlay"
       role="dialog"
-      aria-label="Local Copilot"
+      aria-label="Rosco"
       style={{
         right: `${pos.right}px`,
         bottom: `${pos.bottom}px`,
@@ -150,13 +161,13 @@ export function CopilotOverlay({
       <div className="flex flex-none items-center justify-between gap-2 border-b border-[var(--ui-border-color)] px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Sparkles className="size-3.5 flex-none text-brand" />
-          <span className="truncate text-caption font-medium text-ink">{settings.model}</span>
+          <span className="truncate text-caption font-medium text-ink">Rosco · {settings.model}</span>
           <Button
             variant="bare"
             size="sm"
             className="h-auto flex-none gap-1 rounded-tag px-1 py-0.5 text-micro text-ink-faint transition-colors hover:bg-paper-deep hover:text-ink"
             title={`${statusLabel(endpointStatus)} — click to check endpoint`}
-            aria-label={`Copilot endpoint status: ${statusLabel(endpointStatus)}`}
+            aria-label={`Rosco endpoint status: ${statusLabel(endpointStatus)}`}
             onClick={() => void probeCopilotEndpoint()}
           >
             <span className={cn('size-1.5 rounded-full', statusDotClass(endpointStatus))} />
@@ -196,7 +207,7 @@ export function CopilotOverlay({
             variant="ghost"
             size="icon-sm"
             className="size-6 rounded-full text-ink-faint hover:text-ink"
-            aria-label="Close Copilot overlay"
+            aria-label="Close Rosco overlay"
             onClick={onClose}
           >
             <X className="size-3.5" />
@@ -210,8 +221,10 @@ export function CopilotOverlay({
       >
         {messages.length === 0 ? (
           <p className="py-3 text-center text-caption text-ink-faint">
-            Use <code className="font-mono">@copilot</code> to ask your local model for design feedback, patch
-            proposals, or <code className="font-mono">.canvas/ui-theme.css</code> shell themes.
+            Use <code className="font-mono">@app</code> (review before apply) to customize Rosco Studio (
+            <code className="font-mono">.canvas/ui-theme.css</code>, plugins) or{' '}
+            <code className="font-mono">@canvas</code> for instant artboard edits with{' '}
+            <code className="font-mono">⌘Z</code> undo.
           </p>
         ) : (
           messages.map((msg) => <CopilotBubble key={msg.id} message={msg} />)
@@ -233,11 +246,27 @@ export function CopilotBubble({ message }: { message: CopilotMessage }) {
   const [applyError, setApplyError] = useState<string | null>(null)
   const [themeBusy, setThemeBusy] = useState(false)
   const [themeError, setThemeError] = useState<string | null>(null)
+  const [themePreviewing, setThemePreviewing] = useState(false)
+  const prePreviewThemeRef = useRef<UiThemeSnapshot | null>(null)
   const [tokenBusy, setTokenBusy] = useState(false)
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [toolsBusy, setToolsBusy] = useState(false)
   const [toolsError, setToolsError] = useState<string | null>(null)
   const aiUndoCount = useStore((s) => s.aiUndo.count)
+
+  const stopThemePreview = useCallback(() => {
+    const saved = prePreviewThemeRef.current
+    if (!saved) return
+    prePreviewThemeRef.current = null
+    setThemePreviewing(false)
+    applyUiThemeCss(saved.css, { updatedAt: saved.updatedAt })
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      stopThemePreview()
+    }
+  }, [stopThemePreview])
 
   if (message.role === 'user') {
     return (
@@ -334,30 +363,63 @@ export function CopilotBubble({ message }: { message: CopilotMessage }) {
                 {message.uiThemeProposal.reset ? 'Reset .canvas/ui-theme.css' : '.canvas/ui-theme.css'}
               </span>
             </span>
-            {message.uiThemeProposal.applied && (
+            {message.uiThemeProposal.applied ? (
               <Badge tone="success" shape="tag" className="gap-1 text-micro">
                 <Check className="size-2.5" />
                 Active
               </Badge>
-            )}
+            ) : themePreviewing ? (
+              <Badge tone="outline" shape="tag" className="gap-1 text-micro text-brand">
+                <Eye className="size-2.5" />
+                Preview
+              </Badge>
+            ) : null}
           </div>
           <div className="flex items-center gap-1.5">
             {!message.uiThemeProposal.applied ? (
-              <Button
-                variant="primary"
-                size="sm"
-                className="h-7 flex-1 text-caption"
-                disabled={themeBusy}
-                onClick={() => {
-                  setThemeBusy(true)
-                  setThemeError(null)
-                  void applyCopilotUiThemeProposal(message.id, message.uiThemeProposal!)
-                    .catch((err: unknown) => setThemeError(err instanceof Error ? err.message : 'Apply failed'))
-                    .finally(() => setThemeBusy(false))
-                }}
-              >
-                {themeBusy ? 'Applying…' : 'Apply UI Theme'}
-              </Button>
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-caption text-ink-soft"
+                  disabled={themeBusy}
+                  title="Preview CSS overrides in memory without writing .canvas/ui-theme.css"
+                  onClick={() => {
+                    if (themePreviewing) {
+                      stopThemePreview()
+                    } else {
+                      prePreviewThemeRef.current = getUiThemeSnapshot()
+                      setThemePreviewing(true)
+                      applyUiThemeCss(message.uiThemeProposal!.reset ? '' : message.uiThemeProposal!.css)
+                    }
+                  }}
+                >
+                  {themePreviewing ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                  <span>{themePreviewing ? 'Stop' : 'Preview'}</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="h-7 flex-1 text-caption"
+                  disabled={themeBusy}
+                  onClick={() => {
+                    setThemeBusy(true)
+                    setThemeError(null)
+                    const savedCss = prePreviewThemeRef.current?.css
+                    prePreviewThemeRef.current = null
+                    setThemePreviewing(false)
+                    const targetProposal =
+                      savedCss !== undefined
+                        ? { ...message.uiThemeProposal!, previousCss: savedCss }
+                        : message.uiThemeProposal!
+                    void applyCopilotUiThemeProposal(message.id, targetProposal)
+                      .catch((err: unknown) => setThemeError(err instanceof Error ? err.message : 'Apply failed'))
+                      .finally(() => setThemeBusy(false))
+                  }}
+                >
+                  {themeBusy ? 'Applying…' : 'Apply UI Theme'}
+                </Button>
+              </>
             ) : (
               <Button
                 variant="default"
@@ -502,5 +564,169 @@ export function CopilotBubble({ message }: { message: CopilotMessage }) {
         </div>
       )}
     </div>
+  )
+}
+
+const FLOATING_TURN_WIDTH = 320
+const FLOATING_TURN_EST_HEIGHT = 116
+const FLOATING_TURN_GAP = 14
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n))
+}
+
+function getSelectedObjectRect(): DOMRect | null {
+  if (typeof document === 'undefined') return null
+  const elOutline = document.querySelector('[data-element-outline]')
+  if (elOutline) {
+    const r = elOutline.getBoundingClientRect()
+    if (r.width > 0 && r.height > 0) return r
+  }
+  const frameSelections = [...document.querySelectorAll('[data-frame-selection]')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+  if (frameSelections.length === 0) return null
+  const left = Math.min(...frameSelections.map((r) => r.left))
+  const top = Math.min(...frameSelections.map((r) => r.top))
+  const right = Math.max(...frameSelections.map((r) => r.right))
+  const bottom = Math.max(...frameSelections.map((r) => r.bottom))
+  return new DOMRect(left, top, right - left, bottom - top)
+}
+
+function computeFloatingTurnPosition(): { left: number; top: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+  const boxW = Math.min(FLOATING_TURN_WIDTH, vw - VIEWPORT_MARGIN * 2)
+  const boxH = FLOATING_TURN_EST_HEIGHT
+  const maxLeft = Math.max(VIEWPORT_MARGIN, vw - boxW - VIEWPORT_MARGIN)
+  const maxTop = Math.max(VIEWPORT_MARGIN, vh - boxH - VIEWPORT_MARGIN)
+
+  const target = getSelectedObjectRect()
+  if (target) {
+    // Prefer placing beside/below/above the selected object without overlapping it.
+    if (target.bottom + FLOATING_TURN_GAP + boxH <= vh - VIEWPORT_MARGIN) {
+      return {
+        left: clamp(target.left, VIEWPORT_MARGIN, maxLeft),
+        top: target.bottom + FLOATING_TURN_GAP,
+      }
+    }
+    if (target.right + FLOATING_TURN_GAP + boxW <= vw - VIEWPORT_MARGIN) {
+      return {
+        left: target.right + FLOATING_TURN_GAP,
+        top: clamp(target.top, VIEWPORT_MARGIN, maxTop),
+      }
+    }
+    if (target.top - FLOATING_TURN_GAP - boxH >= VIEWPORT_MARGIN) {
+      return {
+        left: clamp(target.left, VIEWPORT_MARGIN, maxLeft),
+        top: target.top - FLOATING_TURN_GAP - boxH,
+      }
+    }
+    if (target.left - FLOATING_TURN_GAP - boxW >= VIEWPORT_MARGIN) {
+      return {
+        left: target.left - FLOATING_TURN_GAP - boxW,
+        top: clamp(target.top, VIEWPORT_MARGIN, maxTop),
+      }
+    }
+  }
+
+  const stageRect =
+    typeof document !== 'undefined' ? document.querySelector('.stage')?.getBoundingClientRect() : undefined
+  if (stageRect && stageRect.width > 0 && stageRect.height > 0) {
+    return {
+      left: clamp(stageRect.left + (stageRect.width - boxW) / 2, VIEWPORT_MARGIN, maxLeft),
+      top: clamp(stageRect.top + stageRect.height / 2 - boxH / 2, VIEWPORT_MARGIN, maxTop),
+    }
+  }
+  return {
+    left: clamp((vw - boxW) / 2, VIEWPORT_MARGIN, maxLeft),
+    top: clamp(vh / 2 - boxH / 2, VIEWPORT_MARGIN, maxTop),
+  }
+}
+
+/** Anchored stay-open floating turn shell portaled directly to `document.body`. */
+export function FloatingTurnPortal({
+  open,
+  working = false,
+  ariaLabel = 'Floating prompt turn',
+  className,
+  children,
+}: {
+  open: boolean
+  working?: boolean
+  ariaLabel?: string
+  className?: string
+  children: ReactNode
+}) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const initialPos = useMemo(() => (open ? computeFloatingTurnPosition() : null), [open])
+  const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null)
+  const activePos = dragPos ?? initialPos
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return
+    const target = e.target instanceof Element ? e.target : null
+    if (!target || !target.closest('[data-drag-handle]')) return
+    if (target.closest('button, textarea, input, select, a, [role="button"]')) return
+    const rect = boxRef.current?.getBoundingClientRect()
+    if (!rect) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startY = e.clientY
+    const startLeft = rect.left
+    const startTop = rect.top
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const maxLeft = Math.max(VIEWPORT_MARGIN, vw - rect.width - VIEWPORT_MARGIN)
+    const maxTop = Math.max(VIEWPORT_MARGIN, vh - rect.height - VIEWPORT_MARGIN)
+
+    const onMove = (ev: PointerEvent) => {
+      setDragPos({
+        left: clamp(startLeft + (ev.clientX - startX), VIEWPORT_MARGIN, maxLeft),
+        top: clamp(startTop + (ev.clientY - startY), VIEWPORT_MARGIN, maxTop),
+      })
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  if (typeof document === 'undefined') return null
+  return createPortal(
+    <AnimatePresence onExitComplete={() => setDragPos(null)}>
+      {open && activePos && (
+        <motion.div
+          ref={boxRef}
+          key="floating-turn"
+          data-slot="copilot-overlay"
+          data-variant="floating-turn"
+          data-working={working ? 'true' : undefined}
+          role="dialog"
+          aria-label={ariaLabel}
+          onPointerDown={onPointerDown}
+          initial={{ opacity: 0, y: 10, scaleX: 0.9, scaleY: 0.84, borderRadius: 26 }}
+          animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1, borderRadius: 14 }}
+          exit={{ opacity: 0, y: 8, scaleX: 0.91, scaleY: 0.85, borderRadius: 26 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }}
+          style={{
+            left: `${activePos.left}px`,
+            top: `${activePos.top}px`,
+            transformOrigin: 'center bottom',
+          }}
+          className={cn(
+            'fixed z-[70] flex w-[min(320px,calc(100vw-24px))] max-w-[320px] flex-col overflow-hidden rounded-panel border border-[var(--ui-border-color)] text-body text-ink shadow-pop',
+            className,
+          )}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
   )
 }

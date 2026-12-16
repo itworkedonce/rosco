@@ -30,11 +30,22 @@ export interface DomPatchOp {
   payload: Record<string, unknown>
 }
 
+export interface PatchTargetVerification {
+  target: string
+  resolvedSelector: string
+  dataRoscoId?: string
+  tag: string
+  inlineStyle?: string
+  snippet: string
+  warnings?: string[]
+}
+
 export interface DomPatchResult {
   ok: boolean
   disposition: WriteBackDisposition
   reason?: string
   updatedFiles: string[]
+  verification?: PatchTargetVerification[]
   diagnostics?: MutationDiagnostics
 }
 
@@ -94,6 +105,7 @@ export interface BatchPatchResult {
     height: number
   }>
   durationMs?: number
+  verification?: PatchTargetVerification[]
   diagnostics?: MutationDiagnostics
 }
 
@@ -169,6 +181,8 @@ export const LOCAL_MCP_TOOLS = [
   'list_artifacts',
   'read_artifact',
   'write_html',
+  'delete_artifact',
+  'arrange_artifacts',
   'promote_to_artifact',
   'query_tokens',
   'update_token',

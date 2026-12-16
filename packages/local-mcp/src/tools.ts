@@ -186,6 +186,123 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
     },
   },
 
+  delete_artifact: {
+    name: 'delete_artifact',
+    description:
+      'Delete an HTML5 artboard/artifact from design-system/artifacts/ and remove it from .canvas/layout.json with one-click AI undo rollback.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        artifactId: {
+          type: 'string',
+          description: 'Target artifact id without .html extension (e.g. "koto-proposal" or "pricing.web").',
+        },
+        intent: {
+          type: 'string',
+          description:
+            'Short label summarizing this deletion for one-click AI undo (e.g. "Delete koto-proposal artboard").',
+        },
+      },
+      required: ['artifactId', 'intent'],
+      additionalProperties: false,
+    },
+    handler: async (args, bridge) => {
+      const artifactId = requireString(args, 'artifactId')
+      const intent = requireString(args, 'intent')
+      const result = await bridge.deleteArtifact(artifactId, intent)
+      return jsonTextResult(result)
+    },
+  },
+
+  arrange_artifacts: {
+    name: 'arrange_artifacts',
+    description:
+      'Rearrange artboards on the canvas into a neat grid, horizontal row, vertical column, or custom (x, y) positions. Writes atomically to .canvas/layout.json with one-click AI undo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['grid', 'row', 'column', 'positions'],
+          description:
+            'Layout mode: "grid" (multi-row grid), "row" (single horizontal strip), "column" (vertical stack), or "positions" (explicit x/y coordinates).',
+        },
+        artifactIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional ordered subset of artifact ids to rearrange (defaults to all artboards on the canvas).',
+        },
+        columns: {
+          type: 'number',
+          description: 'Optional column count when mode is "grid" (defaults to balanced sqrt grid, max 4).',
+        },
+        gap: {
+          type: 'number',
+          description: 'Optional spacing between artboards in canvas pixels (defaults to 80).',
+        },
+        positions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              artifactId: { type: 'string' },
+              x: { type: 'number' },
+              y: { type: 'number' },
+            },
+            required: ['artifactId', 'x', 'y'],
+            additionalProperties: false,
+          },
+          description: 'Explicit { artifactId, x, y } targets when mode is "positions".',
+        },
+        intent: {
+          type: 'string',
+          description:
+            'Short label summarizing this layout change for one-click AI undo (e.g. "Arrange artboards in 3-column grid").',
+        },
+      },
+      required: ['mode', 'intent'],
+      additionalProperties: false,
+    },
+    handler: async (args, bridge) => {
+      const rawMode = requireString(args, 'mode')
+      if (rawMode !== 'grid' && rawMode !== 'row' && rawMode !== 'column' && rawMode !== 'positions') {
+        throw new Error('mode must be one of "grid", "row", "column", or "positions".')
+      }
+      const intent = requireString(args, 'intent')
+      const artifactIds = Array.isArray(args.artifactIds)
+        ? args.artifactIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+        : undefined
+      const columns =
+        typeof args.columns === 'number' && Number.isFinite(args.columns) && args.columns >= 1
+          ? args.columns
+          : undefined
+      const gap = typeof args.gap === 'number' && Number.isFinite(args.gap) && args.gap >= 0 ? args.gap : undefined
+      const positions = Array.isArray(args.positions)
+        ? args.positions
+            .filter((p): p is Record<string, unknown> => typeof p === 'object' && p !== null)
+            .map((p) => ({
+              artifactId: typeof p.artifactId === 'string' ? p.artifactId.trim() : '',
+              x: typeof p.x === 'number' ? p.x : Number.NaN,
+              y: typeof p.y === 'number' ? p.y : Number.NaN,
+            }))
+            .filter((p) => p.artifactId.length > 0 && Number.isFinite(p.x) && Number.isFinite(p.y))
+        : undefined
+      if (rawMode === 'positions' && (!positions || positions.length === 0)) {
+        throw new Error('positions array with { artifactId, x, y } is required when mode is "positions".')
+      }
+      const result = await bridge.arrangeArtifacts({
+        mode: rawMode,
+        ...(artifactIds ? { artifactIds } : {}),
+        ...(columns !== undefined ? { columns } : {}),
+        ...(gap !== undefined ? { gap } : {}),
+        ...(positions ? { positions } : {}),
+        intent,
+      })
+      return jsonTextResult(result)
+    },
+  },
+
   promote_to_artifact: {
     name: 'promote_to_artifact',
     description:
@@ -410,7 +527,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   patch_node: {
     name: 'patch_node',
     description:
-      'Apply a semantic DomPatchOp to a node identified by data-rosco-id inside an artifact (supports update_styles, update_text, set_attr, insert_html, delete_node, set_position_mode).',
+      'Apply a semantic DomPatchOp to a node identified by data-rosco-id or CSS selector path (e.g. "body" or "body > div:nth-of-type(1)") inside an artifact. Returns updated verification snippet and any shadowing/override warnings.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -420,7 +537,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
         },
         nodeId: {
           type: 'string',
-          description: 'Target element data-rosco-id value.',
+          description: 'Target element data-rosco-id value, "body", or CSS selector path.',
         },
         action: {
           type: 'string',
@@ -467,7 +584,7 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
   batch_patch: {
     name: 'batch_patch',
     description:
-      'Transactionally apply DOM operations (targeting data-rosco-id) and/or clone_artboard / spatial position updates in a single atomic batch. Commits all file and .canvas/layout.json changes in one undo entry or rolls back cleanly.',
+      'Transactionally apply DOM operations (targeting data-rosco-id, "body", or CSS selector paths) and/or clone_artboard / spatial position updates in a single atomic batch. Returns post-edit verification snippets and any shadowing/override warnings.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -492,8 +609,11 @@ export const TOOL_REGISTRY: Record<LocalMcpToolName, ToolDefinition> = {
           items: {
             type: 'object',
             properties: {
-              op: { type: 'string', enum: ['patch', 'clone_artboard'] },
-              id: { type: 'string', description: 'Target element data-rosco-id value (for DOM patch operations).' },
+              op: { type: 'string', enum: ['patch', 'clone_artboard', 'reorder_node', 'duplicate_node'] },
+              id: {
+                type: 'string',
+                description: 'Target element data-rosco-id, "body", or CSS selector path (for DOM patch operations).',
+              },
               source: { type: 'string', description: 'Source artifact id for clone_artboard.' },
               target: { type: 'string', description: 'New target artifact id for clone_artboard.' },
               position: {

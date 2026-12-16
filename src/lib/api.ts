@@ -162,6 +162,239 @@ export const api = {
       body: JSON.stringify(input),
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
+  copilotStructuredChat: (
+    input: {
+      providerId?: string
+      url: string
+      model: string
+      apiKey?: string
+      headers?: Record<string, string>
+      systemPrompt: string
+      messages: Array<
+        | { role: 'user'; content: string }
+        | {
+            role: 'assistant'
+            content: string
+            toolCalls?: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+          }
+        | {
+            role: 'tool'
+            toolCallId: string
+            tool: string
+            content: string
+            isError?: boolean
+            images?: Array<{ mimeType: string; data: string }>
+          }
+      >
+      tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
+      disableNativeTools?: boolean
+      stripImages?: boolean
+      timeoutMs?: number
+    },
+    options?: { signal?: AbortSignal },
+  ) =>
+    req<{
+      ok: boolean
+      status: number
+      contentType: string
+      body: string
+      adapter?: 'openai' | 'anthropic' | 'ollama'
+      usedFallback?: boolean
+      strippedImages?: boolean
+      reply: string
+      toolCalls: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+      error?: string
+    }>('/api/copilot/chat', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, structured: true }),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    }),
+  copilotStructuredStream: async (
+    input: {
+      providerId?: string
+      url: string
+      model: string
+      apiKey?: string
+      headers?: Record<string, string>
+      systemPrompt: string
+      messages: Array<
+        | { role: 'user'; content: string }
+        | {
+            role: 'assistant'
+            content: string
+            toolCalls?: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+          }
+        | {
+            role: 'tool'
+            toolCallId: string
+            tool: string
+            content: string
+            isError?: boolean
+            images?: Array<{ mimeType: string; data: string }>
+          }
+      >
+      tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
+      disableNativeTools?: boolean
+      stripImages?: boolean
+      timeoutMs?: number
+    },
+    options?: {
+      signal?: AbortSignal
+      onTextDelta?: (delta: string) => void
+      onHtmlPreview?: (preview: { tool: string; artifactId?: string; html: string }) => void
+    },
+  ): Promise<{
+    ok: boolean
+    status: number
+    body: string
+    adapter?: 'openai' | 'anthropic' | 'ollama'
+    usedFallback?: boolean
+    strippedImages?: boolean
+    reply: string
+    toolCalls: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+    error?: string
+  }> => {
+    const res = await fetch('/api/copilot/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [COMPOSES_HEADER]: '1' },
+      body: JSON.stringify(input),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    })
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      const text = await res.text()
+      try {
+        const parsed = JSON.parse(text) as {
+          ok?: boolean
+          status?: number
+          body?: string
+          adapter?: 'openai' | 'anthropic' | 'ollama'
+          usedFallback?: boolean
+          strippedImages?: boolean
+          reply?: string
+          toolCalls?: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+          error?: string
+        }
+        return {
+          ok: Boolean(parsed.ok),
+          status: typeof parsed.status === 'number' ? parsed.status : res.status,
+          body: typeof parsed.body === 'string' ? parsed.body : text,
+          adapter: parsed.adapter,
+          usedFallback: parsed.usedFallback,
+          strippedImages: parsed.strippedImages,
+          reply: typeof parsed.reply === 'string' ? parsed.reply : '',
+          toolCalls: Array.isArray(parsed.toolCalls) ? parsed.toolCalls : [],
+          error: parsed.error,
+        }
+      } catch {
+        return {
+          ok: false,
+          status: res.status,
+          body: text,
+          reply: '',
+          toolCalls: [],
+          error: `Stream returned HTTP ${res.status}: ${text.slice(0, 200)}`,
+        }
+      }
+    }
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let eventName = ''
+    let finalResult: {
+      ok: boolean
+      status: number
+      body: string
+      adapter?: 'openai' | 'anthropic' | 'ollama'
+      usedFallback?: boolean
+      strippedImages?: boolean
+      reply: string
+      toolCalls: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+      error?: string
+    } | null = null
+    let streamedReply = ''
+
+    const handleEvent = (ev: string, dataStr: string) => {
+      if (!dataStr) return
+      let payload: Record<string, unknown>
+      try {
+        const raw = JSON.parse(dataStr) as unknown
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+        payload = raw as Record<string, unknown>
+      } catch {
+        return
+      }
+      if (ev === 'text' && typeof payload.delta === 'string') {
+        streamedReply += payload.delta
+        options?.onTextDelta?.(payload.delta)
+      } else if (ev === 'html_preview' && typeof payload.html === 'string') {
+        options?.onHtmlPreview?.({
+          tool: typeof payload.tool === 'string' ? payload.tool : 'write_html',
+          artifactId: typeof payload.artifactId === 'string' ? payload.artifactId : undefined,
+          html: payload.html,
+        })
+      } else if (ev === 'done') {
+        finalResult = {
+          ok: payload.ok !== false,
+          status: typeof payload.status === 'number' ? payload.status : 200,
+          body: '',
+          adapter:
+            payload.adapter === 'openai' || payload.adapter === 'anthropic' || payload.adapter === 'ollama'
+              ? payload.adapter
+              : undefined,
+          usedFallback: payload.usedFallback === true,
+          strippedImages: payload.strippedImages === true,
+          reply: typeof payload.reply === 'string' ? payload.reply : streamedReply,
+          toolCalls: Array.isArray(payload.toolCalls)
+            ? (payload.toolCalls as Array<{ id: string; tool: string; args: Record<string, unknown> }>)
+            : [],
+        }
+      } else if (ev === 'error') {
+        finalResult = {
+          ok: false,
+          status: typeof payload.status === 'number' ? payload.status : 502,
+          body: '',
+          reply: '',
+          toolCalls: [],
+          error: typeof payload.error === 'string' ? payload.error : 'Provider stream failed.',
+        }
+      }
+    }
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        while (true) {
+          const nl = buffer.indexOf('\n')
+          if (nl === -1) break
+          const line = buffer.slice(0, nl).replace(/\r$/, '')
+          buffer = buffer.slice(nl + 1)
+          if (line === '') {
+            eventName = ''
+          } else if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim()
+          } else if (line.startsWith('data:')) {
+            handleEvent(eventName || 'message', line.slice(5).trim())
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+
+    return (
+      finalResult ?? {
+        ok: true,
+        status: 200,
+        body: '',
+        reply: streamedReply,
+        toolCalls: [],
+      }
+    )
+  },
   copilotPing: (url: string, options?: { signal?: AbortSignal }) =>
     req<{ ok: boolean; reachable: boolean; latencyMs: number; status?: number; timedOut?: boolean; error?: string }>(
       '/api/copilot/ping',
@@ -222,12 +455,29 @@ export const api = {
       harness: 'agy' | 'claude' | 'codex' | 'opencode'
       model?: string
       systemPrompt?: string
-      prompt: string
+      prompt?: string
+      messages?: Array<
+        | { role: 'user'; content: string }
+        | {
+            role: 'assistant'
+            content: string
+            toolCalls?: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+          }
+        | { role: 'tool'; toolCallId: string; tool: string; content: string; isError?: boolean }
+      >
+      tools?: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
       timeoutMs?: number
     },
     options?: { signal?: AbortSignal },
   ) =>
-    req<{ ok: boolean; reply: string; latencyMs: number; error?: string }>('/api/copilot/cli/chat', {
+    req<{
+      ok: boolean
+      reply: string
+      toolCalls?: Array<{ id: string; tool: string; args: Record<string, unknown> }>
+      usedFallback?: boolean
+      latencyMs: number
+      error?: string
+    }>('/api/copilot/cli/chat', {
       method: 'POST',
       body: JSON.stringify(input),
       ...(options?.signal ? { signal: options.signal } : {}),
@@ -304,7 +554,7 @@ export const api = {
       ok: boolean
       tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
     }>('/api/mcp/tools'),
-  callMcpTool: (tool: string, args: Record<string, unknown> = {}) =>
+  callMcpTool: (tool: string, args: Record<string, unknown> = {}, options?: { undoCoalesceKey?: string }) =>
     req<{
       ok: boolean
       isError?: boolean
@@ -313,9 +563,16 @@ export const api = {
       error?: string
     }>('/api/mcp/call', {
       method: 'POST',
-      body: JSON.stringify({ tool, args }),
+      body: JSON.stringify({
+        tool,
+        args,
+        ...(options?.undoCoalesceKey ? { undoCoalesceKey: options.undoCoalesceKey } : {}),
+      }),
     }),
-  callMcpTools: (toolCalls: Array<{ tool: string; args?: Record<string, unknown> }>) =>
+  callMcpTools: (
+    toolCalls: Array<{ tool: string; args?: Record<string, unknown> }>,
+    options?: { undoCoalesceKey?: string },
+  ) =>
     req<{
       ok: boolean
       isError?: boolean
@@ -330,7 +587,10 @@ export const api = {
       error?: string
     }>('/api/mcp/call', {
       method: 'POST',
-      body: JSON.stringify({ toolCalls }),
+      body: JSON.stringify({
+        toolCalls,
+        ...(options?.undoCoalesceKey ? { undoCoalesceKey: options.undoCoalesceKey } : {}),
+      }),
     }),
   /* design memory */
   pinReference: (canvasId: string, frameId: string) =>

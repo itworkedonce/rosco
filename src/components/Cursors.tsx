@@ -22,7 +22,11 @@ export const Cursors = memo(function Cursors() {
         return (
           <div
             key={clientId}
-            className="pointer-events-none absolute z-30 origin-top-left [transition:transform_0.06s_linear]"
+            className={
+              p.kind === 'agent'
+                ? 'pointer-events-none absolute z-30 origin-top-left [transition:transform_0.28s_cubic-bezier(0.22,1,0.36,1)]'
+                : 'pointer-events-none absolute z-30 origin-top-left [transition:transform_0.06s_linear]'
+            }
             style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(calc(1 / var(--zoom, 1)))` }}
           >
             <svg width="18" height="20" viewBox="0 0 18 20">
@@ -35,15 +39,12 @@ export const Cursors = memo(function Cursors() {
               />
             </svg>
             <span
-              className="absolute left-3.5 top-4 whitespace-nowrap rounded-[999px_999px_999px_4px] px-2 py-[3px] text-[11px] font-medium text-white"
+              className="absolute left-3.5 top-4 inline-flex max-w-[260px] items-center gap-1 whitespace-nowrap rounded-[999px_999px_999px_4px] px-2 py-[3px] text-[11px] font-medium text-white shadow-sm"
               style={{ background: p.color }}
             >
-              {p.kind === 'agent' && (
-                <>
-                  <AgentIcon name={p.name} brand={p.brand} size={9} color="#fff" />{' '}
-                </>
-              )}
-              {p.name}
+              {p.kind === 'agent' && <AgentIcon name={p.name} brand={p.brand} size={9} color="#fff" />}
+              <span className="truncate">{p.name}</span>
+              {p.kind === 'agent' && p.status && <span className="truncate font-normal opacity-85">· {p.status}</span>}
             </span>
           </div>
         )

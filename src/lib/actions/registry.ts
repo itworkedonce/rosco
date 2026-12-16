@@ -421,7 +421,6 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.selectAll',
     menu: 'edit',
     section: 5,
-    keys: [mod('a')],
     /* claimed even when everything is already selected: left to the browser,
        a second ⌘A would select the editor's own text and controls */
     run: () => void selectAll(),

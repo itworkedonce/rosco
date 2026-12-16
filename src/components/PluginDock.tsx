@@ -61,7 +61,7 @@ const DEFAULT_ARTBOARD_HTML = `<!doctype html>
 <body>
   <section data-rosco-id="root" style="display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--color-border,#e5e7eb);border-radius:12px">
     <h1 data-rosco-id="title" style="font-size:24px;font-weight:600">New Artboard</h1>
-    <p data-rosco-id="copy" style="font-size:14px;color:var(--color-text-muted,#5f5e5b)">Edit styles in Design or ask AI Copilot.</p>
+    <p data-rosco-id="copy" style="font-size:14px;color:var(--color-text-muted,#5f5e5b)">Edit styles in Design or ask Rosco.</p>
   </section>
 </body>
 </html>`

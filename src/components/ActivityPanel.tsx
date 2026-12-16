@@ -195,8 +195,8 @@ export function ActivityPanel({
               ) : (
                 taskCount === 0 && (
                   <p className="mt-auto px-4 py-4 text-center text-caption text-ink-faint">
-                    Use <code className="font-mono">@canvas</code> for atomic canvas &amp; token edits, or{' '}
-                    <code className="font-mono">@copilot</code> for local AI chat &amp; proposals.
+                    Use <code className="font-mono">@canvas</code> for artboards, tokens &amp; layout, or{' '}
+                    <code className="font-mono">@app</code> for studio UI, plugins &amp; proposals.
                   </p>
                 )
               )}

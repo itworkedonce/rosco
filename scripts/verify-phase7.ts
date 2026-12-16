@@ -259,7 +259,7 @@ function assertStaticGuardrails(): void {
     'Expected agentSettings schema intact',
   )
   assert.ok(
-    readRepoFile('src/components/AgentsSettingsPane.tsx').includes('AI Copilot Provider'),
+    readRepoFile('src/components/AgentsSettingsPane.tsx').includes('Rosco Agent Provider'),
     'Expected AgentsSettingsPane intact',
   )
   const pluginDock = readRepoFile('src/components/PluginDock.tsx')

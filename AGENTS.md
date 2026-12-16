@@ -7,12 +7,12 @@
 
 ## Architecture Map
 
-- **Native Core (`src/components/`, `src/pages/CanvasPage.tsx`):** 60fps React canvas editor (`Stage.tsx`, `SideRail.tsx`, `Inspector.tsx`, `ElementPanel.tsx`, `PagePanel.tsx`, `LayersPanel.tsx`, `TokensPanel.tsx`, `ActivityPanel.tsx`, `PromptBar.tsx`, `TopBar.tsx`, `SettingsModal.tsx`). Floating overlays (`modal`, `popover`, `dropdown-menu`, `context-menu`, `select`, `tooltip`, `alert-dialog`, `toast`) portal to `document.body`.
-- **Client State (`src/lib/`):** `store.ts`, `history.ts` (`api.undoAiEdit()` + 20-entry metadata stack), `uiTheme.ts` (`--ui-*` + `?reset-ui`), `agentSettings.ts`, `localCopilot.ts`, `copilotSettings.ts` (`rosco:local-copilot`), `api.ts`, `ws.ts`.
+- **Native Core (`src/components/`, `src/pages/CanvasPage.tsx`):** 60fps React canvas editor (`Stage.tsx`, `SideRail.tsx`, `Inspector.tsx`, `ElementPanel.tsx`, `PagePanel.tsx`, `LayersPanel.tsx`, `TokensPanel.tsx`, `ActivityPanel.tsx`, `PromptBar.tsx`, `FloatingPromptTurn.tsx`, `TopBar.tsx`, `SettingsModal.tsx`). Floating overlays (`modal`, `popover`, `dropdown-menu`, `context-menu`, `select`, `tooltip`, `alert-dialog`, `toast`) portal to `document.body`.
+- **Client State (`src/lib/`):** `store.ts`, `history.ts` (`api.undoAiEdit()` + 20-entry metadata stack), `uiTheme.ts` (`--ui-*` + `?reset-ui`), `agentSettings.ts`, `localCopilot.ts` (facade over `src/lib/copilot/`), `copilotSettings.ts` (`rosco:local-copilot`), `promptComposer.ts`, `api.ts`, `ws.ts`.
 - **Sandboxed Plugins (`src/components/PluginDock.tsx`, `.canvas/plugins/`):** Isolated `sandbox="allow-scripts"` iframes fed by `ActiveTabContextGate`.
-- **Design Engine (`packages/design-engine/src/`):** `store.ts` (preserves `/* @rosco-fonts:start */` in `design-system/tokens.css`), `renderer.ts` (`<rosco-use>` compilation + font injection), `starterPlugins.ts`.
-- **Local Server (`server/`):** Bun HTTP/WS server (`index.ts`, `localStore.ts`, `fontStore.ts`, `memoryStore.ts`, `commentStore.ts`, `webhookStore.ts`, `uiThemeStore.ts`, `pluginHost.ts`).
-- **Local MCP (`packages/local-mcp/`, `packages/local-contracts/`):** `21` registered tools (including `get_ui_theme` and `update_ui_theme`), target `< 2.0 ms` `p50` latency.
+- **Design Engine (`packages/design-engine/src/`):** `store.ts` (preserves `/* @rosco-fonts:start */` in `design-system/tokens.css`), `renderer.ts` (`<rosco-use>` compilation + font injection), `patcher.ts`, `cssSelector.ts`, `starterPlugins.ts`.
+- **Local Server (`server/`):** Bun HTTP/WS server (`index.ts`, `localStore.ts`, `layoutStore.ts`, `copilotAdapter.ts`, `cliHarness.ts`, `fontStore.ts`, `memoryStore.ts`, `commentStore.ts`, `webhookStore.ts`, `uiThemeStore.ts`, `pluginHost.ts`).
+- **Local MCP (`packages/local-mcp/`, `packages/local-contracts/`):** `23` registered tools (including `delete_artifact`, `arrange_artifacts`, `get_ui_theme`, and `update_ui_theme`), target `< 2.0 ms` `p50` latency.
 
 ## Non-Negotiable Guardrails & Sync Pairs
 

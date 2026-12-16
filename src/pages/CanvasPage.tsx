@@ -20,6 +20,7 @@ import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
 import { ActivityPanel } from '../components/ActivityPanel'
+import { FloatingPromptTurn } from '../components/FloatingPromptTurn'
 import { WorkingNow } from '../components/WorkingNow'
 import { MobilePanelTabs, SideRail } from '../components/SideRail'
 import { LayersPanel, LayersRailToggle } from '../components/LayersPanel'
@@ -211,6 +212,7 @@ export function CanvasPage({
   const canvas = useStore((s) => s.canvas)
   const workspace = useStore((s) => s.workspace)
   const aiUndo = useStore((s) => s.aiUndo)
+  const floatingPromptOpen = useStore((s) => s.floatingPromptOpen)
   const missingTokenModalOpen = useStore((s) => s.missingTokenModalOpen)
   const connected = useStore((s) => s.connected)
   const presences = useStore((s) => s.presences)
@@ -423,6 +425,30 @@ export function CanvasPage({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [canvasId, presenting]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Press Ctrl+A (or Cmd+A on Mac) outside typing/inline editors to open the stay-open floating prompt turn. */
+  useEffect(() => {
+    const isMac = MOD_KEY === '⌘'
+    const isBlockedTarget = (target: EventTarget | null) =>
+      isTypingTarget(target) ||
+      isMenuTarget(target) ||
+      target instanceof HTMLIFrameElement ||
+      (target instanceof Element && target.closest('[role="dialog"]') !== null)
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.altKey || e.shiftKey) return
+      const modMatch = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (!modMatch || pressedKey(e) !== 'a') return
+      if (isBlockedTarget(e.target)) return
+      const s = useStore.getState()
+      if (presenting || guest || !canEditOpenCanvas(s) || s.floatingPromptOpen) return
+      e.preventDefault()
+      s.setFloatingPromptOpen(true)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [guest, presenting])
 
   /* Native copy/cut/paste events let us write the selection's token and read
      clipboard images without asking for clipboard-read permission. */
@@ -1341,6 +1367,13 @@ export function CanvasPage({
         <PluginDock canvasId={canvasId} docked={docked} rulerInset={rulerInset} onNotice={showToast} />
       )}
       {!guest && <SettingsModal onNotice={showToast} onOpenShortcuts={() => setShortcutsOpen(true)} />}
+      {!readOnly && !presenting && (
+        <FloatingPromptTurn
+          canvasId={canvasId}
+          open={floatingPromptOpen}
+          onClose={() => useStore.getState().setFloatingPromptOpen(false)}
+        />
+      )}
       <Input
         ref={placeImageRef}
         type="file"

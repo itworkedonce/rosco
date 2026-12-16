@@ -43,7 +43,7 @@ export function SettingsModal({
         <div>
           <ModalTitle>{t('shell.settings')}</ModalTitle>
           <ModalLede>
-            Configure Rosco workspace preferences, appearance, fonts, AI copilot agents, and sandboxed plugins.
+            Configure Rosco workspace preferences, appearance, fonts, Rosco AI agents, and sandboxed plugins.
           </ModalLede>
         </div>
         <Button

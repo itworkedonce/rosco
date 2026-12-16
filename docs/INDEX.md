@@ -4,7 +4,7 @@ This directory is the canonical documentation hub for **Rosco Semantic Canvas**.
 
 ## Core Reference
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Current-state system map: local-first HTML5 design engine, Bun server, `AiUndoRingBuffer`, 21-tool Local MCP server, Native Core vs. sandboxed `PluginDock` microkernel, Studio UI v2 tokens, and code style conventions.
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Current-state system map: local-first HTML5 design engine, Bun server, `AiUndoRingBuffer`, 23-tool Local MCP server, Native Core vs. sandboxed `PluginDock` microkernel, Studio UI v2 tokens, and code style conventions.
 - [ROADMAP.md](./ROADMAP.md) — Living milestone tracker covering completed Phases 0–9, the Doop → Rosco deep rename, active initiatives, and known baseline gaps.
 
 ## Plans & Research
@@ -12,6 +12,8 @@ This directory is the canonical documentation hub for **Rosco Semantic Canvas**.
 - [plans/README.md](./plans/README.md) — Lifecycle for active implementation plans (`docs/plans/` → `docs/ROADMAP.md`).
 - [plans/tauri-desktop.md](./plans/tauri-desktop.md) — Active plan for wrapping Rosco in a Tauri v2 desktop shell with sidecar lifecycle and clean HTML export.
 - [research/README.md](./research/README.md) — Template for promoting external NotebookLM research findings into `docs/research/<topic>.md`.
+- [research/space-floating-prompt-turn.md](./research/space-floating-prompt-turn.md) — Adopted stay-open floating prompt turn on `Space` with Save/Discard undo discipline.
+- [research/artboard-restore-loading-ux.md](./research/artboard-restore-loading-ux.md) — Proposed future UX options for eliminating the white empty flash when restoring deleted artboards.
 
 ## Audits & History
 

@@ -1155,11 +1155,13 @@ export const FrameView = memo(function FrameView({
     let cancelled = false
     const morphFromPreviewOrComposed = async () => {
       let targetHtml = composed
-      try {
-        const res = await fetch(`/_preview/${encodeURIComponent(frame.id)}`, { cache: 'no-store' })
-        if (res.ok) targetHtml = await res.text()
-      } catch {
-        /* fallback to composed HTML when preview server is unreachable (e.g. unit tests) */
+      if (!useStore.getState().floatingPromptPreview) {
+        try {
+          const res = await fetch(`/_preview/${encodeURIComponent(frame.id)}`, { cache: 'no-store' })
+          if (res.ok) targetHtml = await res.text()
+        } catch {
+          /* fallback to composed HTML when preview server is unreachable (e.g. unit tests) */
+        }
       }
       if (cancelled || request !== htmlRequest.current) return
       const reply = await requestFrame(frame.id, 'rosco:html', { html: targetHtml, basis })

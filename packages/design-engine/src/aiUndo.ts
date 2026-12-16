@@ -26,9 +26,16 @@ export class AiUndoRingBuffer {
   private entries: AiUndoSnapshot[] = []
   private redoEntries: AiUndoSnapshot[] = []
   private seq = 0
+  private activeCoalesce: { key: string; windowMs: number } | null = null
 
   constructor(maxEntries = DEFAULT_AI_UNDO_CAPACITY) {
     this.maxEntries = Math.max(1, maxEntries)
+  }
+
+  /** Scope a turn-level coalesce key so multi-step agent edits collapse into one atomic undo snapshot. */
+  setActiveCoalesce(key: string | null, windowMs = 120_000): void {
+    const clean = key?.trim()
+    this.activeCoalesce = clean ? { key: clean, windowMs: Math.max(1000, windowMs) } : null
   }
 
   private normalizeFiles(files: Map<string, string | null>): Map<string, string | null> {
@@ -56,8 +63,9 @@ export class AiUndoRingBuffer {
     const normalizedFiles = this.normalizeFiles(files)
     this.redoEntries = []
 
-    const coalesceKey = options?.coalesceKey?.trim() || undefined
-    const coalesceWindowMs = options?.coalesceWindowMs ?? DEFAULT_UNDO_COALESCE_WINDOW_MS
+    const coalesceKey = this.activeCoalesce?.key ?? (options?.coalesceKey?.trim() || undefined)
+    const coalesceWindowMs =
+      this.activeCoalesce?.windowMs ?? options?.coalesceWindowMs ?? DEFAULT_UNDO_COALESCE_WINDOW_MS
     const latest = this.entries[this.entries.length - 1]
     if (coalesceKey && latest && latest.coalesceKey === coalesceKey && now - latest.timestamp <= coalesceWindowMs) {
       for (const [resolvedPath, before] of normalizedFiles) {

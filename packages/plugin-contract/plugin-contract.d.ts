@@ -28,7 +28,13 @@ type Telemetry = { batchPatchDurationMs?: number; lastEditedPath?: string; lastE
 
 export type PluginToolDef = { id: string; label: string; iconSvg: string; shortcut?: string; active?: boolean }
 export type PluginArtifactSummary = { id: string; name: string; projection: Proj; html: string } & Box
-export type PluginDomNode = { id: string; tag: string; children?: PluginDomNode[] } & NodeMeta
+export type PluginDomNode = {
+  id: string
+  tag: string
+  selector?: string
+  styles?: Dict
+  children?: PluginDomNode[]
+} & NodeMeta
 export type PluginTokenUsageEntry = { count: number; targets: Target[] }
 export type PluginTokenEntry = { name: string; type: string; value: string; themes?: Dict }
 export type PluginTokenDiff = DiffLists & { unused: string[]; summary: string }

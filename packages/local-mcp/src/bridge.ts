@@ -25,7 +25,9 @@ import {
   DEFAULT_ARTBOARD_HEIGHT,
   DEFAULT_ARTBOARD_WIDTH,
   LayoutStore,
+  computeArrangedPositions,
   computeAutoPlacement,
+  type ArrangeArtifactsInput,
 } from '../../../server/layoutStore.ts'
 import { PluginHost, compilePluginCodeInMemory } from '../../../server/pluginHost.ts'
 import { deleteUiTheme, readUiTheme, writeUiTheme } from '../../../server/uiThemeStore.ts'
@@ -111,6 +113,21 @@ export interface WriteHtmlResult {
   artifact: DesignArtifact
   lint: TokenLintResult
   diagnostics?: MutationDiagnostics
+}
+
+export interface DeleteArtifactResult {
+  ok: true
+  mode: 'live' | 'headless'
+  deletedId: string
+  deletedPath?: string
+}
+
+export interface ArrangeArtifactsResult {
+  ok: true
+  mode: 'live' | 'headless'
+  layoutMode: ArrangeArtifactsInput['mode']
+  movedCount: number
+  frames: Array<{ id: string; x: number; y: number }>
 }
 
 export interface PromoteToArtifactParams {
@@ -797,6 +814,117 @@ export class LocalMcpBridge {
     }
   }
 
+  async deleteArtifact(artifactId: string, intent?: string): Promise<DeleteArtifactResult> {
+    const safeId = validateArtifactId(artifactId)
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{ ok: boolean; deletedId: string; deletedPath?: string }>(
+        `http://127.0.0.1:${discovery.runtime.port}/api/artifacts/${encodeURIComponent(safeId)}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ ...(intent ? { intent } : {}) }),
+        },
+      )
+      return {
+        ok: true,
+        mode: 'live',
+        deletedId: res.deletedId ?? safeId,
+        ...(res.deletedPath ? { deletedPath: res.deletedPath } : {}),
+      }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const entry = engine.getArtifactEntry(safeId)
+    if (!entry) {
+      throw new Error(`Artifact "${safeId}" not found.`)
+    }
+    const htmlPath = path.resolve(entry.artifact.htmlPath)
+    const layoutStore = this.getLayoutStore(engine.workspaceRoot)
+    const layoutPath = path.resolve(layoutStore.getFilePath())
+    const beforeHtml = existsSync(htmlPath) ? readFileSync(htmlPath, 'utf8') : entry.html
+    const snapshotMap = new Map<string, string | null>([
+      [htmlPath, beforeHtml],
+      [layoutPath, existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null],
+    ])
+    this.aiUndo.push(intent?.trim() || `Delete ${safeId}`, snapshotMap)
+
+    engine.deleteFileImmediate(htmlPath)
+    engine.reloadFromDiskFile(htmlPath, null)
+    layoutStore.removeArtifact(safeId, true)
+    return {
+      ok: true,
+      mode: 'headless',
+      deletedId: safeId,
+      deletedPath: htmlPath,
+    }
+  }
+
+  async arrangeArtifacts(input: ArrangeArtifactsInput & { intent?: string }): Promise<ArrangeArtifactsResult> {
+    const discovery = await this.resolveRuntime()
+    if (discovery.mode === 'live' && discovery.runtime) {
+      const res = await this.fetchJson<{
+        ok: boolean
+        mode?: ArrangeArtifactsInput['mode']
+        movedCount?: number
+        frames?: Array<{ id: string; x: number; y: number }>
+      }>(`http://127.0.0.1:${discovery.runtime.port}/api/layout/arrange`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+      return {
+        ok: true,
+        mode: 'live',
+        layoutMode: res.mode ?? input.mode,
+        movedCount: res.movedCount ?? res.frames?.length ?? 0,
+        frames: res.frames ?? [],
+      }
+    }
+
+    const engine = this.getEngine(discovery.workspaceRoot)
+    engine.ensureLoaded()
+    const layoutStore = this.getLayoutStore(engine.workspaceRoot)
+    const artifacts = engine.listArtifacts()
+    const resolved = layoutStore.reconcileArtifacts(
+      artifacts.map((art) => ({
+        id: art.id,
+        width: DEFAULT_ARTBOARD_WIDTH,
+        height: DEFAULT_ARTBOARD_HEIGHT,
+      })),
+      false,
+    )
+    const planned = computeArrangedPositions(resolved, input)
+    if (planned.length > 0) {
+      const layoutPath = path.resolve(layoutStore.getFilePath())
+      const beforeLayout = existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null
+      this.aiUndo.push(
+        input.intent?.trim() || `Arrange ${planned.length} artboard(s) (${input.mode})`,
+        new Map([[layoutPath, beforeLayout]]),
+      )
+      const byId = new Map(resolved.map((f) => [f.id, f]))
+      for (const item of planned) {
+        const prev = byId.get(item.id)
+        layoutStore.setPosition(
+          item.id,
+          {
+            x: item.x,
+            y: item.y,
+            ...(prev ? { width: prev.width, height: prev.height } : {}),
+          },
+          false,
+        )
+      }
+      await layoutStore.flushNow()
+    }
+    return {
+      ok: true,
+      mode: 'headless',
+      layoutMode: input.mode,
+      movedCount: planned.length,
+      frames: planned,
+    }
+  }
+
   async promoteToArtifact(params: PromoteToArtifactParams): Promise<PromoteToArtifactResult> {
     const sourceId = params.sourceId !== undefined ? validateArtifactId(params.sourceId) : undefined
     let baseName: string
@@ -1382,6 +1510,7 @@ export class LocalMcpBridge {
     }
 
     const domTargetId = lastClonedId && (!explicitArtifactId || safeId === cloneOps[0]?.source) ? lastClonedId : safeId
+    let domVerification: BatchPatchResult['verification']
     if (domOps.length > 0) {
       const stagedTarget = stagedArtifacts.get(domTargetId)
       const existingTarget = engine.getArtifactEntry(domTargetId)
@@ -1429,6 +1558,7 @@ export class LocalMcpBridge {
           ...(mappedFailedIndex !== undefined ? { failedIndex: mappedFailedIndex } : {}),
         }
       }
+      domVerification = domResult.verification
     }
 
     const flushes: Promise<void>[] = []
@@ -1469,6 +1599,7 @@ export class LocalMcpBridge {
       appliedCount: operations.length,
       updatedFiles,
       ...(clonedArtifacts.length > 0 ? { clonedArtifacts } : {}),
+      ...(domVerification && domVerification.length > 0 ? { verification: domVerification } : {}),
       durationMs: Number((performance.now() - t0).toFixed(3)),
       diagnostics,
     }

@@ -81,7 +81,7 @@ export function AgentsSettingsPane({ onNotice }: { onNotice?: (text: string) => 
     setActiveAgentProvider(id)
     setShowKey(false)
     const meta = AGENT_PROVIDERS.find((p) => p.id === id)
-    if (meta) onNotice?.(`Copilot switched to ${meta.label}`)
+    if (meta) onNotice?.(`Rosco switched to ${meta.label}`)
   }
 
   return (
@@ -162,7 +162,7 @@ export function AgentsSettingsPane({ onNotice }: { onNotice?: (text: string) => 
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
             <div>
-              <CardTitle>AI Copilot Provider</CardTitle>
+              <CardTitle>Rosco Agent Provider</CardTitle>
               <CardDescription>
                 Choose an installed CLI harness, local loopback runner, or enter a browser-local API key. Keys stay in{' '}
                 <code className="font-mono text-label">localStorage</code> and are never uploaded to any cloud.

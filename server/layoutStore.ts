@@ -18,9 +18,27 @@ export interface PlacedArtboardBox {
 }
 
 export const LAYOUT_AUTO_GAP = 80
+export const LAYOUT_AUTO_MAX_COLS = 4
+export const LAYOUT_AUTO_MAX_ROW_SPAN = 4200
 export const DEFAULT_ARTBOARD_WIDTH = 960
 export const DEFAULT_ARTBOARD_HEIGHT = 640
 const LAYOUT_DEBOUNCE_MS = 80
+
+export type ArrangeArtifactsMode = 'grid' | 'row' | 'column' | 'positions'
+
+export interface ArrangeArtifactPositionInput {
+  artifactId: string
+  x: number
+  y: number
+}
+
+export interface ArrangeArtifactsInput {
+  mode: ArrangeArtifactsMode
+  artifactIds?: readonly string[]
+  columns?: number
+  gap?: number
+  positions?: readonly ArrangeArtifactPositionInput[]
+}
 
 /** Canonical `.canvas/layout.json` key for an artifact id. */
 export function layoutKeyForArtifact(idOrKey: string): string {
@@ -40,16 +58,127 @@ export function artifactIdFromLayoutKey(key: string): string {
   return normalized.slice('artifacts/'.length, -'.html'.length)
 }
 
-/** Compute next zero-config auto-placement `{ x, y }` anchored at `(0, 0)`. */
-export function computeAutoPlacement(placed: ReadonlyArray<{ x: number; width: number }>): LayoutPosition {
+/**
+ * Compute next zero-config auto-placement `{ x, y }` using neat grid-wrapped rows
+ * (up to `LAYOUT_AUTO_MAX_COLS` artboards or `LAYOUT_AUTO_MAX_ROW_SPAN` px per row)
+ * instead of stretching infinitely along `y = 0`.
+ */
+export function computeAutoPlacement(
+  placed: ReadonlyArray<{ x: number; y?: number; width: number; height?: number }>,
+): LayoutPosition {
   if (placed.length === 0) {
     return { x: 0, y: 0 }
   }
-  const maxRight = Math.max(0, ...placed.map((a) => a.x + a.width))
-  return {
-    x: maxRight === 0 ? 0 : maxRight + LAYOUT_AUTO_GAP,
-    y: 0,
+  const normalized = placed.map((a) => ({
+    x: a.x,
+    y: typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0,
+    width: a.width > 0 ? a.width : DEFAULT_ARTBOARD_WIDTH,
+    height:
+      typeof a.height === 'number' && Number.isFinite(a.height) && a.height > 0 ? a.height : DEFAULT_ARTBOARD_HEIGHT,
+  }))
+
+  const bottomRowAnchorY = Math.max(...normalized.map((a) => a.y))
+  const rowTolerance = 200
+  const bottomRow = normalized.filter((a) => Math.abs(a.y - bottomRowAnchorY) <= rowTolerance)
+  const minAllX = Math.min(...normalized.map((a) => a.x))
+  const rowMinX = Math.min(...bottomRow.map((a) => a.x))
+  const rowMaxRight = Math.max(...bottomRow.map((a) => a.x + a.width))
+  const rowSpan = rowMaxRight - rowMinX
+
+  if (bottomRow.length < LAYOUT_AUTO_MAX_COLS && rowSpan < LAYOUT_AUTO_MAX_ROW_SPAN) {
+    return {
+      x: Math.round(rowMaxRight + LAYOUT_AUTO_GAP),
+      y: Math.round(bottomRowAnchorY),
+    }
   }
+
+  const maxBottom = Math.max(...normalized.map((a) => a.y + a.height))
+  return {
+    x: Math.round(Number.isFinite(minAllX) ? minAllX : 0),
+    y: Math.round(maxBottom + LAYOUT_AUTO_GAP),
+  }
+}
+
+/** Compute deterministic rearranged `{ id, x, y }` coordinates for a canvas layout. */
+export function computeArrangedPositions(
+  frames: ReadonlyArray<PlacedArtboardBox>,
+  input: ArrangeArtifactsInput,
+): Array<{ id: string; x: number; y: number }> {
+  if (frames.length === 0) return []
+  const byId = new Map(frames.map((f) => [f.id, f]))
+  const gap =
+    typeof input.gap === 'number' && Number.isFinite(input.gap) && input.gap >= 0
+      ? Math.round(input.gap)
+      : LAYOUT_AUTO_GAP
+
+  if (input.mode === 'positions') {
+    const out: Array<{ id: string; x: number; y: number }> = []
+    for (const pos of input.positions ?? []) {
+      const target = byId.get(pos.artifactId)
+      if (!target) continue
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) continue
+      out.push({ id: target.id, x: Math.round(pos.x), y: Math.round(pos.y) })
+    }
+    return out
+  }
+
+  const requestedIds = Array.isArray(input.artifactIds) && input.artifactIds.length > 0 ? input.artifactIds : null
+  const targets: PlacedArtboardBox[] = requestedIds
+    ? requestedIds.map((id) => byId.get(id)).filter((f): f is PlacedArtboardBox => Boolean(f))
+    : [...frames].sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x !== b.x ? a.x - b.x : a.id.localeCompare(b.id)))
+
+  if (targets.length === 0) return []
+
+  const originX = requestedIds ? Math.round(Math.min(...targets.map((f) => f.x))) : 0
+  const originY = requestedIds ? Math.round(Math.min(...targets.map((f) => f.y))) : 0
+
+  if (input.mode === 'row') {
+    let cursorX = originX
+    return targets.map((f) => {
+      const x = cursorX
+      cursorX += Math.round(f.width) + gap
+      return { id: f.id, x, y: originY }
+    })
+  }
+
+  if (input.mode === 'column') {
+    let cursorY = originY
+    return targets.map((f) => {
+      const y = cursorY
+      cursorY += Math.round(f.height) + gap
+      return { id: f.id, x: originX, y }
+    })
+  }
+
+  // mode === 'grid'
+  const columns =
+    typeof input.columns === 'number' && Number.isFinite(input.columns) && input.columns >= 1
+      ? Math.min(targets.length, Math.max(1, Math.round(input.columns)))
+      : Math.min(LAYOUT_AUTO_MAX_COLS, Math.max(1, Math.ceil(Math.sqrt(targets.length))))
+
+  const rowCount = Math.ceil(targets.length / columns)
+  const colWidths = Array.from({ length: columns }, (_, c) =>
+    Math.max(
+      0,
+      ...targets.filter((_, idx) => idx % columns === c).map((f) => Math.round(f.width || DEFAULT_ARTBOARD_WIDTH)),
+    ),
+  )
+  const rowHeights = Array.from({ length: rowCount }, (_, r) =>
+    Math.max(
+      0,
+      ...targets
+        .filter((_, idx) => Math.floor(idx / columns) === r)
+        .map((f) => Math.round(f.height || DEFAULT_ARTBOARD_HEIGHT)),
+    ),
+  )
+
+  return targets.map((f, idx) => {
+    const c = idx % columns
+    const r = Math.floor(idx / columns)
+    const x = originX + colWidths.slice(0, c).reduce((acc, w) => acc + w + gap, 0)
+    const y = originY + rowHeights.slice(0, r).reduce((acc, h) => acc + h + gap, 0)
+    return { id: f.id, x, y }
+  })
 }
 
 function isValidCoord(val: unknown): val is number {
@@ -281,7 +410,7 @@ export class LayoutStore {
   /** Ensure a single newly discovered artifact has a coordinate without shifting existing ones. */
   ensureArtifactPlaced(
     artifactId: string,
-    existingPlaced: ReadonlyArray<{ id?: string; x: number; width: number }>,
+    existingPlaced: ReadonlyArray<{ id?: string; x: number; y?: number; width: number; height?: number }>,
     schedule = true,
   ): LayoutPosition {
     const existing = this.getFramePosition(artifactId)

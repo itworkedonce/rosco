@@ -492,6 +492,49 @@
     0 4px 14px -3px rgba(0, 0, 0, 0.4);
 }
 
+:is(
+  [data-panel-root],
+  [data-slot='panel'],
+  [data-slot='layers-panel'],
+  [data-slot='inspector'],
+  [data-slot='activity-panel'],
+  [data-slot='side-rail'],
+  [data-slot='toolbar'],
+  [data-slot='bar-pill'],
+  [data-slot='top-bar'][data-variant='docked'],
+  [data-slot='copilot-overlay']
+) {
+  background-color: color-mix(in srgb, var(--ui-surface-elevated, var(--surface)) 74%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+
+.dark
+  :is(
+    [data-panel-root],
+    [data-slot='panel'],
+    [data-slot='layers-panel'],
+    [data-slot='inspector'],
+    [data-slot='activity-panel'],
+    [data-slot='side-rail'],
+    [data-slot='toolbar'],
+    [data-slot='bar-pill'],
+    [data-slot='top-bar'][data-variant='docked'],
+    [data-slot='copilot-overlay']
+  ) {
+  background-color: rgba(16, 16, 18, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:is(
+  [data-slot='layers-panel'] [data-slot='panel-header'],
+  [data-slot='inspector'] [data-slot='panel-header'],
+  [data-slot='activity-panel'] [data-slot='panel-header'],
+  [data-slot='prompt-bar']
+) {
+  background-color: transparent;
+}
+
 html[data-ui-theme-active]
   :is(
     [data-panel-root],
@@ -504,29 +547,54 @@ html[data-ui-theme-active]
   backdrop-filter: blur(var(--ui-backdrop-blur));
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  :root,
-  .dark {
-    --ui-surface-bg: var(--surface) !important;
-    --ui-surface-elevated: var(--surface) !important;
-    --ui-backdrop-blur: 0px !important;
-  }
+@property --rim-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
 
-  :is(
-    [data-panel-root],
-    [data-slot='panel'],
-    [data-slot='layers-panel'],
-    [data-slot='inspector'],
-    [data-slot='activity-panel'],
-    [data-slot='side-rail'],
-    [data-slot='toolbar'],
-    [data-slot='bar-pill'],
-    [data-slot='top-bar'][data-variant='docked'],
-    [data-slot='prompt-bar']
-  ) {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background-color: var(--surface) !important;
+@keyframes floating-rim-spin {
+  to {
+    --rim-angle: 360deg;
+  }
+}
+
+[data-slot='copilot-overlay'][data-variant='floating-turn'][data-working='true'] {
+  border-color: transparent;
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--ui-accent, #3b82f6) 26%, transparent),
+    0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+[data-slot='copilot-overlay'][data-variant='floating-turn'][data-working='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--rim-angle),
+    rgba(255, 255, 255, 0.08) 0deg,
+    color-mix(in srgb, var(--ui-accent, #3b82f6) 65%, transparent) 95deg,
+    rgba(255, 255, 255, 0.92) 145deg,
+    color-mix(in srgb, var(--ui-accent, #3b82f6) 80%, transparent) 195deg,
+    rgba(255, 255, 255, 0.08) 275deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: floating-rim-spin 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='copilot-overlay'][data-variant='floating-turn'][data-working='true']::before {
+    animation: none;
   }
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { build as esbuild } from 'esbuild'
@@ -29,6 +29,19 @@ import {
 } from '../shared/types.ts'
 import { env } from './env.ts'
 import { discoverCliHarnesses, getCliHarnessStatus, isCliHarnessId, runCliHarnessChat } from './cliHarness.ts'
+import {
+  buildProviderPayloadAndHeaders,
+  consumeProviderStream,
+  extractFallbackToolCallsFromText,
+  formatCliConversationPrompt,
+  formatToolSchemaFallbackPrompt,
+  hasToolImages,
+  isToolsUnsupportedError,
+  isVisionUnsupportedError,
+  parseProviderResponse,
+  type CopilotToolSchema,
+  type NormalizedAgentMessage,
+} from './copilotAdapter.ts'
 import { DEFAULT_CANVAS_ID, localStore } from './localStore.ts'
 import { PluginHost, bundleWorkspaceEntryInMemory } from './pluginHost.ts'
 import { SessionManager } from './sessionManager.ts'
@@ -213,14 +226,30 @@ app.get('/tokens.css', (_req, res) => {
 /* ---- Same-Origin Preview & Design Engine Routes ---- */
 
 let cachedMorphdomJs: string | null = null
-let cachedFrameRuntimeJs: Promise<string> | null = null
+let cachedFrameRuntimeJs: { mtimeKey: number; promise: Promise<string> } | null = null
+
+function getFrameRuntimeMtimeKey(runtimeDir: string): number {
+  let maxMtime = 0
+  try {
+    for (const name of readdirSync(runtimeDir)) {
+      if (!name.endsWith('.ts')) continue
+      const mtime = statSync(path.join(runtimeDir, name)).mtimeMs
+      if (mtime > maxMtime) maxMtime = mtime
+    }
+  } catch {
+    return 0
+  }
+  return maxMtime
+}
 
 async function getFrameRuntimeJs(): Promise<string> {
-  if (env.NODE_ENV === 'production' && cachedFrameRuntimeJs) {
-    return cachedFrameRuntimeJs
+  const runtimeDir = path.join(env.WORKSPACE_ROOT, 'src', 'frame-runtime')
+  const mtimeKey = env.NODE_ENV === 'production' ? -1 : getFrameRuntimeMtimeKey(runtimeDir)
+  if (cachedFrameRuntimeJs && cachedFrameRuntimeJs.mtimeKey === mtimeKey) {
+    return cachedFrameRuntimeJs.promise
   }
-  const entry = path.join(env.WORKSPACE_ROOT, 'src', 'frame-runtime', 'main.ts')
-  const buildPromise = esbuild({
+  const entry = path.join(runtimeDir, 'main.ts')
+  const promise = esbuild({
     entryPoints: [entry],
     bundle: true,
     format: 'iife',
@@ -230,15 +259,14 @@ async function getFrameRuntimeJs(): Promise<string> {
     legalComments: 'none',
     logLevel: 'silent',
     tsconfigRaw: { compilerOptions: { alwaysStrict: true } },
-  }).then((res) => res.outputFiles[0]?.text ?? '')
-  if (env.NODE_ENV === 'production') {
-    cachedFrameRuntimeJs = buildPromise.catch((err: unknown) => {
-      cachedFrameRuntimeJs = null
+  })
+    .then((res) => res.outputFiles[0]?.text ?? '')
+    .catch((err: unknown) => {
+      if (cachedFrameRuntimeJs?.promise === promise) cachedFrameRuntimeJs = null
       throw err
     })
-    return cachedFrameRuntimeJs
-  }
-  return buildPromise
+  cachedFrameRuntimeJs = { mtimeKey, promise }
+  return promise
 }
 
 app.get('/_preview/morphdom.js', (_req, res) => {
@@ -341,6 +369,27 @@ app.put('/api/artifacts/:id', async (req, res) => {
     return
   }
   res.json({ ok: true, artifact, aiUndo: localStore.getAiUndoState() })
+})
+
+app.delete('/api/artifacts/:id', (req, res) => {
+  const intent =
+    typeof req.body?.intent === 'string'
+      ? req.body.intent
+      : typeof req.query.intent === 'string'
+        ? req.query.intent
+        : undefined
+  const removed = localStore.deleteFrame(req.params.id, intent)
+  if (!removed) {
+    res.status(404).json({ error: `Artifact "${req.params.id}" not found.` })
+    return
+  }
+  broadcast(removed.canvasId, { type: 'frame:deleted', frameId: req.params.id, actor: LOCAL_ACTOR })
+  res.json({
+    ok: true,
+    deletedId: req.params.id,
+    ...(removed.deletedPath ? { deletedPath: removed.deletedPath } : {}),
+    aiUndo: localStore.getAiUndoState(),
+  })
 })
 
 app.post('/api/artifacts/promote', async (req, res) => {
@@ -526,6 +575,49 @@ app.patch('/api/layout', async (req, res) => {
           ...(hasH ? { height: body.height as number } : {}),
         }
       : {}),
+  })
+  res.json({ ok: true, ...out })
+})
+
+app.post('/api/layout/arrange', async (req, res) => {
+  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}
+  const mode = body.mode
+  if (mode !== 'grid' && mode !== 'row' && mode !== 'column' && mode !== 'positions') {
+    res.status(400).json({ ok: false, error: 'mode must be one of "grid", "row", "column", or "positions".' })
+    return
+  }
+  const artifactIds = Array.isArray(body.artifactIds)
+    ? body.artifactIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+    : undefined
+  const columns =
+    typeof body.columns === 'number' && Number.isFinite(body.columns) && body.columns >= 1 ? body.columns : undefined
+  const gap = typeof body.gap === 'number' && Number.isFinite(body.gap) && body.gap >= 0 ? body.gap : undefined
+  const positions = Array.isArray(body.positions)
+    ? body.positions
+        .filter((p): p is Record<string, unknown> => typeof p === 'object' && p !== null)
+        .map((p) => ({
+          artifactId: typeof p.artifactId === 'string' ? p.artifactId.trim() : '',
+          x: typeof p.x === 'number' ? p.x : Number.NaN,
+          y: typeof p.y === 'number' ? p.y : Number.NaN,
+        }))
+        .filter((p) => p.artifactId.length > 0 && Number.isFinite(p.x) && Number.isFinite(p.y))
+    : undefined
+  const intent = typeof body.intent === 'string' && body.intent.trim() ? body.intent.trim() : undefined
+
+  if (mode === 'positions' && (!positions || positions.length === 0)) {
+    res
+      .status(400)
+      .json({ ok: false, error: 'positions array with { artifactId, x, y } is required for mode "positions".' })
+    return
+  }
+
+  const out = await localStore.arrangeArtifacts({
+    mode,
+    ...(artifactIds ? { artifactIds } : {}),
+    ...(columns !== undefined ? { columns } : {}),
+    ...(gap !== undefined ? { gap } : {}),
+    ...(positions ? { positions } : {}),
+    ...(intent ? { intent } : {}),
   })
   res.json({ ok: true, ...out })
 })
@@ -1808,6 +1900,112 @@ app.post('/api/copilot/chat', async (req, res) => {
   res.on('close', () => {
     if (!res.writableEnded) clientAbort.abort(new Error('Client aborted request'))
   })
+
+  if (req.body?.structured === true) {
+    const providerId = typeof req.body?.providerId === 'string' ? req.body.providerId : undefined
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : ''
+    const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : ''
+    const systemPrompt = typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : ''
+    const messages = Array.isArray(req.body?.messages) ? (req.body.messages as NormalizedAgentMessage[]) : []
+    const tools = Array.isArray(req.body?.tools) ? (req.body.tools as CopilotToolSchema[]) : []
+    const disableNativeTools = req.body?.disableNativeTools === true
+    const stripImagesReq = req.body?.stripImages === true
+
+    const structuredReq = {
+      providerId,
+      endpoint: parsed.toString(),
+      model,
+      apiKey,
+      headers,
+      systemPrompt,
+      messages,
+      tools,
+      disableNativeTools,
+      stripImages: stripImagesReq,
+    }
+
+    const executeTurn = async (useNativeTools: boolean, stripImages: boolean) => {
+      const built = buildProviderPayloadAndHeaders(structuredReq, { useNativeTools, stripImages })
+      const upstream = await fetch(parsed.toString(), {
+        method: 'POST',
+        headers: built.headers,
+        body: built.body,
+        signal: AbortSignal.any([clientAbort.signal, AbortSignal.timeout(chatTimeoutMs)]),
+      })
+      const text = await upstream.text()
+      return { adapter: built.adapter, upstream, text }
+    }
+
+    try {
+      let useNative = !disableNativeTools && tools.length > 0
+      let stripImages = stripImagesReq
+      let attempt = await executeTurn(useNative, stripImages)
+      let fellBack = !useNative
+      let strippedImages = stripImages
+
+      if (
+        !attempt.upstream.ok &&
+        !stripImages &&
+        hasToolImages(messages) &&
+        isVisionUnsupportedError(attempt.upstream.status, attempt.text)
+      ) {
+        stripImages = true
+        strippedImages = true
+        attempt = await executeTurn(useNative, stripImages)
+      }
+
+      if (!attempt.upstream.ok && useNative && isToolsUnsupportedError(attempt.upstream.status, attempt.text)) {
+        useNative = false
+        fellBack = true
+        attempt = await executeTurn(useNative, stripImages)
+      }
+
+      if (res.writableEnded) return
+      if (!attempt.upstream.ok) {
+        res.json({
+          ok: false,
+          status: attempt.upstream.status,
+          contentType: attempt.upstream.headers.get('content-type') ?? 'application/json',
+          body: attempt.text,
+          adapter: attempt.adapter,
+          usedFallback: fellBack,
+          strippedImages,
+          reply: '',
+          toolCalls: [],
+        })
+        return
+      }
+
+      const parsedTurn = parseProviderResponse(attempt.adapter, attempt.text, {
+        allowTextFallback: true,
+      })
+      res.json({
+        ok: true,
+        status: attempt.upstream.status,
+        contentType: attempt.upstream.headers.get('content-type') ?? 'application/json',
+        body: attempt.text,
+        adapter: attempt.adapter,
+        usedFallback: fellBack || parsedTurn.usedFallback,
+        strippedImages,
+        reply: parsedTurn.reply,
+        toolCalls: parsedTurn.toolCalls,
+      })
+      return
+    } catch (err) {
+      if (clientAbort.signal.aborted || res.writableEnded) return
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+      res.status(isTimeout ? 504 : 502).json({
+        ok: false,
+        error: isTimeout
+          ? `Provider request timed out after ${chatTimeoutMs}ms.`
+          : err instanceof Error
+            ? err.message
+            : 'Provider request failed.',
+      })
+      return
+    }
+  }
+
   const bodyText = typeof req.body?.body === 'string' ? req.body.body : JSON.stringify(req.body?.payload ?? {})
   try {
     const upstream = await fetch(parsed.toString(), {
@@ -1838,6 +2036,150 @@ app.post('/api/copilot/chat', async (req, res) => {
   }
 })
 
+app.post('/api/copilot/chat/stream', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+  if (!rawUrl) {
+    res.status(400).json({ ok: false, error: 'url must be a non-empty string.' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid provider URL.' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    res.status(400).json({ ok: false, error: 'Only http:// and https:// provider URLs are allowed.' })
+    return
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (typeof req.body?.headers === 'object' && req.body.headers !== null) {
+    for (const [k, v] of Object.entries(req.body.headers as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) headers[k] = v
+    }
+  }
+  const rawTimeout = typeof req.body?.timeoutMs === 'number' && req.body.timeoutMs > 0 ? req.body.timeoutMs : 60_000
+  const chatTimeoutMs = Math.min(120_000, Math.max(100, rawTimeout))
+  const clientAbort = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) clientAbort.abort(new Error('Client aborted stream'))
+  })
+
+  const providerId = typeof req.body?.providerId === 'string' ? req.body.providerId : undefined
+  const model = typeof req.body?.model === 'string' ? req.body.model.trim() : ''
+  const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : ''
+  const systemPrompt = typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : ''
+  const messages = Array.isArray(req.body?.messages) ? (req.body.messages as NormalizedAgentMessage[]) : []
+  const tools = Array.isArray(req.body?.tools) ? (req.body.tools as CopilotToolSchema[]) : []
+  const disableNativeTools = req.body?.disableNativeTools === true
+  const stripImagesReq = req.body?.stripImages === true
+
+  const structuredReq = {
+    providerId,
+    endpoint: parsed.toString(),
+    model,
+    apiKey,
+    headers,
+    systemPrompt,
+    messages,
+    tools,
+    disableNativeTools,
+    stripImages: stripImagesReq,
+  }
+
+  const startUpstream = async (useNativeTools: boolean, stripImages: boolean) => {
+    const built = buildProviderPayloadAndHeaders(structuredReq, { useNativeTools, stripImages, stream: true })
+    const upstream = await fetch(parsed.toString(), {
+      method: 'POST',
+      headers: built.headers,
+      body: built.body,
+      signal: AbortSignal.any([clientAbort.signal, AbortSignal.timeout(chatTimeoutMs)]),
+    })
+    return { adapter: built.adapter, upstream }
+  }
+
+  const writeSse = (event: string, payload: unknown) => {
+    if (res.writableEnded || clientAbort.signal.aborted) return
+    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+  }
+
+  try {
+    let useNative = !disableNativeTools && tools.length > 0
+    let stripImages = stripImagesReq
+    let fellBack = !useNative
+    let strippedImages = stripImages
+
+    let attempt = await startUpstream(useNative, stripImages)
+    if (!attempt.upstream.ok) {
+      let errBody = await attempt.upstream.text()
+      if (!stripImages && hasToolImages(messages) && isVisionUnsupportedError(attempt.upstream.status, errBody)) {
+        stripImages = true
+        strippedImages = true
+        attempt = await startUpstream(useNative, stripImages)
+        if (!attempt.upstream.ok) errBody = await attempt.upstream.text()
+      }
+      if (!attempt.upstream.ok && useNative && isToolsUnsupportedError(attempt.upstream.status, errBody)) {
+        useNative = false
+        fellBack = true
+        attempt = await startUpstream(useNative, stripImages)
+        if (!attempt.upstream.ok) errBody = await attempt.upstream.text()
+      }
+      if (!attempt.upstream.ok) {
+        if (res.writableEnded) return
+        res.status(200).json({
+          ok: false,
+          status: attempt.upstream.status,
+          body: errBody,
+          adapter: attempt.adapter,
+          usedFallback: fellBack,
+          strippedImages,
+          reply: '',
+          toolCalls: [],
+        })
+        return
+      }
+    }
+
+    if (res.writableEnded) return
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    res.flushHeaders()
+
+    const parsedTurn = await consumeProviderStream(attempt.adapter, attempt.upstream, {
+      onTextDelta: (delta) => writeSse('text', { delta }),
+      onHtmlPreview: (preview) => writeSse('html_preview', preview),
+    })
+
+    writeSse('done', {
+      ok: true,
+      status: attempt.upstream.status,
+      adapter: attempt.adapter,
+      usedFallback: fellBack || parsedTurn.usedFallback,
+      strippedImages,
+      reply: parsedTurn.reply,
+      toolCalls: parsedTurn.toolCalls,
+    })
+    res.end()
+  } catch (err) {
+    if (clientAbort.signal.aborted || res.writableEnded) return
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+    const errorMessage = isTimeout
+      ? `Provider stream timed out after ${chatTimeoutMs}ms.`
+      : err instanceof Error
+        ? err.message
+        : 'Provider stream failed.'
+    if (res.headersSent) {
+      writeSse('error', { ok: false, status: isTimeout ? 504 : 502, error: errorMessage })
+      res.end()
+    } else {
+      res.status(isTimeout ? 504 : 502).json({ ok: false, error: errorMessage })
+    }
+  }
+})
+
 app.get('/api/mcp/tools', async (_req, res) => {
   const { listMcpTools } = await import('../packages/local-mcp/src/tools.ts')
   res.json({ ok: true, tools: listMcpTools() })
@@ -1845,6 +2187,7 @@ app.get('/api/mcp/tools', async (_req, res) => {
 
 const ARTIFACT_ID_MCP_TOOLS = new Set([
   'write_html',
+  'delete_artifact',
   'patch_node',
   'batch_patch',
   'check_tokens',
@@ -1867,6 +2210,8 @@ function normalizeMcpCallArgs(toolName: string, rawArgs: unknown): Record<string
 app.post('/api/mcp/call', async (req, res) => {
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {}
   const startedAt = performance.now()
+  const undoCoalesceKey =
+    typeof body.undoCoalesceKey === 'string' && body.undoCoalesceKey.trim() ? body.undoCoalesceKey.trim() : undefined
 
   if (Array.isArray(body.toolCalls)) {
     const calls = body.toolCalls
@@ -1890,26 +2235,32 @@ app.post('/api/mcp/call', async (req, res) => {
         isError: boolean
         content: unknown[]
       }> = []
-      for (const call of calls) {
-        const result = await callMcpTool(call.tool, normalizeMcpCallArgs(call.tool, call.args), bridge)
-        const ok = !result.isError
-        results.push({
-          tool: call.tool,
-          ok,
-          isError: Boolean(result.isError),
-          content: result.content,
-        })
-        if (!ok) {
-          const durationMs = Math.max(0.1, performance.now() - startedAt)
-          res.json({
-            ok: false,
-            isError: true,
-            failedIndex: results.length - 1,
-            results,
-            durationMs,
+      const batchOutcome = await localStore.withUndoCoalesce(undoCoalesceKey, async () => {
+        for (const call of calls) {
+          const result = await callMcpTool(call.tool, normalizeMcpCallArgs(call.tool, call.args), bridge)
+          const ok = !result.isError
+          results.push({
+            tool: call.tool,
+            ok,
+            isError: Boolean(result.isError),
+            content: result.content,
           })
-          return
+          if (!ok) {
+            return { failedIndex: results.length - 1 }
+          }
         }
+        return { failedIndex: undefined }
+      })
+      if (batchOutcome.failedIndex !== undefined) {
+        const durationMs = Math.max(0.1, performance.now() - startedAt)
+        res.json({
+          ok: false,
+          isError: true,
+          failedIndex: batchOutcome.failedIndex,
+          results,
+          durationMs,
+        })
+        return
       }
       res.json({
         ok: true,
@@ -1936,7 +2287,7 @@ app.post('/api/mcp/call', async (req, res) => {
   const args = normalizeMcpCallArgs(toolName, body.args)
   try {
     const [{ callMcpTool }, bridge] = await Promise.all([import('../packages/local-mcp/src/tools.ts'), getMcpBridge()])
-    const result = await callMcpTool(toolName, args, bridge)
+    const result = await localStore.withUndoCoalesce(undoCoalesceKey, () => callMcpTool(toolName, args, bridge))
     const durationMs = Math.max(0.1, performance.now() - startedAt)
     res.json({
       ok: !result.isError,
@@ -1979,13 +2330,20 @@ app.post('/api/copilot/cli/chat', async (req, res) => {
     res.status(400).json({ ok: false, error: 'harness must be a valid CLI harness id.' })
     return
   }
-  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : ''
+  const rawMessages = Array.isArray(req.body?.messages) ? (req.body.messages as NormalizedAgentMessage[]) : undefined
+  const rawTools = Array.isArray(req.body?.tools) ? (req.body.tools as CopilotToolSchema[]) : undefined
+  const promptFromBody = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : ''
+  const prompt = promptFromBody || (rawMessages ? formatCliConversationPrompt(rawMessages).trim() : '')
   if (!prompt) {
     res.status(400).json({ ok: false, error: 'prompt must be a non-empty string.' })
     return
   }
   const model = typeof req.body?.model === 'string' ? req.body.model.trim() : undefined
-  const systemPrompt = typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : undefined
+  const baseSystemPrompt = typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : ''
+  const systemPrompt =
+    rawTools && rawTools.length > 0
+      ? `${baseSystemPrompt}\n\n${formatToolSchemaFallbackPrompt(rawTools)}`.trim()
+      : baseSystemPrompt || undefined
   const timeoutMs = typeof req.body?.timeoutMs === 'number' ? req.body.timeoutMs : 90_000
 
   const clientAbort = new AbortController()
@@ -2007,9 +2365,12 @@ app.post('/api/copilot/cli/chat', async (req, res) => {
     res.status(result.status).json({ ok: false, error: result.error, latencyMs: result.latencyMs })
     return
   }
+  const toolCalls = extractFallbackToolCallsFromText(result.reply)
   res.json({
     ok: true,
     reply: result.reply,
+    toolCalls,
+    usedFallback: true,
     latencyMs: result.latencyMs,
   })
 })

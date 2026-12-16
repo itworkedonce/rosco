@@ -26,7 +26,12 @@ import {
   type TokenLintResult,
 } from '../packages/design-engine/src/index.ts'
 import type { PluginDomNode } from '../packages/plugin-contract/plugin-contract.d.ts'
-import { LayoutStore, computeAutoPlacement } from './layoutStore.ts'
+import {
+  LayoutStore,
+  computeArrangedPositions,
+  computeAutoPlacement,
+  type ArrangeArtifactsInput,
+} from './layoutStore.ts'
 import type {
   BatchPatchOperation,
   BatchPatchResult,
@@ -252,6 +257,17 @@ class LocalStore {
       type: 'ai:undo-state',
       aiUndo: this.getAiUndoState(),
     })
+  }
+
+  async withUndoCoalesce<T>(coalesceKey: string | undefined, fn: () => Promise<T>): Promise<T> {
+    const clean = coalesceKey?.trim()
+    if (!clean) return fn()
+    this.aiUndo.setActiveCoalesce(clean, 120_000)
+    try {
+      return await fn()
+    } finally {
+      this.aiUndo.setActiveCoalesce(null)
+    }
   }
 
   init(workspaceRoot: string): void {
@@ -825,6 +841,51 @@ class LocalStore {
     return { positions, frames: changedFrames }
   }
 
+  async arrangeArtifacts(input: ArrangeArtifactsInput & { intent?: string }): Promise<{
+    mode: ArrangeArtifactsInput['mode']
+    movedCount: number
+    frames: Array<{ id: string; x: number; y: number }>
+    positions: Record<string, { x: number; y: number }>
+  }> {
+    const canvas = this.canvases.get(DEFAULT_CANVAS_ID)
+    if (!canvas) {
+      return { mode: input.mode, movedCount: 0, frames: [], positions: this.getLayoutPositions() }
+    }
+    const boxes = canvas.frames.map((f) => ({
+      id: f.id,
+      x: f.x,
+      y: f.y,
+      width: f.width,
+      height: f.height,
+    }))
+    const planned = computeArrangedPositions(boxes, input)
+    if (planned.length === 0) {
+      return { mode: input.mode, movedCount: 0, frames: [], positions: this.getLayoutPositions() }
+    }
+
+    if (this.layoutStore) {
+      const layoutPath = path.resolve(this.layoutStore.getFilePath())
+      const beforeLayout = existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null
+      this.aiUndo.push(
+        input.intent?.trim() || `Arrange ${planned.length} artboard(s) (${input.mode})`,
+        new Map([[layoutPath, beforeLayout]]),
+      )
+      this.broadcastAiUndo()
+    }
+
+    const posRecord: Record<string, { x: number; y: number }> = {}
+    for (const item of planned) {
+      posRecord[item.id] = { x: item.x, y: item.y }
+    }
+    const patched = await this.patchLayout({ positions: posRecord })
+    return {
+      mode: input.mode,
+      movedCount: planned.length,
+      frames: planned,
+      positions: patched.positions,
+    }
+  }
+
   getArtifactDetails(id: string): {
     artifact: DesignArtifact
     html: string
@@ -956,11 +1017,22 @@ class LocalStore {
       })
     } else {
       const z = frontOf(canvas.frames)
+      const savedPos = this.layoutStore?.getFramePosition(frameId)
       const pos = this.layoutStore
         ? this.layoutStore.ensureArtifactPlaced(frameId, canvas.frames, true)
         : computeAutoPlacement(canvas.frames)
-      const width = size?.width && size.width > 0 ? Math.round(size.width) : DEFAULT_FRAME_WIDTH
-      const height = size?.height && size.height > 0 ? Math.round(size.height) : DEFAULT_FRAME_HEIGHT
+      const width =
+        size?.width && size.width > 0
+          ? Math.round(size.width)
+          : savedPos?.width && savedPos.width > 0
+            ? Math.round(savedPos.width)
+            : DEFAULT_FRAME_WIDTH
+      const height =
+        size?.height && size.height > 0
+          ? Math.round(size.height)
+          : savedPos?.height && savedPos.height > 0
+            ? Math.round(savedPos.height)
+            : DEFAULT_FRAME_HEIGHT
       if ((size?.width || size?.height) && this.layoutStore) {
         this.layoutStore.setPosition(frameId, { x: pos.x, y: pos.y, width, height })
       }
@@ -1887,6 +1959,7 @@ class LocalStore {
     const domTargetId =
       lastClonedId && (!options?.explicitArtifactId || frameId === cloneOps[0]?.source) ? lastClonedId : frameId
 
+    let domVerification: BatchPatchResult['verification']
     if (domOps.length > 0) {
       const stagedTarget = stagedArtifacts.get(domTargetId)
       const existingTarget = this.engine.getArtifactEntry(domTargetId)
@@ -1934,6 +2007,7 @@ class LocalStore {
           ...(mappedFailedIndex !== undefined ? { failedIndex: mappedFailedIndex } : {}),
         }
       }
+      domVerification = domResult.verification
     }
 
     // Apply all staged file writes in memory and disk.
@@ -2062,6 +2136,7 @@ class LocalStore {
       appliedCount: operations.length,
       updatedFiles,
       ...(clonedArtifacts.length > 0 ? { clonedArtifacts } : {}),
+      ...(domVerification && domVerification.length > 0 ? { verification: domVerification } : {}),
       durationMs: Number((performance.now() - t0).toFixed(3)),
     }
   }
@@ -2677,7 +2752,7 @@ class LocalStore {
     return frame
   }
 
-  deleteFrame(frameId: string): { canvasId: string; frame: Frame } | undefined {
+  deleteFrame(frameId: string, intent?: string): { canvasId: string; frame: Frame; deletedPath?: string } | undefined {
     const canvasId = this.frameIndex.get(frameId)
     if (!canvasId) return undefined
     const canvas = this.canvases.get(canvasId)
@@ -2687,9 +2762,11 @@ class LocalStore {
     const [removed] = canvas.frames.splice(index, 1)
     this.frameIndex.delete(frameId)
     canvas.updatedAt = Date.now()
+    let deletedPath: string | undefined
     if (canvasId === DEFAULT_CANVAS_ID && this.engine && removed) {
       const entry = this.engine.getArtifactEntry(frameId)
       if (entry) {
+        deletedPath = entry.artifact.htmlPath
         const beforeHtml = existsSync(entry.artifact.htmlPath)
           ? readFileSync(entry.artifact.htmlPath, 'utf8')
           : removed.html
@@ -2698,7 +2775,8 @@ class LocalStore {
         if (layoutPath) {
           snapshotMap.set(layoutPath, existsSync(layoutPath) ? readFileSync(layoutPath, 'utf8') : null)
         }
-        this.aiUndo.push(`Delete ${removed.name}`, snapshotMap)
+        const undoLabel = intent?.trim() || `Delete ${removed.name}`
+        this.aiUndo.push(undoLabel, snapshotMap)
         this.broadcastAiUndo()
 
         this.engine.deleteFileImmediate(entry.artifact.htmlPath)
@@ -2706,7 +2784,7 @@ class LocalStore {
       }
       this.layoutStore?.removeArtifact(frameId, true)
     }
-    return removed ? { canvasId, frame: removed } : undefined
+    return removed ? { canvasId, frame: removed, ...(deletedPath ? { deletedPath } : {}) } : undefined
   }
 
   setPages(canvasId: string, pages: CanvasPageInfo[]): { pages: CanvasPageInfo[]; dropped: CanvasGuide[] } | undefined {
