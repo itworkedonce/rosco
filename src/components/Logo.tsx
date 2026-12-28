@@ -1,19 +1,30 @@
 import { cn } from '@/lib/utils'
 
-/** Rosco's donut brand mark served from `/logo.png`.
+/** Rosco's minimal vector line donut brand mark.
  *
- *  The tile is part of the mark, so every call site gets the same lockup
- *  without having to supply its own background. */
+ *  Inherits `currentColor` so it matches the surrounding UI ink in both
+ *  light and dark themes, matching the crisp line icons used across the app. */
 export function Logo({ className = 'size-[30px]' }: { className?: string }) {
   return (
-    <img
+    <svg
       data-slot="brand-logo"
-      src="/logo.png"
-      alt=""
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden
-      draggable={false}
-      className={cn('rounded-control object-cover select-none', className)}
-    />
+      className={cn('select-none', className)}
+    >
+      <circle cx="12" cy="12" r="9.25" />
+      <circle cx="12" cy="12" r="3.25" />
+      <path d="M8.6 6.9l1.2 1.1" />
+      <path d="M15.4 7.1l-1.1 1.2" />
+      <path d="M17.1 14.3l-1.3-.7" />
+      <path d="M7.2 15.1l1.2-.8" />
+      <path d="M11.6 18.2l1.1-.2" />
+    </svg>
   )
 }
 
