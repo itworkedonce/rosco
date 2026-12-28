@@ -163,7 +163,7 @@ function PanelHeader({ className, ...props }: React.ComponentProps<'header'>) {
     <header
       data-slot="panel-header"
       className={cn(
-        'sticky top-0 z-[2] flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] pr-2.5 pl-3.5 text-[12.5px] font-medium text-ink',
+        'sticky top-0 z-[2] flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-[var(--ui-border-color)] bg-[var(--ui-surface-bg)] pr-2 pl-2.5 text-body font-medium text-ink',
         className,
       )}
       {...props}
@@ -209,7 +209,7 @@ const PanelTab = React.forwardRef<
       ref={ref}
       data-slot="panel-tab"
       className={cn(
-        'inline-flex h-[26px] items-center gap-[7px] whitespace-nowrap rounded-[8px] px-2 text-[12px] text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink',
+        'inline-flex h-[24px] items-center gap-1.5 whitespace-nowrap rounded-row px-2 text-label text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-ring',
         className,
       )}
       {...props}
@@ -233,7 +233,7 @@ const PanelIconTab = React.forwardRef<
       ref={ref}
       data-slot="panel-icon-tab"
       className={cn(
-        'group relative inline-flex h-[26px] shrink-0 items-center rounded-[8px] px-2 font-sans text-[12px] font-normal normal-case tracking-normal text-ink-soft transition-[background-color,color] duration-200 hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink motion-reduce:transition-none',
+        'group relative inline-flex h-[24px] shrink-0 items-center rounded-row px-2 font-sans text-label font-normal normal-case tracking-normal text-ink-soft transition-[background-color,color] duration-200 hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-ring motion-reduce:transition-none',
         className,
       )}
       {...props}
@@ -304,7 +304,7 @@ function PanelClose({
         variant="bare"
         size="icon-sm"
         aria-label={text}
-        className={cn('size-7 shrink-0 rounded-[7px] text-ink-faint hover:bg-paper-deep hover:text-ink', className)}
+        className={cn('size-7 shrink-0 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink', className)}
         {...props}
       >
         <XIcon className="size-3.5" />
@@ -325,7 +325,7 @@ function PanelSearch({
 }) {
   return (
     <footer data-slot="panel-search" className="flex-none px-2.5 pt-1 pb-2.5">
-      <label className="flex h-[30px] items-center gap-2 rounded-[8px] px-2.5 text-ink-faint shadow-ring focus-within:shadow-elevation-1-focus">
+      <label className="flex h-[26px] items-center gap-1.5 rounded-row border border-line-soft bg-sub px-2 text-ink-faint transition-colors hover:border-ink-soft focus-within:border-ink focus-within:bg-surface focus-within:shadow-elevation-1-focus">
         <SearchIcon className="size-3.5 flex-none" />
         <Input
           variant="bare"

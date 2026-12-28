@@ -23,7 +23,7 @@ const dropdownMenuContentVariants = cva(
   /* never taller than the room Radix measured beside the trigger: a long menu
      (the model list, with its wrapping blurbs) scrolls instead of running off a
      short window */
-  'z-[70] max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto rounded-[12px] bg-surface p-1.5 shadow-pop animate-[chip-in_0.18s_ease] data-[state=closed]:animate-none',
+  'z-[70] max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto rounded-card bg-surface p-1 shadow-pop animate-[chip-in_0.18s_ease] data-[state=closed]:animate-none',
   {
     variants: {
       width: {
@@ -60,7 +60,7 @@ function DropdownMenuContent({
 
 /* what every row in the menu shares, whichever primitive renders it */
 const itemClass =
-  'cursor-pointer gap-2.5 rounded-[8px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-sub data-[disabled]:pointer-events-none data-[disabled]:text-ink-faint'
+  'cursor-pointer gap-2 rounded-row px-2 py-1 text-body outline-none data-[highlighted]:bg-selection data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:text-ink-faint'
 
 /** The line under a row's label ("2 takes, side by side"). Children become the label. */
 type ItemDescription = {

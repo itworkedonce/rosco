@@ -44,8 +44,11 @@
   --color-line: var(--line);
   --color-line-soft: var(--line-soft);
   --color-code: var(--code);
+  --color-code-bar: var(--code-bar);
   --color-code-ink: var(--code-ink);
   --color-brand: var(--ui-accent);
+  --color-signal: var(--signal);
+  --color-selection: var(--selection-ice);
   --color-accent-ink: var(--accent-ink);
   --color-dot: var(--dot);
   --color-success: var(--success);
@@ -119,112 +122,96 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  /* Named corners, by what they sit on: a tag (badge, checkbox square), a row
-     in a list or rail, a control (button, field), a pill or chip, a card or
-     tile, a floating panel. These are the shapes the white system draws;
-     `rounded-[Npx]` is for a one-off. */
-  --radius-tag: 4px;
-  --radius-row: 7px;
-  --radius-control: 8px;
-  --radius-pill: 10px;
-  --radius-card: 12px;
-  --radius-panel: 14px;
-  /* The type scale, by role. The chrome speaks in `text-body`; everything
-     else is a named step away from it. Line heights ride along, so a class
-     sets both. `text-[Npx]` is for a one-off that the scale cannot name. */
-  --text-micro: 10px;
-  --text-micro--line-height: 1.4;
-  --text-caption: 11px;
-  --text-caption--line-height: 1.4;
-  --text-label: 12px;
-  --text-label--line-height: 1.4;
-  --text-body: 12.5px;
-  --text-body--line-height: 1.45;
-  --text-copy: 13.5px;
-  --text-copy--line-height: 1.55;
-  --text-lead: 15px;
-  --text-lead--line-height: 1.5;
-  --text-heading: 18px;
-  --text-heading--line-height: 1.25;
-  --text-title: 24px;
-  --text-title--line-height: 1.15;
-  --text-display: 46px;
+  /* Named corners (v1 Studio Instrument 3-Tier Geometry Law):
+     0px tags/badges/swatches, 1px rows/controls/inputs, 2px pills/cards/panels. */
+  --radius-tag: 0px;
+  --radius-row: 1px;
+  --radius-control: 1px;
+  --radius-pill: 2px;
+  --radius-card: 2px;
+  --radius-panel: 2px;
+  /* Tiny-detailed instrument type scale (IBM Plex Sans + IBM Plex Mono). */
+  --text-micro: 9.5px;
+  --text-micro--line-height: 1.3;
+  --text-caption: 10.5px;
+  --text-caption--line-height: 1.3;
+  --text-label: 11px;
+  --text-label--line-height: 1.3;
+  --text-body: 11.5px;
+  --text-body--line-height: 1.38;
+  --text-copy: 12.5px;
+  --text-copy--line-height: 1.48;
+  --text-lead: 14px;
+  --text-lead--line-height: 1.42;
+  --text-heading: 17px;
+  --text-heading--line-height: 1.2;
+  --text-title: 22px;
+  --text-title--line-height: 1.1;
+  --text-display: 42px;
   --text-display--line-height: 1;
 }
 
 :root {
   color-scheme: light;
-  /* Pure white system (Rosco UI v2): the canvas is a hair off white, panels
-     are white, and neutral greys carry every other layer — no warm cream.
-     --paper is the canvas, --surface a floating panel, --paper-deep the
-     pressed/selected row fill, --sub the filled well behind a field. */
-  --paper: #fdfdfd;
-  /* the stage behind the frames: a step below white, so a white frame reads
-     on it without a border (Figma's canvas grey) */
-  --canvas: #f5f5f5;
-  --paper-deep: #f0f0f0;
-  --surface: #ffffff;
-  --sub: #f7f7f7;
-  --ink: #111111;
-  --ink-soft: #5f5e5b;
-  --ink-faint: #9c9b99;
-  /* the quietest text: placeholders, unit letters inside fields */
-  --ink-ghost: #b8b8b8;
-  --line: #dcdcdc;
-  --line-soft: #ececec;
-  /* the code well (CodeBlock, the HTML editors): dark in both themes */
-  --code: #17171b;
-  --code-ink: #e9e9ee;
-  /* Selection blue is the one accent: selection, focus, the live-agent
-     signal. Red only means "something failed", which --accent-ink carries. */
-  --brand: #0177d3;
-  --accent-ink: #d0341f;
-  --dot: #ebebeb;
-  /* Status: the fill (--success, --warning) tints and dots, the ink variant
-     is text that sits on paper. Both flip with the theme. */
-  --success: #1fc16b;
-  --success-ink: #0f7a45;
-  --success-on-ink: #6fd8a0;
-  --warning: #ff8447;
-  --warning-ink: #a8481a;
-  /* the silver hairline an active agent's avatar wears in the presence pill */
-  --glaze-ring: #c9c9cd;
-  --font-ui: 'Inter', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  /* Display is the SAME sans as the UI — the chrome is quiet by design. The
-     home greeting's Hanken Grotesk Light is the one other face (`font-hero`). */
-  --font-display: 'Inter', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --font-hero:
-    'Hanken Grotesk', 'Inter', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --font-mono: 'Geist Mono', 'Rosco Keys', 'Geist Mono Fallback', ui-monospace, monospace;
-  /* Ring system: no CSS borders on controls and panels — a 1px shadow ring
-     draws the edge, and a soft two-step drop lifts it. --shadow-ring is a
-     resting control (inputs, chips, buttons), --shadow-float a panel that
-     floats over the canvas, --shadow-pop a menu or toast. */
-  --shadow-ring: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04);
-  --shadow-ring-hover: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.06);
-  --shadow-float: 0 12px 40px -10px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  /* Studio Instrument (Rosco UI v1 — Ableton 13 Soul × File-over-App Open Source):
+     Stepped cool anodized mineral greys (zero white glare, zero frosted glass),
+     high-contrast carbon ink, 1px mechanical hairlines, oscilloscope cyan & amber codes. */
+  --paper: #d5d8dd;
+  /* Grounded mid-cool studio drafting stage so white artboards & panels snap off cleanly */
+  --canvas: #aeb3bb;
+  --paper-deep: #babec6;
+  --surface: #e3e5e8;
+  --sub: #c9cdd3;
+  --ink: #0e1013;
+  --ink-soft: #353941;
+  --ink-faint: #525761;
+  /* Quietest metadata & unit letters inside fields */
+  --ink-ghost: #6e747f;
+  --line: #757b85;
+  --line-soft: #969ca6;
+  /* Hardware OLED code surface (dark in both themes) */
+  --code: #14171c;
+  --code-bar: #1b1f26;
+  --code-ink: #e8ecf2;
+  /* Electric Oscilloscope Cyan (WCAG AA on surface & paper) + Ableton Ice-Cyan row selection */
+  --brand: #006478;
+  --signal: #7fe4ff;
+  --selection-ice: #baefff;
+  --accent-ink: #c2202f;
+  --dot: #7c828d;
+  /* Instrument status strip: meter emerald & Live 12 active amber */
+  --success: #159c56;
+  --success-ink: #0b5d32;
+  --success-on-ink: #5ce69a;
+  --warning: #eba800;
+  --warning-ink: #6b4300;
+  --glaze-ring: #757b85;
+  /* Open-source two-voice typography plan (IBM Plex, SIL OFL 1.1) */
+  --font-ui: 'IBM Plex Sans', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-display: 'IBM Plex Sans', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-hero: 'IBM Plex Sans', 'Rosco Keys', 'Inter Fallback', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Rosco Keys', 'Geist Mono Fallback', ui-monospace, monospace;
+  /* Mechanical 1px architectural framing (no soft ambient clouds) */
+  --shadow-ring: 0 0 0 1px #757b85;
+  --shadow-ring-hover: 0 0 0 1px #0e1013;
+  --shadow-float: 0 0 0 1px #5a6069, 0 4px 12px -4px rgba(14, 16, 19, 0.14);
   --shadow-card: var(--shadow-ring);
-  --shadow-pop: 0 25px 80px -12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.06);
-  /* modal card: a half-pixel ring and three short soft shadows */
-  --shadow-modal:
-    0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 2px 3px -2px rgba(0, 0, 0, 0.1), 0 3px 12px -4px rgba(0, 0, 0, 0.1),
-    0 4px 16px -8px rgba(0, 0, 0, 0.1);
+  --shadow-pop: 0 0 0 1px #0e1013, 0 8px 20px -6px rgba(14, 16, 19, 0.22);
+  --shadow-modal: 0 0 0 1px #0e1013, 0 16px 36px -10px rgba(14, 16, 19, 0.26);
   --shadow-elevation-1: var(--shadow-ring);
   --shadow-elevation-1-hover: var(--shadow-ring-hover);
-  --shadow-elevation-1-focus:
-    0 0 0 2px color-mix(in srgb, var(--ui-accent) 18%, transparent), 0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 5px 7px -2px rgba(0, 0, 0, 0.05), 0 7px 20px -4px rgba(0, 0, 0, 0.06);
+  --shadow-elevation-1-focus: 0 0 0 1px #0e1013, 0 0 0 3px #7fe4ff;
   --shadow-elevation-2: var(--shadow-float);
   /* Studio UI customization defaults (overridable via .canvas/ui-theme.css) */
   --ui-surface-bg: var(--surface);
   --ui-surface-elevated: var(--surface);
   --ui-backdrop-blur: 0px;
   --ui-border-color: var(--line-soft);
-  --ui-rail-width: 40px;
-  --ui-left-drawer-width: 264px;
-  --ui-right-drawer-width: 280px;
+  --ui-rail-width: 38px;
+  --ui-left-drawer-width: 248px;
+  --ui-right-drawer-width: 268px;
   --ui-panel-padding: 12px;
-  --ui-radius: 14px;
+  --ui-radius: 2px;
   --ui-accent: var(--brand);
   /* Motion: Penner easing curves and a named duration scale. */
   --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
@@ -262,9 +249,9 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  /* 8px: buttons and chips; rows step down to 6, panels up to 14 */
-  --radius: 0.5rem;
-  --sidebar: #fafafa;
+  /* Base radius: 2px machined corner scale */
+  --radius: 0.125rem;
+  --sidebar: #c4c8cf;
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--ink);
   --sidebar-primary-foreground: var(--surface);
@@ -471,6 +458,9 @@
   /* Selection blue lifted for luminance on a dark ground; the failure red is
      softened the same way. */
   --brand: #3a9bef;
+  --signal: #7fe4ff;
+  --selection-ice: rgba(127, 228, 255, 0.22);
+  --code-bar: #1e222a;
   --accent-ink: #ff6b57;
   --success: #2fd47c;
   --success-ink: #6fd8a0;
@@ -504,11 +494,11 @@
   [data-slot='toolbar'],
   [data-slot='bar-pill'],
   [data-slot='top-bar'][data-variant='docked'],
-  [data-slot='copilot-overlay']
+  [data-slot='copilot-overlay']:not([data-variant='floating-turn'])
 ) {
-  background-color: color-mix(in srgb, var(--ui-surface-elevated, var(--surface)) 74%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  background-color: var(--ui-surface-elevated, var(--surface));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .dark
@@ -522,9 +512,9 @@
     [data-slot='toolbar'],
     [data-slot='bar-pill'],
     [data-slot='top-bar'][data-variant='docked'],
-    [data-slot='copilot-overlay']
+    [data-slot='copilot-overlay']:not([data-variant='floating-turn'])
   ) {
-  background-color: rgba(16, 16, 18, 0.72);
+  background-color: rgba(16, 16, 18, 0.92);
   border-color: rgba(255, 255, 255, 0.14);
 }
 
@@ -562,10 +552,11 @@ html[data-ui-theme-active]
 }
 
 [data-slot='copilot-overlay'][data-variant='floating-turn'][data-working='true'] {
-  border-color: transparent;
+  border-color: #0e1013;
   box-shadow:
-    0 0 18px color-mix(in srgb, var(--ui-accent, #3b82f6) 26%, transparent),
-    0 12px 32px rgba(0, 0, 0, 0.28);
+    0 0 0 1px #0e1013,
+    0 0 22px rgba(127, 228, 255, 0.28),
+    0 18px 40px -8px rgba(10, 12, 16, 0.54);
 }
 
 [data-slot='copilot-overlay'][data-variant='floating-turn'][data-working='true']::before {
@@ -577,11 +568,11 @@ html[data-ui-theme-active]
   pointer-events: none;
   background: conic-gradient(
     from var(--rim-angle),
-    rgba(255, 255, 255, 0.08) 0deg,
-    color-mix(in srgb, var(--ui-accent, #3b82f6) 65%, transparent) 95deg,
-    rgba(255, 255, 255, 0.92) 145deg,
-    color-mix(in srgb, var(--ui-accent, #3b82f6) 80%, transparent) 195deg,
-    rgba(255, 255, 255, 0.08) 275deg
+    rgba(255, 255, 255, 0.06) 0deg,
+    #eba800 95deg,
+    #7fe4ff 160deg,
+    rgba(255, 255, 255, 0.9) 200deg,
+    rgba(255, 255, 255, 0.06) 280deg
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,

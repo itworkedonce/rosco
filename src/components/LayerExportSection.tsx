@@ -11,7 +11,7 @@ import { DownloadIcon } from './ui/icons'
 import { PropertySection } from './ui/property-field'
 
 const actionClass =
-  'h-7 w-full rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep max-md:min-h-10'
+  'h-[26px] w-full rounded-row border border-line bg-paper px-2 font-sans text-label font-medium text-ink shadow-none hover:border-ink hover:bg-paper-deep max-md:min-h-10'
 
 /** The bottom of an element's Design tab, as Figma ends a layer's
  *  properties: the scale and format the frame Inspector shares, then this
@@ -22,7 +22,7 @@ export function LayerExportSection({ frame, target }: { frame: Frame; target: El
   return (
     <PropertySection title={t('inspector.groupExport')}>
       <div className="grid gap-1.5">
-        <ExportOptions value={settings} onChange={setExportSettings} />
+        <ExportOptions compact value={settings} onChange={setExportSettings} />
         <Button
           variant="bare"
           className={cn(actionClass, 'min-w-0 gap-1.5')}

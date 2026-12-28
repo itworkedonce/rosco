@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { Sparkles } from 'lucide-react'
+import { AiGenerate as Sparkles } from '@carbon/icons-react'
 import { useAgentSettings } from '../lib/agentSettings'
 import { useCopilotSettings } from '../lib/copilotSettings'
 import { cancelLocalCopilotPrompt, probeCopilotEndpoint, useLocalCopilot } from '../lib/localCopilot'
@@ -227,7 +227,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           )}
         >
           <span
-            className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-[6px] pr-1 pl-2 text-[12px] text-ink-soft shadow-ring"
+            className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-row bg-paper pr-1 pl-2 font-mono text-label text-ink shadow-ring"
             title={
               chip.scope.additionalTargets
                 ? chip.label
@@ -242,7 +242,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             <span className="min-w-0 truncate">{clip(chip.label || t('panels.promptElement'))}</span>
             <Button
               variant="bare"
-              className="size-4 flex-none justify-center rounded-full p-0 text-ink-faint hover:bg-paper-deep hover:text-ink"
+              className="size-4 flex-none justify-center rounded-tag p-0 text-ink-faint hover:bg-paper-deep hover:text-ink"
               aria-label={
                 chip.scope.additionalTargets
                   ? t('panels.promptRemoveSelectionScope')
@@ -277,7 +277,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
         </div>
       )}
       <form
-        className="relative rounded-[10px]"
+        className="relative rounded-card"
         onSubmit={(e) => {
           e.preventDefault()
           void submit(text)
@@ -324,7 +324,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           <Button
             variant="bare"
             size="icon-sm"
-            className="size-7 rounded-[7px] text-ink-faint hover:bg-paper-deep hover:text-ink"
+            className="size-7 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink"
             aria-label={t('panels.promptAttach')}
             title={t('panels.promptAttachTitle')}
             disabled={busy}
@@ -335,7 +335,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           <Button
             variant="bare"
             size="icon-sm"
-            className="size-7 rounded-[7px] text-ink-faint hover:bg-paper-deep hover:text-ink"
+            className="size-7 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink"
             aria-label={t('skills.menuLabel')}
             title={t('skills.menuButton')}
             disabled={busy}
@@ -400,7 +400,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="size-7 rounded-full"
+                className="size-7 rounded-row"
                 type="button"
                 aria-label="Cancel prompt"
                 onClick={() => {
@@ -414,13 +414,13 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           ) : (
             <Tooltip label={t('panels.promptSendTooltip')} side="top" align="end">
               <span
-                className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
+                className="inline-flex rounded-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
                 tabIndex={!text.trim() ? 0 : -1}
               >
                 <Button
                   variant="primary"
                   size="icon-sm"
-                  className="size-7 rounded-full"
+                  className="size-7 rounded-row"
                   type="submit"
                   aria-label={t('panels.promptSend')}
                   disabled={!text.trim()}

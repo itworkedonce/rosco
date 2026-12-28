@@ -16,7 +16,7 @@ import { XIcon } from './icons'
 const modalVariants = cva(
   [
     'fixed left-1/2 top-1/2 z-[60] w-full -translate-x-1/2 -translate-y-1/2 overflow-y-auto',
-    'rounded-[22px] bg-surface p-5 text-ink shadow-modal',
+    'rounded-[3px] bg-surface p-5 text-ink shadow-modal',
     'outline-none motion-safe:data-[state=open]:animate-[modal-in_250ms_var(--ease-out-quint)] motion-safe:data-[state=closed]:animate-[modal-out_150ms_var(--ease-out-quint)_forwards]',
     'max-h-[calc(100dvh-24px)] sm:max-h-[calc(100vh-96px)]',
   ],
@@ -131,7 +131,7 @@ function Modal({
           {showClose && (
             <DialogPrimitive.Close
               aria-label={t('common.close')}
-              className="absolute top-2.5 right-2.5 z-[1] grid size-6 place-items-center rounded-full bg-ink/[0.06] text-ink/50 transition-colors hover:bg-ink/10 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
+              className="absolute top-2.5 right-2.5 z-[1] grid size-6 place-items-center rounded-tag bg-ink/[0.06] text-ink/50 transition-colors hover:bg-ink/10 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
             >
               <XIcon className="size-3" />
             </DialogPrimitive.Close>
@@ -214,7 +214,7 @@ function MarkdownBlock({ className, ...props }: React.ComponentProps<'pre'>) {
     <pre
       data-slot="markdown-block"
       className={cn(
-        'mt-3.5 max-h-[52vh] overflow-auto whitespace-pre-wrap rounded-[12px] border border-line bg-paper px-[18px] py-4 font-mono text-body leading-[1.65] text-ink [word-break:break-word]',
+        'mt-3.5 max-h-[52vh] overflow-auto whitespace-pre-wrap rounded-card border border-line bg-paper px-[18px] py-4 font-mono text-body leading-[1.65] text-ink [word-break:break-word]',
         className,
       )}
       {...props}

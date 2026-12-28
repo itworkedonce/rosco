@@ -9,15 +9,18 @@ import { CheckIcon } from './icons'
 /* A copyable command. `density="rail"` is the squeezed form for the narrow
    dashboard rail, where the command is clipped to one line and the copy button
    does the work — previously an ancestor selector reaching in from the page. */
-const codeBlockVariants = cva('relative rounded-[10px] bg-code font-mono text-code-ink', {
-  variants: {
-    density: {
-      default: 'py-[13px] pl-3.5 pr-16 text-xs leading-[1.55] whitespace-pre-wrap break-all',
-      rail: 'overflow-hidden text-ellipsis whitespace-nowrap py-2 pl-[9px] pr-[46px] text-[10.5px] leading-[1.55]',
+const codeBlockVariants = cva(
+  'relative rounded-row border border-code bg-code font-mono text-code-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]',
+  {
+    variants: {
+      density: {
+        default: 'py-2.5 pl-3 pr-16 text-[11px] leading-[1.6] whitespace-pre-wrap break-all',
+        rail: 'overflow-hidden text-ellipsis whitespace-nowrap py-2 pl-2.5 pr-12 text-[10.5px] leading-[1.5]',
+      },
     },
+    defaultVariants: { density: 'default' },
   },
-  defaultVariants: { density: 'default' },
-})
+)
 
 const COPIED_MS = 1500
 
@@ -63,8 +66,8 @@ function CodeBlock({
         type="button"
         aria-label={copied ? t('common.copied') : t('common.copy')}
         className={cn(
-          'absolute rounded-[6px] bg-white/[0.08] px-2 py-1 text-caption/3.5 text-code-ink transition-colors hover:bg-white/[0.18]',
-          density === 'rail' ? 'right-[5px] top-[5px]' : 'right-2 top-2',
+          'absolute rounded-tag border border-white/15 bg-white/[0.08] px-2 py-0.5 font-mono text-[10px] font-medium text-code-ink transition-colors hover:border-warning hover:bg-warning hover:text-code',
+          density === 'rail' ? 'right-1.5 top-1.5' : 'right-2 top-2',
         )}
         onClick={() => copy(text)}
       >

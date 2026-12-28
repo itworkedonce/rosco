@@ -555,7 +555,7 @@ export function buildLivePreviewCss(canvasTokens: ReadonlyMap<string, string>, t
   [data-slot="toolbar"],
   [data-slot="bar-pill"],
   [data-slot="top-bar"][data-variant="docked"],
-  [data-slot="copilot-overlay"]
+  [data-slot="copilot-overlay"]:not([data-variant="floating-turn"])
 ) {
   background-color: color-mix(in srgb, var(--ui-surface-elevated, var(--surface)) ${panelOpacityPct}, transparent) !important;
   -webkit-backdrop-filter: blur(var(--ui-backdrop-blur)) saturate(160%) !important;

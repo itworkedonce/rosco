@@ -38,8 +38,9 @@ import {
 import { isCanvasElement } from '../lib/drawing'
 import { FillSection } from './ElementPanel'
 
-/* the rail's filled buttons: a grey well, 28px, tall enough to hit on a phone */
-const fillBtn = 'h-7 rounded-[7px] bg-sub px-2 text-[12px] font-normal text-ink hover:bg-paper-deep max-md:min-h-10'
+/* the rail's filled buttons: consistent 26px 1px-bordered Studio Instrument actions */
+const fillBtn =
+  'h-[26px] rounded-row border border-line bg-paper px-2 font-sans text-label font-medium text-ink shadow-none hover:border-ink hover:bg-paper-deep max-md:min-h-10'
 /* half the row less half the gap; a label wider than that wraps the button onto a line of its own */
 const codeBtn = 'grow basis-[calc(50%_-_0.1875rem)] gap-1.5'
 /* the position and size fields, tall enough to hit on a phone */
@@ -407,8 +408,8 @@ export function Inspector({
         {/* a frame is its HTML: the editor is always there, last in the panel,
             so nobody has to find a toggle to see or change the code */}
         <section className="flex min-h-0 flex-col">
-          <div className="border-b border-line-soft px-3 py-2">
-            <h3 className="mb-1.5 flex h-5 items-center text-[12px] font-normal text-ink-soft">
+          <div className="px-2.5 pt-2 pb-1.5">
+            <h3 className="mb-1.5 flex h-4 items-center text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
               {t('inspector.code')}
             </h3>
             {/* side by side at equal widths while both labels fit, else each on its own line */}
@@ -437,7 +438,14 @@ export function Inspector({
               <p className="pt-2 text-[11px] text-accent-ink">{t('inspector.copyHtmlFailed')}</p>
             )}
           </div>
-          <div className="relative flex min-h-0 flex-col">
+          <div className="relative mx-2.5 mb-2.5 flex min-h-0 flex-col overflow-hidden rounded-row border border-code bg-code shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+            <div className="flex h-6 flex-none items-center justify-between border-b border-white/10 bg-code-bar px-2.5 font-mono text-[10px] tracking-[0.04em] text-white/65">
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-1.5 bg-warning" />
+                <span>HTML · DOCUMENT</span>
+              </span>
+              <span className="text-white/40">UTF-8</span>
+            </div>
             <Textarea
               ref={textareaRef}
               aria-label={t('inspector.editHtml')}

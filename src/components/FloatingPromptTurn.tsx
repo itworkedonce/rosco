@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Camera, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Paintbrush, RotateCcw, Wrench } from 'lucide-react'
+import {
+  Camera,
+  Checkmark as Check,
+  ChevronLeft,
+  ChevronRight,
+  ColorPalette as Paintbrush,
+  Tools as Wrench,
+  Undo as RotateCcw,
+  View as Eye,
+  ViewOff as EyeOff,
+} from '@carbon/icons-react'
 import { api } from '../lib/api'
 import { showFrameHtml } from '../lib/frameCompose'
 import {
@@ -35,6 +45,7 @@ import { applyUiThemeCss, getUiThemeSnapshot, type UiThemeSnapshot } from '../li
 import { exceedsCardTargetLimit, MAX_CARD_TARGETS } from '../../shared/cardScope'
 import type { DesignToken } from '../../shared/designTokens'
 import { FloatingTurnPortal } from './CopilotOverlay'
+import { cn } from '@/lib/utils'
 import { LayerKindIcon } from './LayerKindIcon'
 import { PromptTargetToggle } from './PromptTargetToggle'
 import { Button } from './ui/button'
@@ -504,24 +515,31 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
   }
 
   return (
-    <div className="flex flex-col gap-1.5 px-2.5 py-2">
+    <div className="flex flex-col">
       <div
         data-drag-handle=""
-        className="flex cursor-grab items-center justify-between gap-1.5 select-none active:cursor-grabbing"
+        className="flex cursor-grab items-center justify-between gap-1.5 border-b border-white/10 bg-code-bar px-2.5 py-1.5 select-none active:cursor-grabbing"
       >
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className={cn(
+              'size-1.5 flex-none',
+              working ? 'animate-pulse bg-signal' : effectiveTarget === 'app' ? 'bg-signal' : 'bg-warning',
+            )}
+          />
           {chip ? (
             <span
-              className="flex h-5 min-w-0 max-w-[150px] items-center gap-1 rounded-tag bg-paper-deep px-1.5 text-micro text-ink-soft"
+              className="flex h-5 min-w-0 max-w-[165px] items-center gap-1 rounded-tag border border-white/15 bg-white/[0.07] px-1.5 font-mono text-micro text-code-ink"
               title={chip.label}
             >
-              <span className="flex-none text-ink-faint">
+              <span className="flex-none text-white/60">
                 {chip.kind === 'frame' ? <FrameIcon className="size-3" /> : <LayerKindIcon kind={chip.kind} />}
               </span>
               <span className="truncate">{clip(chip.label || t('panels.promptElement'))}</span>
               <Button
                 variant="bare"
-                className="size-3.5 flex-none justify-center rounded-full p-0 text-ink-faint hover:text-ink"
+                className="size-3.5 flex-none justify-center rounded-tag p-0 text-white/50 hover:bg-white/15 hover:text-white"
                 aria-label="Clear scope"
                 disabled={busy}
                 onClick={() => setDismissed(JSON.stringify(chip.scope))}
@@ -530,12 +548,13 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
               </Button>
             </span>
           ) : (
-            <span className="flex h-5 items-center rounded-tag bg-paper-deep px-1.5 text-micro text-ink-faint">
+            <span className="flex h-5 items-center rounded-tag border border-white/12 bg-white/[0.06] px-1.5 font-mono text-micro text-white/75">
               Canvas
             </span>
           )}
           <PromptTargetToggle
             compact
+            tone="carbon"
             effectiveTarget={effectiveTarget}
             disabled={busy}
             onToggle={() => setTarget((cur) => (cur === 'canvas' ? 'app' : 'canvas'))}
@@ -544,7 +563,7 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
         <Button
           variant="bare"
           size="icon-sm"
-          className="size-5 rounded-full text-ink-soft hover:bg-paper-deep/70 hover:text-ink"
+          className="size-5 rounded-tag text-white/55 hover:bg-white/12 hover:text-white"
           aria-label="Discard turn"
           onClick={() => void handleDiscard()}
         >
@@ -552,127 +571,134 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
         </Button>
       </div>
 
-      {working ? (
-        <span className="sr-only" role="status" aria-live="polite">
-          Working on {chip ? clip(chip.label || t('panels.promptElement')) : 'canvas'}…
-        </span>
-      ) : (
-        phase === 'iterating' &&
-        currentIteration && (
-          <div className="rounded-card border border-[var(--ui-border-color)] bg-paper/70 px-2 py-1.5 text-caption text-ink-soft">
-            {currentIteration.isBaseline ? (
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex shrink-0 items-center rounded-tag bg-paper-deep px-1.5 py-0.5 font-mono text-micro text-ink-soft">
-                  original
-                </span>
-                <span className="truncate text-ink-soft">Unedited state</span>
-              </div>
-            ) : currentIteration.target === 'canvas' ? (
-              <div className="flex items-start gap-1.5">
-                <div className="flex shrink-0 flex-wrap items-center gap-1">
-                  <span className="inline-flex items-center rounded-tag bg-success/15 px-1.5 py-0.5 font-mono text-micro text-success">
-                    @canvas
+      <div className="flex flex-col gap-2 px-3 py-2.5">
+        {working ? (
+          <span className="sr-only" role="status" aria-live="polite">
+            Working on {chip ? clip(chip.label || t('panels.promptElement')) : 'canvas'}…
+          </span>
+        ) : (
+          phase === 'iterating' &&
+          currentIteration && (
+            <div className="rounded-row border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-caption text-white/80">
+              {currentIteration.isBaseline ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex shrink-0 items-center rounded-tag border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-micro text-white/80">
+                    original
                   </span>
-                  {currentIteration.usedScreenshot && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-tag bg-brand/15 px-1.5 py-0.5 font-mono text-micro text-brand"
-                      title="Backend screenshot was captured during this turn"
-                    >
-                      <Camera className="size-2.5" />
-                      <span>Screenshot</span>
+                  <span className="truncate text-white/65">Unedited state</span>
+                </div>
+              ) : currentIteration.target === 'canvas' ? (
+                <div className="flex items-start gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    <span className="inline-flex items-center rounded-tag bg-success-on-ink/15 px-1.5 py-0.5 font-mono text-micro text-success-on-ink">
+                      @canvas
                     </span>
+                    {currentIteration.usedScreenshot && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-tag bg-signal/15 px-1.5 py-0.5 font-mono text-micro text-signal"
+                        title="Backend screenshot was captured during this turn"
+                      >
+                        <Camera className="size-2.5" />
+                        <span>Screenshot</span>
+                      </span>
+                    )}
+                  </div>
+                  <span className="line-clamp-2 min-w-0 text-white/85">{currentIteration.summary}</span>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="inline-flex items-center rounded-tag bg-signal/15 px-1.5 py-0.5 font-mono text-micro text-signal">
+                      @app
+                    </span>
+                    {currentIteration.usedScreenshot && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-tag bg-signal/15 px-1.5 py-0.5 font-mono text-micro text-signal"
+                        title="Backend screenshot was captured during this turn"
+                      >
+                        <Camera className="size-2.5" />
+                        <span>Screenshot</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="line-clamp-2 leading-snug text-white/90">{currentIteration.summary}</p>
+                  {currentAssistantMessage && (
+                    <FloatingAppProposalActions
+                      message={currentAssistantMessage}
+                      disabled={busy}
+                      onPreviewStateChange={handlePreviewStateChange}
+                    />
                   )}
                 </div>
-                <span className="line-clamp-2 min-w-0">{currentIteration.summary}</span>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="inline-flex items-center rounded-tag bg-brand/15 px-1.5 py-0.5 font-mono text-micro text-brand">
-                    @app
-                  </span>
-                  {currentIteration.usedScreenshot && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-tag bg-brand/15 px-1.5 py-0.5 font-mono text-micro text-brand"
-                      title="Backend screenshot was captured during this turn"
-                    >
-                      <Camera className="size-2.5" />
-                      <span>Screenshot</span>
-                    </span>
-                  )}
-                </div>
-                <p className="line-clamp-2 leading-snug text-ink">{currentIteration.summary}</p>
-                {currentAssistantMessage && (
-                  <FloatingAppProposalActions
-                    message={currentAssistantMessage}
-                    disabled={busy}
-                    onPreviewStateChange={handlePreviewStateChange}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        )
-      )}
+              )}
+            </div>
+          )
+        )}
 
-      <form
-        className="flex items-end gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void handleSubmit()
-        }}
-      >
-        <Textarea
-          ref={inputRef}
-          variant="bare"
-          rows={1}
-          aria-label="Floating prompt input"
-          placeholder={
-            phase === 'iterating'
-              ? 'Follow-up nudge…'
-              : effectiveTarget === 'app'
-                ? 'Ask @app (review before apply)…'
-                : 'Prompt @canvas…'
-          }
-          className="min-h-[26px] flex-1 overflow-y-auto px-0.5 py-1 text-body text-ink placeholder:text-ink/55 md:text-body"
-          value={text}
-          disabled={busy}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey) {
-              e.preventDefault()
-              void handleSubmit()
-            }
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void handleSubmit()
           }}
-        />
-        <Button
-          variant={busy ? 'ghost' : 'primary'}
-          size="icon-sm"
-          className="size-6 shrink-0 rounded-full"
-          type={busy ? 'button' : 'submit'}
-          aria-label={busy ? 'Cancel prompt' : 'Send prompt'}
-          disabled={!busy && !text.trim()}
-          onClick={
-            busy
-              ? () => {
-                  cancelLocalCopilotPrompt()
-                  setComposerSendState(null)
-                }
-              : undefined
-          }
         >
-          {busy ? <XIcon className="size-3" /> : <ArrowUpIcon className="size-3" strokeWidth={1.7} />}
-        </Button>
-      </form>
+          <Textarea
+            ref={inputRef}
+            variant="bare"
+            rows={1}
+            aria-label="Floating prompt input"
+            placeholder={
+              phase === 'iterating'
+                ? 'Follow-up nudge…'
+                : effectiveTarget === 'app'
+                  ? 'Ask @app (review before apply)…'
+                  : 'Prompt @canvas…'
+            }
+            className="min-h-[26px] flex-1 overflow-y-auto px-0.5 py-1 text-copy text-code-ink caret-warning placeholder:text-white/40 md:text-copy"
+            value={text}
+            disabled={busy}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey) {
+                e.preventDefault()
+                void handleSubmit()
+              }
+            }}
+          />
+          <Button
+            variant="bare"
+            size="icon-sm"
+            className={cn(
+              'size-7 shrink-0 rounded-row border transition-colors',
+              busy
+                ? 'border-signal/60 bg-signal/20 text-signal hover:bg-signal/30'
+                : 'border-warning bg-warning text-code hover:bg-warning/90 disabled:border-white/15 disabled:bg-white/10 disabled:text-white/35 disabled:opacity-100',
+            )}
+            type={busy ? 'button' : 'submit'}
+            aria-label={busy ? 'Cancel prompt' : 'Send prompt'}
+            disabled={!busy && !text.trim()}
+            onClick={
+              busy
+                ? () => {
+                    cancelLocalCopilotPrompt()
+                    setComposerSendState(null)
+                  }
+                : undefined
+            }
+          >
+            {busy ? <XIcon className="size-3.5" /> : <ArrowUpIcon className="size-3.5" />}
+          </Button>
+        </form>
 
-      {turnError && (
-        <Note tone="error" size="sm" className="text-caption">
-          {turnError}
-        </Note>
-      )}
+        {turnError && (
+          <Note tone="error" size="sm" className="text-caption">
+            {turnError}
+          </Note>
+        )}
+      </div>
 
       {phase === 'iterating' && (
-        <div className="flex items-center justify-between gap-1.5 border-t border-[var(--ui-border-color)] pt-1.5">
+        <div className="flex items-center justify-between gap-1.5 border-t border-white/10 bg-code-bar px-2.5 py-1.5">
           <div
             className="flex items-center gap-0.5"
             title="Scroll up/down to step through versions"
@@ -687,9 +713,9 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
             }}
           >
             <Button
-              variant="ghost"
+              variant="bare"
               size="icon-sm"
-              className="size-6 rounded-tag text-ink-soft"
+              className="size-6 rounded-tag border border-white/12 text-white/70 hover:bg-white/10 hover:text-white"
               aria-label="Previous iteration"
               title={history.index > 0 ? history.items[history.index - 1]?.prompt : 'Previous iteration'}
               disabled={busy || history.index <= 0}
@@ -697,13 +723,13 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
             >
               <ChevronLeft className="size-3.5" />
             </Button>
-            <span className="min-w-[26px] text-center font-mono text-micro text-ink-soft">
+            <span className="min-w-[26px] text-center font-mono text-micro tabular-nums text-white/70">
               {history.index}/{Math.max(1, history.items.length - 1)}
             </span>
             <Button
-              variant="ghost"
+              variant="bare"
               size="icon-sm"
-              className="size-6 rounded-tag text-ink-soft"
+              className="size-6 rounded-tag border border-white/12 text-white/70 hover:bg-white/10 hover:text-white"
               aria-label="Next iteration"
               title={
                 history.index < history.items.length - 1 ? history.items[history.index + 1]?.prompt : 'Next iteration'
@@ -716,26 +742,26 @@ function FloatingPromptTurnBody({ canvasId, open, onClose }: { canvasId: string;
           </div>
           <div className="flex items-center gap-1.5">
             <Button
-              variant="ghost"
+              variant="bare"
               size="sm"
-              className="h-6 gap-1 px-2 text-micro text-ink-soft"
+              className="h-6 gap-1 rounded-row border border-white/15 px-2 text-micro text-white/75 hover:bg-white/10 hover:text-white"
               disabled={settling}
               onClick={() => void handleDiscard()}
             >
               <RotateCcw className="size-3" />
               <span>Discard</span>
-              <kbd className="font-mono text-micro text-ink-ghost">Esc</kbd>
+              <kbd className="font-mono text-micro text-white/45">Esc</kbd>
             </Button>
             <Button
-              variant="primary"
+              variant="bare"
               size="sm"
-              className="h-6 gap-1 px-2 text-micro"
+              className="h-6 gap-1 rounded-row border border-warning bg-warning px-2 text-micro font-medium text-code hover:bg-warning/90"
               disabled={busy}
               onClick={() => void handleSave()}
             >
               <Check className="size-3" />
               <span>Save</span>
-              <kbd className="font-mono text-micro opacity-80">⌘↩</kbd>
+              <kbd className="font-mono text-micro opacity-75">⌘↩</kbd>
             </Button>
           </div>
         </div>

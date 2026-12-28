@@ -27,7 +27,7 @@ import { useT } from '@/lib/i18n'
  *  its "Layers" row: the two must read as one family (a browser test checks
  *  their typography). */
 export const sectionHeading = 'text-[11px] font-normal text-ink-faint'
-const sectionBtn = 'size-5 rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink'
+const sectionBtn = 'size-5 rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink'
 
 /** `onFind` opens Find in the page list's and layer tree's place (`PageFind`). */
 export function PagesPanel({ canvasId, onFind }: { canvasId: string; onFind?: () => void }) {
@@ -222,7 +222,7 @@ export function PagesPanel({ canvasId, onFind }: { canvasId: string; onFind?: ()
             <div
               data-page-id={page.id}
               className={cn(
-                'group relative flex h-[27px] items-center gap-1 rounded-[7px] pr-2.5 text-[12px] text-ink-soft hover:bg-sub',
+                'group relative flex h-[25px] items-center gap-1 rounded-row pr-2.5 text-label text-ink-soft hover:bg-sub',
                 page.id === activePageId && 'bg-paper-deep text-ink hover:bg-paper-deep',
                 drag?.id === page.id && 'opacity-40',
               )}
@@ -255,7 +255,7 @@ export function PagesPanel({ canvasId, onFind }: { canvasId: string; onFind?: ()
                     maxLength={100}
                     disabled={busy}
                     onFocus={(e) => e.target.select()}
-                    className="w-full rounded-[6px] bg-surface px-2 py-1 text-[12px] text-ink shadow-elevation-1-focus outline-none"
+                    className="w-full rounded-row bg-surface px-2 py-0.5 text-label text-ink shadow-elevation-1-focus outline-none"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     onBlur={() => void commitRename(page)}

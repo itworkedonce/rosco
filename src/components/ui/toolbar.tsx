@@ -42,7 +42,7 @@ const ToolbarButton = React.forwardRef<HTMLButtonElement, React.ComponentProps<'
       type="button"
       data-slot="toolbar-button"
       className={cn(
-        'grid min-h-8 min-w-8 place-items-center rounded-[7px] border-0 bg-transparent px-1 text-[12px] text-ink-soft transition-[color,background-color,scale] duration-150 ease-out-quint hover:bg-paper-deep hover:text-ink active:scale-95 motion-reduce:transition-none md:size-7 md:min-h-0 md:min-w-0 md:px-0 [&_svg]:size-3.5',
+        'grid min-h-8 min-w-8 place-items-center rounded-row border-0 bg-transparent px-1 text-label text-ink-soft transition-[color,background-color,scale] duration-150 ease-out-quint hover:bg-paper-deep hover:text-ink active:scale-95 motion-reduce:transition-none md:size-7 md:min-h-0 md:min-w-0 md:px-0 [&_svg]:size-3.5',
         className,
       )}
       {...props}
@@ -126,7 +126,7 @@ function ToolbarHighlight({ activeKey, className }: { activeKey: string; classNa
       aria-hidden
       data-slot="toolbar-highlight"
       className={cn(
-        'pointer-events-none absolute top-0 left-0 rounded-[7px] bg-paper-deep opacity-0',
+        'pointer-events-none absolute top-0 left-0 rounded-row bg-paper-deep opacity-0 shadow-ring',
         ready &&
           'transition-[translate,width,height,opacity] duration-250 ease-out-quint motion-reduce:transition-none',
         className,

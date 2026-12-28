@@ -31,7 +31,7 @@ const selectTriggerVariants = cva(
         md: 'h-9 text-copy',
         /* the inspector's property well, as `SelectField` draws it */
         field:
-          'h-[26px] gap-1 rounded-[7px] bg-sub px-2 font-sans text-[11.5px] font-normal shadow-none hover:shadow-none [&>svg]:size-2.5',
+          'h-[24px] gap-1 rounded-row border border-line-soft bg-sub px-1.5 font-sans text-[11px] font-normal shadow-none hover:border-ink-soft hover:shadow-none focus-visible:border-ink focus-visible:bg-surface [&>svg]:size-2.5',
       },
     },
     defaultVariants: { size: 'md' },
@@ -101,7 +101,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        'relative flex w-full cursor-pointer items-center gap-2.5 rounded-control py-2 pl-2.5 pr-8 text-body text-ink outline-none select-none data-[disabled]:pointer-events-none data-[highlighted]:bg-sub data-[disabled]:text-ink-faint',
+        'relative flex w-full cursor-pointer items-center gap-2.5 rounded-row py-1.5 pl-2.5 pr-8 text-body text-ink outline-none select-none data-[disabled]:pointer-events-none data-[highlighted]:bg-selection data-[highlighted]:text-ink data-[disabled]:text-ink-faint',
         className,
       )}
       {...props}

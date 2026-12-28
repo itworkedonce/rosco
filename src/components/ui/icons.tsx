@@ -1,162 +1,151 @@
-/** Rosco's UI icon set: Lucide (ISC), drawn on a 24 grid with round caps and
- *  joins at a 1.15 stroke — the hairline weight of the white system, so a
- *  glyph sits as quietly as the 1px rings around it.
+/** Rosco's UI icon set (v1 Studio Instrument): IBM Carbon Icons (Apache 2.0),
+ *  expanded-stroke 32px pixel-grid geometry engineered by IBM alongside IBM Plex
+ *  Sans & IBM Plex Mono for crisp, architectural legibility at 14px and 16px.
  *
- *  Every icon is re-exported under the name the app already uses, wrapped to
- *  default to 16px, the size inside a button. `size` picks a named step from
- *  ICON_SIZE (`size="rail"` for the 14px rail rows, menus and the editor
- *  chrome) or takes a pixel count, and holds inside a Button or a tab, whose
- *  own svg rule would otherwise make it 16px. Without `size`, width/height
- *  or a `size-*` class override the default; a caller's own `strokeWidth`
- *  always wins. */
+ *  A tiny set of CSS-layout-specific glyphs without direct Carbon twins fall back
+ *  to Lucide (ISC) forced to `strokeLinecap="square"` + `strokeLinejoin="miter"`
+ *  at `1.5` stroke so every glyph shares one unified square-cut grammar.
+ *
+ *  Every icon is re-exported under the exact name the app already uses, defaulting
+ *  to 16px (`size="button"`) or 14px (`size="rail"`). */
 
 import type { ComponentType, SVGProps } from 'react'
 import {
-  Angle,
-  Bold,
-  Italic,
-  Underline,
-  Strikethrough,
-  List,
-  ListOrdered,
   Activity,
-  AlignStartVertical,
-  AlignCenterVertical,
-  AlignEndVertical,
-  AlignStartHorizontal,
-  AlignCenterHorizontal,
-  AlignEndHorizontal,
-  FlipHorizontal2,
-  FlipVertical2,
-  Droplet,
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  ArrowLeft,
+  Add,
+  AddAlt,
+  AlignHorizontalCenter,
+  AlignHorizontalLeft,
+  AlignHorizontalRight,
+  AlignVerticalBottom,
+  AlignVerticalCenter,
+  AlignVerticalTop,
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Bell,
-  Blocks,
-  Component as LucideComponent,
-  Diamond,
+  Asleep,
+  Attachment,
+  BareMetalServer,
+  Book,
+  Bot,
+  Building,
+  Bullhorn,
   Calendar,
-  BookOpen,
-  Brain,
-  Building2,
-  Check,
-  ChevronDown,
+  CaretDown,
+  CaretRight,
+  Chat,
+  Checkmark,
   ChevronLeft,
-  ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Circle,
-  CircleAlert,
-  CircleHelp,
-  CirclePlus,
-  Clipboard,
-  CodeXml,
-  Clock,
-  Hourglass,
-  Timer,
+  ChevronSort,
+  Close,
+  Code,
+  CollapseAll,
+  ColorPalette,
+  ColorSwitch,
   Copy,
-  CreditCard,
   Crop,
+  Cube,
+  DiamondOutline,
+  Document,
+  DocumentBlank,
   Download,
-  Ellipsis,
-  Eye,
-  EyeOff,
-  ExternalLink,
+  Edit,
+  Email,
+  Flag,
+  Flow,
   Folder,
-  FolderPlus,
-  File,
-  FileText,
-  Frame,
+  FolderAdd,
   Globe,
-  Hand,
+  Grid,
+  Help,
+  Hourglass,
   Image,
-  Key,
+  Launch,
   Layers,
-  LayoutGrid,
-  LayoutTemplate,
-  Link2,
-  Lock,
-  LockOpen,
-  LogOut,
+  Link,
+  ListBulleted,
+  ListNumbered,
+  Locked,
+  Logout,
+  MachineLearningModel,
+  Maximize,
   Menu,
-  Minus,
-  MousePointer2,
-  MessageCircle,
-  MessageSquare,
-  Monitor,
-  Moon,
-  PanelLeft,
-  PanelsLeftRight,
-  PictureInPicture2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  Paperclip,
-  Pencil,
-  PencilRuler,
-  PenTool,
-  Play,
-  Plus,
-  Puzzle,
-  RadioTower,
-  RefreshCw,
-  RotateCcw,
-  Route,
-  Scaling,
+  Notification,
+  Opacity,
+  OpenPanelLeft,
+  OpenPanelRight,
+  OverflowMenuHorizontal,
+  Password,
+  Paste,
+  PlayFilledAlt,
+  Plug,
+  Purchase,
+  Radio,
+  ReflectHorizontal,
+  ReflectVertical,
+  Renew,
+  Rocket,
+  Ruler,
+  RulerAlt,
+  Screen,
   Search,
+  Security,
+  SelectWindow,
   Settings,
+  SettingsAdjust,
   Share,
-  Share2,
-  SlidersHorizontal,
+  SidePanelClose,
+  SidePanelOpen,
+  Star,
+  Subtract,
+  Sun,
+  Template,
+  TextAlignCenter,
+  TextAlignJustify,
+  TextAlignLeft,
+  TextAlignRight,
+  TextBold,
+  TextItalic,
+  TextStrikethrough,
+  TextUnderline,
+  TextWrap,
+  Time,
+  Timer,
+  TouchInteraction,
+  TrashCan,
+  Undo,
+  Unlink,
+  Unlocked,
+  Upload,
+  User,
+  UserMultiple,
+  View,
+  ViewOff,
+  WarningAlt,
+  WorkflowAutomation,
+  ZoomIn,
+  type CarbonIconType,
+} from '@carbon/icons-react'
+import {
   AlignHorizontalSpaceAround,
   AlignVerticalSpaceAround,
+  Angle,
+  Component as LucideComponent,
   GapHorizontal,
   GapVertical,
-  WrapText,
-  SquareDashed,
-  Shield,
-  Sparkles,
-  Square,
-  Sun,
-  Trash2,
-  Type,
-  Upload,
-  Unlink,
-  User,
-  Users,
-  Bot,
-  Workflow,
-  Server,
-  Flag,
-  MousePointerClick,
-  SquareMousePointer,
-  X,
-  Braces,
-  Blend,
-  Palette,
-  Ruler,
+  Hand,
+  PenTool,
   Space,
-  ZoomIn,
-  Rocket,
-  Mail,
-  Star,
-  Megaphone,
+  SquareDashed,
 } from 'lucide-react'
 
 type SvgProps = Omit<SVGProps<SVGSVGElement>, 'ref'>
 
-/** The stroke every chrome glyph is drawn at, in the icon's 24-unit grid. */
-export const ICON_STROKE = 1.15
+/** Unified architectural stroke weight for the handful of stroke-based fallback glyphs. */
+export const ICON_STROKE = 1.5
 
-/** The sizes a glyph is drawn at, by where it sits: 14px beside a rail row's,
- *  a menu item's or a tab's 12.5px label (a hair under its cap height), 16px
- *  inside a button. One table, so a page cannot mix them by accident. */
+/** Named optical sizes: 14px in rails/menus/inspector, 16px inside buttons. */
 export const ICON_SIZE = { rail: 14, button: 16 } as const
 
 export type IconSize = keyof typeof ICON_SIZE | number
@@ -167,10 +156,6 @@ function px(size: IconSize = 'button') {
   return typeof size === 'number' ? size : ICON_SIZE[size]
 }
 
-/* An asked-for size goes inline as well as into the attributes: Button and
-   TabsTrigger size any descendant svg without a `size-*` class to 16px, and
-   a stylesheet rule beats an attribute but not an inline style. Unasked, the
-   attributes alone keep the 16px default overridable by those parents. */
 function sized({ size, style, ...props }: IconProps): SvgProps {
   const side = px(size)
   return {
@@ -181,66 +166,125 @@ function sized({ size, style, ...props }: IconProps): SvgProps {
   }
 }
 
-function icon(Base: ComponentType<SvgProps>) {
-  return function Icon(props: IconProps) {
-    return <Base strokeWidth={ICON_STROKE} aria-hidden {...sized(props)} />
+function carbon(Base: CarbonIconType) {
+  return function Icon({ size, style, width, height, ...props }: IconProps) {
+    const side = size !== undefined ? px(size) : width !== undefined ? Number(width) : ICON_SIZE.button
+    const inlineSize = size !== undefined ? { width: side, height: side, ...style } : style
+    return (
+      <Base
+        size={Number.isFinite(side) ? side : ICON_SIZE.button}
+        width={width}
+        height={height}
+        style={inlineSize}
+        aria-hidden
+        {...props}
+      />
+    )
   }
 }
 
-export const BoldIcon = icon(Bold)
-export const ItalicIcon = icon(Italic)
-export const UnderlineIcon = icon(Underline)
-export const StrikethroughIcon = icon(Strikethrough)
-export const BulletListIcon = icon(List)
-export const OrderedListIcon = icon(ListOrdered)
+function sharpStroke(Base: ComponentType<SvgProps>) {
+  return function Icon(props: IconProps) {
+    return (
+      <Base strokeWidth={ICON_STROKE} strokeLinecap="square" strokeLinejoin="miter" aria-hidden {...sized(props)} />
+    )
+  }
+}
 
-export const XIcon = icon(X)
-export const StarIcon = icon(Star)
-export const ArrowDownIcon = icon(ArrowDown)
-export const HorizontalPaddingIcon = icon(AlignHorizontalSpaceAround)
-export const VerticalPaddingIcon = icon(AlignVerticalSpaceAround)
+export const BoldIcon = carbon(TextBold)
+export const ItalicIcon = carbon(TextItalic)
+export const UnderlineIcon = carbon(TextUnderline)
+export const StrikethroughIcon = carbon(TextStrikethrough)
+export const BulletListIcon = carbon(ListBulleted)
+export const OrderedListIcon = carbon(ListNumbered)
+
+export const XIcon = carbon(Close)
+export const StarIcon = carbon(Star)
+export const ArrowDownIcon = carbon(ArrowDown)
+export const HorizontalPaddingIcon = sharpStroke(AlignHorizontalSpaceAround)
+export const VerticalPaddingIcon = sharpStroke(AlignVerticalSpaceAround)
 /** the space between columns (`column-gap`) */
-export const ColumnGapIcon = icon(GapHorizontal)
+export const ColumnGapIcon = sharpStroke(GapHorizontal)
 /** the space between rows (`row-gap`) */
-export const RowGapIcon = icon(GapVertical)
-export const WrapTextIcon = icon(WrapText)
-export const SquareDashedIcon = icon(SquareDashed)
-export const MoreHorizontalIcon = icon(Ellipsis)
-export const ShareIcon = icon(Share2)
-export const CopyIcon = icon(Copy)
-export const ClipboardIcon = icon(Clipboard)
-export const TrashIcon = icon(Trash2)
-export const CheckIcon = icon(Check)
-export const ChevronRightIcon = icon(ChevronRight)
-export const ChevronDownIcon = icon(ChevronDown)
-export const ChevronsUpDownIcon = icon(ChevronsUpDown)
-export const AlignStartVerticalIcon = icon(AlignStartVertical)
-export const AlignCenterVerticalIcon = icon(AlignCenterVertical)
-export const AlignEndVerticalIcon = icon(AlignEndVertical)
-export const AlignStartHorizontalIcon = icon(AlignStartHorizontal)
-export const AlignCenterHorizontalIcon = icon(AlignCenterHorizontal)
-export const AlignEndHorizontalIcon = icon(AlignEndHorizontal)
-export const FlipHorizontal2Icon = icon(FlipHorizontal2)
-export const FlipVertical2Icon = icon(FlipVertical2)
-export const RotationIcon = icon(Angle)
-export const DropletIcon = icon(Droplet)
-/** Stroke width as three rules, thin to thick. */
+export const RowGapIcon = sharpStroke(GapVertical)
+export const WrapTextIcon = carbon(TextWrap)
+export const SquareDashedIcon = sharpStroke(SquareDashed)
+export const MoreHorizontalIcon = carbon(OverflowMenuHorizontal)
+export const ShareIcon = carbon(Share)
+export const CopyIcon = carbon(Copy)
+export const ClipboardIcon = carbon(Paste)
+export const TrashIcon = carbon(TrashCan)
+export const CheckIcon = carbon(Checkmark)
+/** Ableton Live 12/13 signature micro-filled disclosure triangles */
+export const ChevronRightIcon = carbon(CaretRight)
+export const ChevronDownIcon = carbon(CaretDown)
+export const ChevronsUpDownIcon = carbon(ChevronSort)
+export const AlignStartVerticalIcon = carbon(AlignVerticalTop)
+export const AlignCenterVerticalIcon = carbon(AlignVerticalCenter)
+export const AlignEndVerticalIcon = carbon(AlignVerticalBottom)
+export const AlignStartHorizontalIcon = carbon(AlignHorizontalLeft)
+export const AlignCenterHorizontalIcon = carbon(AlignHorizontalCenter)
+export const AlignEndHorizontalIcon = carbon(AlignHorizontalRight)
+export const FlipHorizontal2Icon = carbon(ReflectHorizontal)
+export const FlipVertical2Icon = carbon(ReflectVertical)
+export const RotationIcon = sharpStroke(Angle)
+export const DropletIcon = carbon(Opacity)
+
+/** Stroke width as three crisp square-cut rules, thin to thick. */
 export function StrokeWidthIcon(props: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden {...sized(props)}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="square" aria-hidden {...sized(props)}>
       <path d="M4 6h16" strokeWidth={ICON_STROKE} />
-      <path d="M4 12h16" strokeWidth={ICON_STROKE * 2} />
-      <path d="M4 18h16" strokeWidth={ICON_STROKE * 3} />
+      <path d="M4 12h16" strokeWidth={ICON_STROKE * 1.8} />
+      <path d="M4 18h16" strokeWidth={ICON_STROKE * 2.6} />
     </svg>
   )
 }
-export const BracesIcon = icon(Braces)
-export const PaletteIcon = icon(Palette)
-export const BlendIcon = icon(Blend)
-export const RulerIcon = icon(Ruler)
-export const TextSizeIcon = icon(Type)
-export const SpaceIcon = icon(Space)
-/** Corner radius as one rounded corner, a stroke running up and turning right. */
+
+/** Straight-cut `{ }` braces for Design Tokens. */
+export function BracesIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <path d="M8.5 3.5H6.5V10L4.5 12L6.5 14V20.5H8.5" />
+      <path d="M15.5 3.5H17.5V10L19.5 12L17.5 14V20.5H15.5" />
+    </svg>
+  )
+}
+export const PaletteIcon = carbon(ColorPalette)
+export const BlendIcon = carbon(ColorSwitch)
+export const RulerIcon = carbon(Ruler)
+/** Architectural serifless `T` for text size and text tools/layers. */
+export function TextIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <path d="M4.5 4.5H19.5" />
+      <path d="M12 4.5V19.5" />
+      <path d="M8.5 19.5H15.5" />
+    </svg>
+  )
+}
+export const TextSizeIcon = TextIcon
+export const SpaceIcon = sharpStroke(Space)
+
+/** Corner radius as one crisp square-capped corner arc. */
 export function RadiusIcon(props: IconProps) {
   return (
     <svg
@@ -248,8 +292,8 @@ export function RadiusIcon(props: IconProps) {
       fill="none"
       stroke="currentColor"
       strokeWidth={ICON_STROKE}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       aria-hidden
       {...sized(props)}
     >
@@ -257,14 +301,15 @@ export function RadiusIcon(props: IconProps) {
     </svg>
   )
 }
-export const AlignLeftIcon = icon(AlignLeft)
-export const AlignCenterIcon = icon(AlignCenter)
-export const AlignRightIcon = icon(AlignRight)
-export const AlignJustifyIcon = icon(AlignJustify)
-export const LinkIcon = icon(Link2)
-export const UnlinkIcon = icon(Unlink)
-/** Lucide dropped its brand marks; this is its last GitHub outline, kept on
- *  the same grid and stroke as the rest of the set. */
+
+export const AlignLeftIcon = carbon(TextAlignLeft)
+export const AlignCenterIcon = carbon(TextAlignCenter)
+export const AlignRightIcon = carbon(TextAlignRight)
+export const AlignJustifyIcon = carbon(TextAlignJustify)
+export const LinkIcon = carbon(Link)
+export const UnlinkIcon = carbon(Unlink)
+
+/** Open-source GitHub outline mark aligned to crisp square-cut stroke grammar. */
 export function GithubIcon(props: IconProps) {
   return (
     <svg
@@ -272,8 +317,8 @@ export function GithubIcon(props: IconProps) {
       fill="none"
       stroke="currentColor"
       strokeWidth={ICON_STROKE}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       aria-hidden
       {...sized(props)}
     >
@@ -282,130 +327,176 @@ export function GithubIcon(props: IconProps) {
     </svg>
   )
 }
-export const SyncIcon = icon(RefreshCw)
-export const ImportIcon = icon(Download)
-/** Import's counterpart: the arrow leaving the box. */
-export const ExportIcon = icon(ExternalLink)
-export const PulseIcon = icon(Activity)
-export const BellIcon = icon(Bell)
-export const SparkIcon = icon(Sparkles)
-export const SearchIcon = icon(Search)
-export const PlusIcon = icon(Plus)
-export const CollapseAllIcon = icon(ChevronsDownUp)
-export const PanelLeftIcon = icon(PanelLeft)
-export const PanelCollapseIcon = icon(PanelLeftClose)
-export const PanelExpandIcon = icon(PanelLeftOpen)
-export const PanelCollapseRightIcon = icon(PanelRightClose)
-/** the canvas panels' two layouts (Settings → Appearance) */
-export const PanelsFloatingIcon = icon(PictureInPicture2)
-export const PanelsDockedIcon = icon(PanelsLeftRight)
-export const LayersIcon = icon(Layers)
-export const FrameIcon = icon(Frame)
-/** a page of the canvas, in the Layers panel's Pages list */
-export const PageIcon = icon(File)
-/** a PDF document, the Export modal's PDF destination */
-export const PdfIcon = icon(FileText)
-export const BoxIcon = icon(Square)
-export const TextIcon = icon(Type)
-export const ImageIcon = icon(Image)
-export const VectorIcon = icon(PenTool)
-export const PlayIcon = icon(Play)
-export const ArrowUpIcon = icon(ArrowUp)
-export const ArrowLeftIcon = icon(ArrowLeft)
-export const ArrowRightIcon = icon(ArrowRight)
-export const ChevronLeftIcon = icon(ChevronLeft)
-export const GridIcon = icon(LayoutGrid)
-export const ListIcon = icon(Menu)
-export const UserIcon = icon(User)
-export const UsersIcon = icon(Users)
-export const BotIcon = icon(Bot)
-export const ClockIcon = icon(Clock)
-/** a prototype interaction's delay */
-export const DelayIcon = icon(Hourglass)
-/** a prototype transition's duration */
-export const DurationIcon = icon(Timer)
-export const GearIcon = icon(Settings)
-export const ShieldIcon = icon(Shield)
-export const HelpIcon = icon(CircleHelp)
-export const KeyIcon = icon(Key)
-export const LogOutIcon = icon(LogOut)
-export const AttachmentIcon = icon(Paperclip)
-export const BrainIcon = icon(Brain)
-/** a shared workspace — the org's building */
-export const BuildingIcon = icon(Building2)
-export const CreditCardIcon = icon(CreditCard)
-export const LockIcon = icon(Lock)
-export const LockOpenIcon = icon(LockOpen)
-export const DesktopIcon = icon(Monitor)
-export const DownloadIcon = icon(Download)
-export const PuzzleIcon = icon(Puzzle)
-/* the theme switch: sun for light, moon for dark */
-export const SunIcon = icon(Sun)
-export const MoonIcon = icon(Moon)
+
+export const SyncIcon = carbon(Renew)
+export const ImportIcon = carbon(Download)
+export const ExportIcon = carbon(Launch)
+export const PulseIcon = carbon(Activity)
+export const BellIcon = carbon(Notification)
+/** Crisp 4-point geometric precision star for AI/Agents. */
+export function SparkIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <polygon
+        points="12,2.5 14.4,9.6 21.5,12 14.4,14.4 12,21.5 9.6,14.4 2.5,12 9.6,9.6"
+        fill="currentColor"
+        fillOpacity="0.14"
+      />
+    </svg>
+  )
+}
+export const SearchIcon = carbon(Search)
+export const PlusIcon = carbon(Add)
+export const CollapseAllIcon = carbon(CollapseAll)
+export const PanelLeftIcon = carbon(OpenPanelLeft)
+export const PanelCollapseIcon = carbon(SidePanelClose)
+export const PanelExpandIcon = carbon(SidePanelOpen)
+export const PanelCollapseRightIcon = carbon(OpenPanelRight)
+export const PanelsFloatingIcon = carbon(SelectWindow)
+export const PanelsDockedIcon = carbon(OpenPanelLeft)
+export const LayersIcon = carbon(Layers)
+/** Architectural `#` artboard/frame crosshatch (straight corners, 1.5px). */
+export function FrameIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <path d="M6.5 2.5V21.5M17.5 2.5V21.5M2.5 6.5H21.5M2.5 17.5H21.5" />
+    </svg>
+  )
+}
+export const PageIcon = carbon(DocumentBlank)
+export const PdfIcon = carbon(Document)
+/** Pure straight-corner rectangle for the Rectangle tool and DOM block layers. */
+export function BoxIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <rect x="3.5" y="3.5" width="17" height="17" />
+    </svg>
+  )
+}
+export const ImageIcon = carbon(Image)
+export const VectorIcon = sharpStroke(PenTool)
+export const PlayIcon = carbon(PlayFilledAlt)
+export const ArrowUpIcon = carbon(ArrowUp)
+export const ArrowLeftIcon = carbon(ArrowLeft)
+export const ArrowRightIcon = carbon(ArrowRight)
+export const ChevronLeftIcon = carbon(ChevronLeft)
+export const GridIcon = carbon(Grid)
+export const ListIcon = carbon(Menu)
+export const UserIcon = carbon(User)
+export const UsersIcon = carbon(UserMultiple)
+export const BotIcon = carbon(Bot)
+export const ClockIcon = carbon(Time)
+export const DelayIcon = carbon(Hourglass)
+export const DurationIcon = carbon(Timer)
+export const GearIcon = carbon(Settings)
+export const ShieldIcon = carbon(Security)
+export const HelpIcon = carbon(Help)
+export const KeyIcon = carbon(Password)
+export const LogOutIcon = carbon(Logout)
+export const AttachmentIcon = carbon(Attachment)
+export const BrainIcon = carbon(MachineLearningModel)
+export const BuildingIcon = carbon(Building)
+export const CreditCardIcon = carbon(Purchase)
+export const LockIcon = carbon(Locked)
+export const LockOpenIcon = carbon(Unlocked)
+export const DesktopIcon = carbon(Screen)
+export const DownloadIcon = carbon(Download)
+export const PuzzleIcon = carbon(Plug)
+export const SunIcon = carbon(Sun)
+export const MoonIcon = carbon(Asleep)
 
 /* the editor chrome's own glyphs */
-export const FolderIcon = icon(Folder)
-export const BookOpenIcon = icon(BookOpen)
-export const SlidersIcon = icon(SlidersHorizontal)
-/** How a prototype screen is scaled to the viewer (the player's scaling menu). */
-export const ScalingIcon = icon(Scaling)
-export const PointerIcon = icon(MousePointer2)
-export const HandIcon = icon(Hand)
-export const ZoomInIcon = icon(ZoomIn)
-/** the select tool's arrow — the same glyph as PointerIcon */
-export const CursorIcon = icon(MousePointer2)
-/** comments: the round bubble, as on the side panel's Comments tab in the design */
-export const CommentIcon = icon(MessageCircle)
-export const CodeIcon = icon(CodeXml)
-export const EditIcon = icon(Pencil)
-export const EyeIcon = icon(Eye)
-export const EyeClosedIcon = icon(EyeOff)
-export const CircleIcon = icon(Circle)
-/** a part of the page failed to draw (ErrorFallback) */
-export const AlertIcon = icon(CircleAlert)
-/** a web page — the import-a-site tool, and the community gallery */
-export const WebIcon = icon(Globe)
-/** a live app broadcasting its screens — the design-sync import */
-export const RadioTowerIcon = icon(RadioTower)
-export const MinusIcon = icon(Minus)
-/** zoom to fit: the four corners of the viewport */
-/** sharing a canvas: the box with the arrow leaving it upward */
-export const ShareUpIcon = icon(Share)
+export const FolderIcon = carbon(Folder)
+export const BookOpenIcon = carbon(Book)
+export const SlidersIcon = carbon(SettingsAdjust)
+export const ScalingIcon = carbon(Maximize)
+/** Crisp architectural selection pointer arrow. */
+export function PointerIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden
+      {...sized(props)}
+    >
+      <polygon points="4.5,3.5 11.5,20 14,13.5 20.5,11" fill="currentColor" fillOpacity="0.14" />
+    </svg>
+  )
+}
+export const HandIcon = sharpStroke(Hand)
+export const ZoomInIcon = carbon(ZoomIn)
+export const CursorIcon = PointerIcon
+export const CommentIcon = carbon(Chat)
+export const CodeIcon = carbon(Code)
+export const EditIcon = carbon(Edit)
+export const EyeIcon = carbon(View)
+export const EyeClosedIcon = carbon(ViewOff)
+/** Crisp solid-stroke geometric ellipse/circle for the Circle tool. */
+export function CircleIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} aria-hidden {...sized(props)}>
+      <circle cx="12" cy="12" r="8.5" />
+    </svg>
+  )
+}
+export const AlertIcon = carbon(WarningAlt)
+export const WebIcon = carbon(Globe)
+export const RadioTowerIcon = carbon(Radio)
+export const MinusIcon = carbon(Subtract)
+export const ShareUpIcon = carbon(Share)
 
-/* the signed-in home: its rail, suggestion chips and composer */
-/** a new workspace — a folder with a plus */
-export const FolderPlusIcon = icon(FolderPlus)
-/** automations: two linked steps */
-export const WorkflowIcon = icon(Workflow)
-export const ServerIcon = icon(Server)
-/** integrations: building blocks */
-export const BlocksIcon = icon(Blocks)
-/** a component's main, and components in general (the Components tab, the toolbar): four diamonds */
-export const ComponentIcon = icon(LucideComponent)
-export const MegaphoneIcon = icon(Megaphone)
-/** an instance of a component: one hollow diamond, as Figma marks it, so it never reads as the main */
-export const InstanceIcon = icon(Diamond)
-/** connect an agent: a plus in a ring */
-export const CirclePlusIcon = icon(CirclePlus)
-/** import: the arrow entering from above */
-export const UploadIcon = icon(Upload)
-export const CalendarIcon = icon(Calendar)
-/** what changed: the clock turned back */
-export const HistoryIcon = icon(RotateCcw)
-/* prototypes: the editor's Prototype mode, a flow's start, the player's hotspot hint */
-export const PrototypeIcon = icon(MousePointerClick)
-/** the tool rail's mode switch: drawing and editing, or wiring up the flow */
-export const EditModeIcon = icon(PencilRuler)
-export const PrototypeModeIcon = icon(Route)
-export const FlowStartIcon = icon(Flag)
-export const HotspotIcon = icon(SquareMousePointer)
-/** review comments: the square bubble */
-export const MessageSquareIcon = icon(MessageSquare)
-/** draft a page: a page skeleton */
-export const LayoutTemplateIcon = icon(LayoutTemplate)
-/** image crop mode */
-export const CropIcon = icon(Crop)
+/* home, automation & components */
+export const FolderPlusIcon = carbon(FolderAdd)
+export const WorkflowIcon = carbon(WorkflowAutomation)
+export const ServerIcon = carbon(BareMetalServer)
+export const BlocksIcon = carbon(Cube)
+export const ComponentIcon = sharpStroke(LucideComponent)
+export const MegaphoneIcon = carbon(Bullhorn)
+export const InstanceIcon = carbon(DiamondOutline)
+export const CirclePlusIcon = carbon(AddAlt)
+export const UploadIcon = carbon(Upload)
+export const CalendarIcon = carbon(Calendar)
+export const HistoryIcon = carbon(Undo)
+export const PrototypeIcon = carbon(TouchInteraction)
+export const EditModeIcon = carbon(RulerAlt)
+export const PrototypeModeIcon = carbon(Flow)
+export const FlowStartIcon = carbon(Flag)
+export const HotspotIcon = carbon(SelectWindow)
+export const MessageSquareIcon = carbon(Chat)
+export const LayoutTemplateIcon = carbon(Template)
+export const CropIcon = carbon(Crop)
 
-/* the plan and upgrade surfaces */
-export const RocketIcon = icon(Rocket)
-export const MailIcon = icon(Mail)
+/* plan & upgrade surfaces */
+export const RocketIcon = carbon(Rocket)
+export const MailIcon = carbon(Email)

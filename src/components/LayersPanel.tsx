@@ -102,7 +102,7 @@ import { useT } from '@/lib/i18n'
 /* the tree indents 16px per level; frame rows sit at depth 0 */
 const INDENT = 16
 
-const sectionBtn = 'size-5 rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink'
+const sectionBtn = 'size-5 rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink'
 const editorChip =
   'inline-flex h-4 flex-none items-center gap-[3px] rounded-full px-1.5 text-[10px] font-medium leading-none text-white'
 
@@ -1360,8 +1360,8 @@ function Row({
       role="treeitem"
       aria-selected={selected}
       className={cn(
-        'group relative flex h-7 cursor-default select-none items-center gap-[5px] whitespace-nowrap rounded-[7px] pr-1.5 text-[12px] text-ink-soft hover:bg-sub',
-        selected && 'bg-paper-deep font-medium text-ink hover:bg-paper-deep [&_[data-icon]]:text-ink',
+        'group relative flex h-[24px] cursor-default select-none items-center gap-[5px] whitespace-nowrap rounded-row pr-1.5 text-label text-ink-soft hover:bg-sub',
+        selected && 'bg-selection font-medium text-ink hover:bg-selection [&_[data-icon]]:text-ink',
         /* room under the floating eye and lock, the strip's whole width, so
            neither the name nor a trailing badge runs beneath them: the strip
            paints the row's own background over whatever it covers */
@@ -1467,7 +1467,7 @@ function RowToggle({
       aria-label={label}
       aria-pressed={on}
       className={cn(
-        'grid size-5 flex-none place-items-center rounded-[5px] text-ink-faint opacity-0 hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100',
+        'grid size-5 flex-none place-items-center rounded-tag text-ink-faint opacity-0 hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100',
         on && 'opacity-100',
         selected && 'text-ink-soft',
       )}

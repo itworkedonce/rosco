@@ -71,7 +71,7 @@ import {
 import { TOKEN_TYPE_LABEL, TokenSwatch } from './TokensPanel'
 import { api } from '../lib/api'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-import { BracesIcon, PlusIcon } from './ui/icons'
+import { BracesIcon, CheckIcon, CopyIcon, PlusIcon } from './ui/icons'
 import type { FieldToken } from './ui/property-field'
 import {
   AlignCenterIcon,
@@ -638,8 +638,8 @@ function TokenMenu({
           title={t('inspector.tokenPick')}
           className={
             placement === 'beside'
-              ? 'grid size-[26px] flex-none place-items-center rounded-[7px] bg-sub text-ink-faint hover:bg-paper-deep hover:text-ink data-[state=open]:bg-paper-deep data-[state=open]:text-ink'
-              : 'grid size-5 flex-none place-items-center rounded-[5px] text-ink-faint opacity-0 transition-opacity hover:bg-paper-deep hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:bg-paper-deep data-[state=open]:text-ink data-[state=open]:opacity-100'
+              ? 'grid size-[24px] flex-none place-items-center rounded-row border border-line-soft bg-sub text-ink-faint hover:border-ink-soft hover:bg-paper-deep hover:text-ink data-[state=open]:border-ink data-[state=open]:bg-paper-deep data-[state=open]:text-ink'
+              : 'grid size-5 flex-none place-items-center rounded-tag text-ink-faint opacity-0 transition-opacity hover:bg-paper-deep hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:bg-paper-deep data-[state=open]:text-ink data-[state=open]:opacity-100'
           }
         >
           <BracesIcon size={placement === 'beside' ? 12 : 11} />
@@ -655,7 +655,7 @@ function TokenMenu({
                   type="button"
                   aria-label={t('inspector.tokenCreate')}
                   title={t('inspector.tokenCreate')}
-                  className="grid size-5 place-items-center rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink data-[state=open]:bg-paper-deep data-[state=open]:text-ink"
+                  className="grid size-5 place-items-center rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink data-[state=open]:bg-paper-deep data-[state=open]:text-ink"
                 >
                   <PlusIcon size={12} />
                 </button>
@@ -673,7 +673,7 @@ function TokenMenu({
                   <span className="px-0.5 text-[11px] text-ink-faint">
                     {t('inspector.tokenNewTitle', { type: t(TOKEN_TYPE_LABEL[type]).toLowerCase() })}
                   </span>
-                  <label className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+                  <label className="flex h-6 items-center gap-1.5 rounded-row border border-line-soft bg-sub px-2 focus-within:border-ink focus-within:bg-surface focus-within:shadow-elevation-1-focus">
                     <span className="w-10 flex-none text-[10.5px] text-ink-faint">{t('inspector.tokenName')}</span>
                     <input
                       aria-label={t('inspector.tokenNewName')}
@@ -684,13 +684,10 @@ function TokenMenu({
                       onChange={(e) => setName(e.target.value)}
                     />
                   </label>
-                  <label className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+                  <label className="flex h-6 items-center gap-1.5 rounded-row border border-line-soft bg-sub px-2 focus-within:border-ink focus-within:bg-surface focus-within:shadow-elevation-1-focus">
                     <span className="w-10 flex-none text-[10.5px] text-ink-faint">{t('inspector.tokenValue')}</span>
                     {swatch && (
-                      <span
-                        className="size-3 flex-none rounded-[3px] border border-line"
-                        style={{ background: value }}
-                      />
+                      <span className="size-3 flex-none rounded-tag border border-line" style={{ background: value }} />
                     )}
                     <input
                       aria-label={t('inspector.tokenValue')}
@@ -704,7 +701,7 @@ function TokenMenu({
                   <button
                     type="submit"
                     disabled={!canCreate}
-                    className="h-7 rounded-[7px] bg-ink text-[11.5px] font-medium text-paper disabled:opacity-30"
+                    className="h-6 rounded-row bg-ink text-[11px] font-medium text-paper disabled:opacity-30"
                   >
                     {busy ? t('inspector.tokenCreating') : t('inspector.tokenCreateButton')}
                   </button>
@@ -729,7 +726,7 @@ function TokenMenu({
                 type="button"
                 role="option"
                 aria-selected={false}
-                className="flex h-7 items-center gap-2 rounded-[7px] px-2 text-left hover:bg-sub"
+                className="flex h-6 items-center gap-2 rounded-row px-2 text-left hover:bg-selection hover:text-ink"
                 onClick={() => {
                   onPick(token.name)
                   close()
@@ -908,8 +905,8 @@ export function FillSection({
                 aria-label={tokenLabel(token.name)}
                 aria-pressed={active}
                 className={cn(
-                  'grid size-5 place-items-center rounded-[5px] border border-line bg-sub hover:bg-paper-deep',
-                  active && 'ring-1 ring-ink',
+                  'grid size-5 place-items-center rounded-tag border border-line bg-sub transition-colors hover:border-ink hover:bg-paper-deep',
+                  active && 'border-ink ring-1 ring-ink',
                 )}
                 onClick={() =>
                   editPaint((item) => ({
@@ -1172,7 +1169,7 @@ function DesignTab({
               key={`${axis}-${edge}`}
               variant="bare"
               size="icon-sm"
-              className="h-[26px] min-w-0 flex-1 rounded-[7px] bg-sub text-ink-soft hover:bg-paper-deep"
+              className="h-[24px] min-w-0 flex-1 rounded-row border border-line-soft bg-sub text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink"
               aria-label={t(label)}
               title={t('inspector.withinParent', { label: t(label) })}
               disabled={!selection.every((el) => el.geometry.canAlign)}
@@ -1187,7 +1184,7 @@ function DesignTab({
             <Button
               variant="bare"
               size="sm"
-              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              className="h-6 min-w-0 flex-1 rounded-row border border-line-soft bg-sub px-1.5 text-[11px] font-medium text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink"
               disabled={selection.length < 3}
               onClick={() => {
                 distributeSpacingOf('x')
@@ -1198,7 +1195,7 @@ function DesignTab({
             <Button
               variant="bare"
               size="sm"
-              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              className="h-6 min-w-0 flex-1 rounded-row border border-line-soft bg-sub px-1.5 text-[11px] font-medium text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink"
               disabled={selection.length < 3}
               onClick={() => {
                 distributeSpacingOf('y')
@@ -1209,7 +1206,7 @@ function DesignTab({
             <Button
               variant="bare"
               size="sm"
-              className="h-6 min-w-0 flex-1 rounded-[6px] bg-sub px-1.5 text-[11px] font-normal text-ink-soft hover:bg-paper-deep"
+              className="h-6 min-w-0 flex-1 rounded-row border border-line-soft bg-sub px-1.5 text-[11px] font-medium text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink"
               onClick={() => {
                 tidy()
               }}
@@ -1268,8 +1265,8 @@ function DesignTab({
                   aria-pressed={pressed ?? 'mixed'}
                   disabled={!selection.every((el) => el.geometry.enabled)}
                   className={cn(
-                    'h-[26px] w-full rounded-[7px] bg-sub text-ink-soft hover:bg-paper-deep',
-                    pressed && 'bg-paper-deep text-ink',
+                    'h-[24px] w-full rounded-row border border-line-soft bg-sub text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink',
+                    pressed && 'border-ink bg-ink text-paper hover:bg-ink hover:text-paper',
                   )}
                   onClick={() => editGeometry({ kind: 'flip', axis })}
                 >
@@ -1282,19 +1279,16 @@ function DesignTab({
         <PropertyRow label="Mode">
           <Segmented
             aria-label="Position mode"
-            className="w-full gap-1 rounded-[7px] bg-sub p-0.5"
+            className="w-full gap-0.5 rounded-row border border-line-soft bg-paper-deep/65 p-0.5"
             value={positionMode}
             onValueChange={handlePositionMode}
           >
-            <SegmentedItem
-              value="flow"
-              className="h-[22px] min-h-0 flex-1 rounded-[5px] px-2 py-0 text-[11px] sm:flex-1"
-            >
+            <SegmentedItem value="flow" className="h-[20px] min-h-0 flex-1 rounded-tag px-2 py-0 text-[11px] sm:flex-1">
               Flow
             </SegmentedItem>
             <SegmentedItem
               value="pinned"
-              className="h-[22px] min-h-0 flex-1 rounded-[5px] px-2 py-0 text-[11px] sm:flex-1"
+              className="h-[20px] min-h-0 flex-1 rounded-tag px-2 py-0 text-[11px] sm:flex-1"
             >
               Pinned
             </SegmentedItem>
@@ -1430,8 +1424,8 @@ function DesignTab({
                     title={`${tokenLabel(token.name)}: ${token.value}`}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-[5px] bg-sub px-1.5 py-0.5 font-mono text-[10.5px] text-ink-soft hover:bg-paper-deep hover:text-ink',
-                      active && 'bg-paper-deep font-medium text-ink ring-1 ring-line',
+                      'rounded-tag border border-line-soft bg-sub px-1.5 py-0.5 font-mono text-[10px] text-ink-soft hover:border-ink hover:bg-paper-deep hover:text-ink',
+                      active && 'border-ink bg-ink font-medium text-paper hover:bg-ink hover:text-paper',
                     )}
                     onClick={() => apply({ [prop]: ref })}
                   >
@@ -1722,7 +1716,7 @@ function DesignTab({
                   value={value}
                   aria-label={t(label)}
                   title={t(label)}
-                  className="grid h-[26px] min-h-0 flex-1 place-items-center rounded-[7px] bg-sub p-0 hover:bg-paper-deep sm:flex-1"
+                  className="grid h-[24px] min-h-0 flex-1 place-items-center rounded-row border border-line-soft bg-sub p-0 hover:border-ink hover:bg-paper-deep sm:flex-1"
                 >
                   <Icon size="rail" />
                 </SegmentedItem>
@@ -1770,15 +1764,44 @@ function HtmlTab({ frame, selector }: { frame: Frame; selector: string }) {
     pendingSave.current = { timer: window.setTimeout(run, HTML_SAVE_DELAY_MS), run }
   }
 
+  const [copied, setCopied] = useState(false)
+  const lineCount = draft ? draft.split('\n').length : 0
+
+  function copySource() {
+    if (!draft) return
+    void navigator.clipboard.writeText(draft).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    })
+  }
+
   return (
-    <Textarea
-      variant="code"
-      className="min-h-[320px] flex-1"
-      value={draft}
-      spellCheck={false}
-      onFocus={() => setTyping(true)}
-      onBlur={() => setTyping(false)}
-      onChange={(e) => onChange(e.target.value)}
-    />
+    <div className="m-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-row border border-code bg-code shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+      <div className="flex h-7 flex-none items-center justify-between gap-2 border-b border-white/10 bg-code-bar px-2.5">
+        <span className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.04em] text-white/75">
+          <span aria-hidden className="size-1.5 bg-warning" />
+          <span>HTML</span>
+          <span className="text-white/35">·</span>
+          <span className="tabular-nums text-white/50">{lineCount}L</span>
+        </span>
+        <button
+          type="button"
+          className="inline-flex h-5 items-center gap-1 rounded-tag border border-white/15 bg-white/[0.06] px-1.5 font-mono text-[10px] text-white/80 transition-colors hover:border-warning hover:bg-warning hover:text-code"
+          onClick={copySource}
+        >
+          {copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <Textarea
+        variant="code"
+        className="min-h-[320px] flex-1"
+        value={draft}
+        spellCheck={false}
+        onFocus={() => setTyping(true)}
+        onBlur={() => setTyping(false)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
   )
 }

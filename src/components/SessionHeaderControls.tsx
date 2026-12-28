@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, Eye, Layers, Plug, Radio } from 'lucide-react'
+import {
+  Checkmark as Check,
+  Copy,
+  Layers,
+  Plug,
+  Radio,
+  View as Eye,
+  WarningAlt as AlertTriangle,
+} from '@carbon/icons-react'
 import type { DesignToken } from '../../shared/designTokens'
 import { exportRoomKey, generateRoomKey } from '../../shared/yjsCrypto'
 import { api, errorMessage } from '../lib/api'

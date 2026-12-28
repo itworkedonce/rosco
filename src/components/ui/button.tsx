@@ -41,7 +41,7 @@ const buttonVariants = cva(
         inverse: 'border-transparent bg-transparent text-paper hover:bg-paper/15',
       },
       size: {
-        pill: 'rounded-full px-2 py-0.75 text-caption/3.5 font-medium',
+        pill: 'rounded-tag px-2 py-0.75 text-caption/3.5 font-medium',
         sm: 'px-2.5 py-1.25 text-label/4',
         md: 'px-3.5 py-2 text-body/4',
         lg: 'justify-center px-4 py-2.75 text-copy/5',

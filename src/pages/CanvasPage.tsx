@@ -916,7 +916,7 @@ export function CanvasPage({
   return (
     <div
       data-slot="app-shell"
-      className="fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas"
+      className="fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas [background-image:radial-gradient(circle,var(--dot)_1px,transparent_1px)] [background-size:20px_20px]"
       style={chromeVars}
     >
       {/* Floating pills over the canvas, which shows through the transparent

@@ -44,7 +44,7 @@ function ChipIcon({ className, ...props }: React.ComponentProps<'span'>) {
     <span
       data-slot="chip-icon"
       className={cn(
-        'grid size-[18px] flex-none place-items-center rounded-[6px] bg-ink/[0.06] text-ink-soft shadow-[inset_0_0_0_0.75px_rgba(0,0,0,0.12)]',
+        'grid size-[18px] flex-none place-items-center rounded-tag bg-ink/[0.06] text-ink-soft shadow-[inset_0_0_0_1px_var(--line)]',
         className,
       )}
       {...props}

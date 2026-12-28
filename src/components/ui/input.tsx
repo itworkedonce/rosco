@@ -20,7 +20,7 @@ export const fieldVariants = cva(
         mono: 'rounded-control border border-line bg-surface px-2.25 font-mono focus:border-ink md:text-body',
         /* the inspector's property well, as `NumberField` draws it */
         field:
-          'h-[26px] rounded-[7px] bg-sub px-2 font-mono text-base focus:bg-surface focus:shadow-elevation-1-focus md:text-[11px]',
+          'h-[24px] rounded-row border border-line-soft bg-sub px-1.5 font-mono text-base tabular-nums hover:border-ink-soft focus:border-ink focus:bg-surface focus:shadow-elevation-1-focus md:text-[11px]',
         /* lives inside another bordered shell (search rows, the prompt bar) */
         bare: 'border-0 bg-transparent p-0 focus:ring-0 md:text-copy',
         /* an editable heading: invisible until you hover or focus it */

@@ -709,20 +709,24 @@ export function FloatingTurnPortal({
           role="dialog"
           aria-label={ariaLabel}
           onPointerDown={onPointerDown}
-          initial={{ opacity: 0, y: 10, scaleX: 0.9, scaleY: 0.84, borderRadius: 26 }}
-          animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1, borderRadius: 14 }}
-          exit={{ opacity: 0, y: 8, scaleX: 0.91, scaleY: 0.85, borderRadius: 26 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }}
+          initial={{ opacity: 0, y: 8, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 6, scale: 0.96 }}
+          transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.65 }}
           style={{
             left: `${activePos.left}px`,
             top: `${activePos.top}px`,
             transformOrigin: 'center bottom',
           }}
           className={cn(
-            'fixed z-[70] flex w-[min(320px,calc(100vw-24px))] max-w-[320px] flex-col overflow-hidden rounded-panel border border-[var(--ui-border-color)] text-body text-ink shadow-pop',
+            'fixed z-[70] flex w-[min(360px,calc(100vw-24px))] max-w-[360px] flex-col overflow-hidden rounded-panel border border-code bg-code text-body text-code-ink shadow-modal',
             className,
           )}
         >
+          <div
+            aria-hidden
+            className={cn('h-[2px] w-full flex-none', working ? 'animate-pulse bg-signal' : 'bg-warning')}
+          />
           {children}
         </motion.div>
       )}

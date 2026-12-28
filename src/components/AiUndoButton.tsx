@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { Undo as RotateCcw } from '@carbon/icons-react'
 import { api, errorMessage } from '../lib/api'
 import { useStore } from '../lib/store'
 import { Badge } from './ui/badge'

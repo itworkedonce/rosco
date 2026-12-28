@@ -38,15 +38,15 @@ function Slider({
       className={cn('relative h-6 w-32 flex-none', disabled && 'opacity-45', className)}
       title={valueText}
     >
-      <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-paper-deep" />
+      <span aria-hidden className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-tag bg-paper-deep" />
       <span
         aria-hidden
-        className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-ink-faint"
+        className="absolute top-1/2 left-0 h-1 -translate-y-1/2 rounded-tag bg-brand"
         style={{ width: at }}
       />
       <span
         aria-hidden
-        className="absolute top-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,.12),0_1px_3px_rgba(0,0,0,.3)] peer-focus-visible:ring-2 peer-focus-visible:ring-brand"
+        className="absolute top-1/2 rounded-tag border border-ink bg-surface shadow-ring peer-focus-visible:ring-2 peer-focus-visible:ring-brand"
         style={{ width: THUMB, height: THUMB, left: at, transform: 'translate(-50%, -50%)' }}
       />
       <input

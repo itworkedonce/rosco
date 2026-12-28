@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronDown, FolderOpen, Sparkles } from 'lucide-react'
+import { AiGenerate as Sparkles, CaretDown as ChevronDown, Checkmark as Check, FolderOpen } from '@carbon/icons-react'
 import { api, errorMessage } from '../lib/api'
 import { useStore } from '../lib/store'
 import { cn } from '@/lib/utils'

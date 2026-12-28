@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle,
   Bot,
+  Branch as GitBranch,
   Download,
-  GitBranch,
-  Monitor,
   Plug,
-  RefreshCw,
-  ScanEye,
-  Settings2,
+  Renew as RefreshCw,
+  Screen as Monitor,
+  SettingsAdjust as Settings2,
+  Tools as Wrench,
+  View as ScanEye,
+  WarningAlt as AlertTriangle,
   Webhook,
-  Wrench,
-} from 'lucide-react'
+} from '@carbon/icons-react'
 import type {
   PluginContext,
   PluginDomNode,

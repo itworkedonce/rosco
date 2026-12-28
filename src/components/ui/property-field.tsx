@@ -25,12 +25,12 @@ import { ChevronDownIcon, UnlinkIcon } from './icons'
    typed. */
 
 const fieldCls =
-  'group relative flex h-[26px] min-h-[26px] min-w-0 flex-1 shrink-0 items-center gap-1 rounded-[7px] bg-sub px-2 font-mono text-[11px] text-ink focus-within:bg-surface focus-within:shadow-elevation-1-focus'
-const unitCls = 'ml-auto flex-none font-sans text-[10.5px] text-ink-ghost'
+  'group relative flex h-[24px] min-h-[24px] min-w-0 flex-1 shrink-0 items-center gap-1 rounded-row border border-line-soft bg-sub px-1.5 font-mono text-[11px] tabular-nums text-ink transition-[border-color,background-color] hover:border-ink-soft focus-within:border-ink focus-within:bg-surface focus-within:shadow-elevation-1-focus'
+const unitCls = 'ml-auto flex-none font-mono text-[10px] text-ink-faint'
 const scrubUnitCls =
-  'self-stretch content-center -mr-2 pr-2 pl-1 cursor-ew-resize touch-none select-none hover:text-ink'
+  'self-stretch content-center -mr-1.5 pr-1.5 pl-1 cursor-ew-resize touch-none select-none hover:text-ink'
 /* a field's icon is its scrub handle, widened to the field's edge so it is easy to catch */
-const scrubIconCls = 'self-stretch -ml-2 w-[22px] pl-2 cursor-ew-resize touch-none select-none hover:text-ink'
+const scrubIconCls = 'self-stretch -ml-1.5 w-[20px] pl-1.5 cursor-ew-resize touch-none select-none hover:text-ink'
 
 /** A field's whole text, selected (a triple-click, a tab into it) to be
  *  typed over, stays selected when a new value replaces it: setting an
@@ -80,9 +80,9 @@ export function PropertySection({
   children: ReactNode
 }) {
   return (
-    <section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
-      <div className="mb-[5px] flex min-h-5 items-center justify-between">
-        <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
+    <section className="border-b border-line-soft px-2.5 pt-2 pb-2.5 last:border-b-0">
+      <div className="mb-1.5 flex min-h-4 items-center justify-between">
+        <h3 className="text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-soft">{title}</h3>
         {action}
       </div>
       {children}
@@ -92,8 +92,8 @@ export function PropertySection({
 
 export function PropertyRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="mt-1.5 grid min-h-[26px] grid-cols-[58px_1fr] items-center gap-1.5">
-      <span className="truncate text-[11.5px] text-ink-faint" title={label}>
+    <div className="mt-1.5 grid min-h-[24px] grid-cols-[56px_1fr] items-center gap-1.5">
+      <span className="truncate text-[11px] text-ink-soft" title={label}>
         {label}
       </span>
       <div className="flex min-w-0 gap-1.5">{children}</div>
@@ -117,7 +117,7 @@ function TokenChip({ token }: { token: FieldToken }) {
   return (
     <>
       <span
-        className="min-w-0 flex-1 truncate rounded-[4px] bg-paper-deep px-1 font-mono text-[10.5px] text-ink"
+        className="min-w-0 flex-1 truncate rounded-tag border border-line bg-paper-deep px-1 font-mono text-[10px] text-ink"
         title={t('inspector.tokenBound', { name: token.name })}
       >
         {token.name}
@@ -126,7 +126,7 @@ function TokenChip({ token }: { token: FieldToken }) {
         type="button"
         aria-label={t('inspector.tokenDetach', { name: token.name })}
         title={t('inspector.tokenDetach', { name: token.name })}
-        className="ml-auto grid size-5 flex-none place-items-center rounded-[5px] text-ink-faint hover:bg-paper-deep hover:text-ink"
+        className="ml-auto grid size-5 flex-none place-items-center rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink"
         onClick={token.onDetach}
       >
         <UnlinkIcon size={11} />
@@ -255,10 +255,10 @@ export function NumberField({
             slide.sliding ? 'opacity-100' : 'opacity-0',
           )}
         >
-          <span className="absolute inset-y-0 left-0 bg-ink/10" style={{ width: `${fill * 100}%` }} />
+          <span className="absolute inset-y-0 left-0 bg-brand/20" style={{ width: `${fill * 100}%` }} />
           <span
-            className="absolute top-1/2 h-3.5 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_0.5px_rgba(0,0,0,.12),0_1px_2px_rgba(0,0,0,.25)]"
-            style={{ left: `clamp(5px, ${fill * 100}%, calc(100% - 5px))` }}
+            className="absolute inset-y-0 w-[2px] -translate-x-1/2 bg-ink"
+            style={{ left: `clamp(3px, ${fill * 100}%, calc(100% - 3px))` }}
           />
         </span>
       )}
@@ -476,7 +476,7 @@ export function SelectField<T extends string>({
       </option>
     ))
   return (
-    <span className={cn(fieldCls, 'relative font-sans text-[11.5px]', className)}>
+    <span className={cn(fieldCls, 'relative font-sans text-[11px] font-normal', className)}>
       <select
         aria-label={label}
         className="w-full min-w-0 appearance-none bg-transparent pr-3 text-ink outline-none disabled:opacity-50"
@@ -500,7 +500,7 @@ export function SelectField<T extends string>({
           ),
         )}
       </select>
-      <ChevronDownIcon width={10} height={10} className="pointer-events-none absolute right-[7px] text-ink-faint" />
+      <ChevronDownIcon width={11} height={11} className="pointer-events-none absolute right-1.5 text-ink-soft" />
     </span>
   )
 }
@@ -562,7 +562,7 @@ export function ColorField({
   }
   return (
     <label className={cn(fieldCls, 'gap-1.5', className)}>
-      <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
+      <span className="relative size-3 flex-none overflow-hidden rounded-tag border border-ink/35">
         <span
           className="absolute inset-0"
           style={{ background: token ? (token.swatch ?? 'transparent') : (value ?? 'transparent') }}

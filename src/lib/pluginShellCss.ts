@@ -5,33 +5,33 @@
 export const PLUGIN_SHELL_CSS = `
 :root {
   color-scheme: light;
-  --paper: #fdfdfd;
-  --canvas: #f5f5f5;
-  --paper-deep: #f0f0f0;
-  --surface: #ffffff;
-  --sub: #f7f7f7;
-  --ink: #111111;
-  --ink-soft: #5f5e5b;
-  --ink-faint: #9c9b99;
-  --ink-ghost: #b8b8b8;
-  --line: #dcdcdc;
-  --line-soft: #ececec;
-  --code: #17171b;
-  --code-ink: #e9e9ee;
-  --brand: #0177d3;
-  --brand-soft: rgba(1, 119, 211, 0.12);
-  --accent-ink: #d0341f;
-  --success: #1fc16b;
-  --success-ink: #0f7a45;
-  --warning: #ff8447;
-  --warning-ink: #a8481a;
-  --shadow-ring: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06);
-  --shadow-ring-focus: 0 0 0 2px rgba(1, 119, 211, 0.22), 0 0 0 1px rgba(1, 119, 211, 0.55);
-  --radius-tag: 4px;
-  --radius-row: 7px;
-  --radius-control: 8px;
-  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --paper: #d5d8dd;
+  --canvas: #aeb3bb;
+  --paper-deep: #babec6;
+  --surface: #e3e5e8;
+  --sub: #c9cdd3;
+  --ink: #0e1013;
+  --ink-soft: #353941;
+  --ink-faint: #525761;
+  --ink-ghost: #6e747f;
+  --line: #757b85;
+  --line-soft: #969ca6;
+  --code: #111316;
+  --code-ink: #dfe3e8;
+  --brand: #006478;
+  --brand-soft: #baefff;
+  --accent-ink: #c2202f;
+  --success: #159c56;
+  --success-ink: #0b5d32;
+  --warning: #eba800;
+  --warning-ink: #6b4300;
+  --shadow-ring: 0 0 0 1px #757b85;
+  --shadow-ring-focus: 0 0 0 1px #0e1013, 0 0 0 3px #7fe4ff;
+  --radius-tag: 0px;
+  --radius-row: 1px;
+  --radius-control: 1px;
+  --font-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html.dark, .dark {
@@ -76,8 +76,13 @@ button, input, select, textarea {
   font: inherit;
   color: inherit;
 }
+input[type='checkbox'], input[type='radio'] {
+  accent-color: var(--ink);
+  border-radius: 0;
+}
 code, .rosco-mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scrollbar hiding matching Rosco PanelBody */
@@ -230,7 +235,7 @@ code, .rosco-mono {
   height: 20px;
   padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-tag);
   background: transparent;
   color: var(--ink-soft);
   font-size: 11px;
@@ -251,12 +256,14 @@ code, .rosco-mono {
   gap: 3px;
   padding: 1px 5px;
   border-radius: var(--radius-tag);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   background: var(--paper-deep);
   color: var(--ink-soft);
 }
-.rosco-badge-brand { background: var(--brand-soft); color: var(--brand); }
+.rosco-badge-brand { background: var(--brand-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--brand); }
 .rosco-badge-success { background: rgba(31, 193, 107, 0.15); color: var(--success-ink); }
 .rosco-badge-warn { background: rgba(255, 132, 71, 0.18); color: var(--warning-ink); }
 
@@ -376,8 +383,8 @@ code, .rosco-mono {
   position: relative;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: var(--radius-tag);
+  border: 1px solid var(--line);
   flex: none;
   overflow: hidden;
   cursor: pointer;
@@ -464,13 +471,13 @@ code, .rosco-mono {
 .rosco-token-bar-track {
   flex: 1;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-tag);
   background: var(--paper-deep);
   overflow: hidden;
 }
 .rosco-token-bar-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-tag);
   background: var(--brand);
 }
 .rosco-type-specimen {
